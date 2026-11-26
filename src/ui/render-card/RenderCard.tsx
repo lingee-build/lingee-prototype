@@ -4,7 +4,7 @@ import { Icon } from "../icon/Icon"
 import workflowIcon from "./workflow-card-icon.svg"
 
 import { split, type Segment } from "@/vendor/kcode-ui/components/render-block"
-import { CloudBadge } from "@/features/cloud-backup/CloudBackupSection"
+import { CloudBadge, CloudBackupCardButton } from "@/features/cloud-backup/CloudBackupSection"
 import type { ArtifactKind } from "@/stores/cloud-backup"
 export type { Segment }
 
@@ -154,12 +154,9 @@ export function RenderCard(props: {
         <span className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
           <CloudBadge kind={backupKey.kind} id={backupKey.id} compact onOpen={() => props.onCardClick?.(kind, config)} />
           <span
-            data-slot="render-card-backup"
-            className="flex cursor-pointer items-center gap-1 whitespace-nowrap"
             onClick={stop(() => props.onCardClick?.("cloud-backup", { ...config, artifactKind: backupKey.kind, artifactId: backupKey.id }))}
           >
-            <Icon name="cloud-upload" size="small" />
-            {t("proto.cloud.upload")}
+            <CloudBackupCardButton kind={backupKey.kind} id={backupKey.id} />
           </span>
         </span>
       )}

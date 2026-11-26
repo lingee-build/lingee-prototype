@@ -1,4 +1,5 @@
 import { useMemo } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { BrandButton, ConfirmDialog, Icon, Switch, showToast, useDialog } from "@/ui"
 import { useT } from "@/i18n"
 import { devStore } from "@/mock/dev-store"
@@ -22,7 +23,26 @@ const nameOf = (key: string) => {
   return devStore.mcpApps.find((x: McpApp) => x.appCode === id)?.appName ?? id
 }
 
-interface DiffItem { key: string; name: string; type: "update" | "delete"; backup: ArtifactBackup }
+/** 「云端新增 → 添加到本地」时写入 devStore 的样板产物（原型演示） */
+const addToLocalStore = (key: string) => {
+  const [kind, id] = key.split(":")
+  if (kind === "agent") {
+    devStore.agents.push({
+      id, projectId: "scm-skills", name: nameOf(key), desc: "来自 Web 端新建的智能体，添加到本地后可继续编辑。", avatar: "/preset-agent-avatar-2.png",
+      status: "saved", domain: "sales", createdAt: new Date().toISOString(),
+      role: `你是「${nameOf(key)}」，帮助用户完成对应业务操作。`,
+      skills: [], knowledge: [],
+      changelog: { pending: [{ createdAt: new Date().toISOString(), operator: "云端", summary: "来自云端新增，添加到本地" }], versions: [] },
+    } as Agent)
+  } else if (kind === "mcp") {
+    devStore.mcpApps.push({
+      appCode: id, appName: nameOf(key), appDescription: "来自 Web 端新建的业务组件，添加到本地后可继续编辑。", projectId: "workspace",
+      mcpStatus: "", buildStatus: null, tested: false, packageKind: "source", version: "1.0.0", artifacts: [], info: null,
+    } as McpApp)
+  }
+}
+
+interface DiffItem { key: string; name: string; type: "update" | "delete" | "new"; backup: ArtifactBackup }
 
 /** 演示模拟数据开关：关闭后预置的跨端更新/删除数据不显示 */
 export function CloudDemoSwitch() {
@@ -44,19 +64,26 @@ export function CloudDemoSwitch() {
 export function CloudDiffSummary(props: { kind: ArtifactKind }) {
   const t = useT()
   const dialog = useDialog()
+  const queryClient = useQueryClient()
   const backups = useCloudBackup((s) => s.backups)
   const demoData = useCloudBackup((s) => s.demoData)
 
-  const { updates, deletes } = useMemo(() => {
+  const { updates, deletes, news } = useMemo(() => {
     const items: DiffItem[] = []
-    for (const key of keysOf(props.kind)) {
-      const raw = backups[key]
-      if (!raw) continue
+    const localKeys = new Set(keysOf(props.kind))
+    for (const [key, raw] of Object.entries(backups)) {
+      if (!key.startsWith(`${props.kind}:`)) continue
       const b: ArtifactBackup = demoData ? raw : {
         ...raw,
         draft: raw.draft?.demo ? undefined : raw.draft,
         published: raw.published?.demo ? undefined : raw.published,
         deleteEvent: raw.deleteEvent?.demo ? undefined : raw.deleteEvent,
+        cloudNew: raw.cloudNew?.demo ? undefined : raw.cloudNew,
+      }
+      // 云端新增：产物不在本设备本地列表
+      if (b.cloudNew && !localKeys.has(key)) {
+        items.push({ key, name: b.cloudNew.name, type: "new", backup: b })
+        continue
       }
       const updateSlot = (["draft", "published"] as const).find((slot) => {
         const r = b[slot]
@@ -65,11 +92,27 @@ export function CloudDiffSummary(props: { kind: ArtifactKind }) {
       if (updateSlot) items.push({ key, name: nameOf(key), type: "update", backup: b })
       else if (deletePending(b)) items.push({ key, name: nameOf(key), type: "delete", backup: b })
     }
-    return { updates: items.filter((x) => x.type === "update"), deletes: items.filter((x) => x.type === "delete") }
+    return {
+      updates: items.filter((x) => x.type === "update"),
+      deletes: items.filter((x) => x.type === "delete"),
+      news: items.filter((x) => x.type === "new"),
+    }
   }, [props.kind, backups, demoData])
 
-  if (updates.length === 0 && deletes.length === 0) return null
-  const count = updates.length + deletes.length
+  if (updates.length === 0 && deletes.length === 0 && news.length === 0) return null
+  const count = updates.length + deletes.length + news.length
+  const desc = [
+    updates.length > 0 && t("proto.cloud.summaryUpd", { n: updates.length }),
+    deletes.length > 0 && t("proto.cloud.summaryDel", { n: deletes.length }),
+    news.length > 0 && t("proto.cloud.summaryNew", { n: news.length }),
+  ].filter(Boolean).join(" · ")
+
+  const addToLocal = (key: string) => {
+    addToLocalStore(key)
+    useCloudBackup.getState().setCloudNewHandled(key)
+    void queryClient.invalidateQueries({ queryKey: [props.kind === "skill" ? "skills" : props.kind === "agent" ? "agents" : "mcpApps"] })
+    showToast({ variant: "success", title: t("proto.cloud.addToLocalSuccess") })
+  }
 
   const applyAll = () => dialog.show(() => (
     <ConfirmDialog
@@ -88,6 +131,7 @@ export function CloudDiffSummary(props: { kind: ArtifactKind }) {
           if (slot) store.markSynced(item.key, item.backup[slot]!.eventId)
         })
         deletes.forEach((item) => store.applyDelete(item.key))
+        news.forEach((item) => addToLocal(item.key))
         showToast({ variant: "success", title: t("proto.cloud.applyAllSuccess", { count }) })
       }}
     />
@@ -104,6 +148,7 @@ export function CloudDiffSummary(props: { kind: ArtifactKind }) {
     deletes.forEach((item) => {
       if (item.backup.deleteEvent) store.ignoreEvent(item.key, item.backup.deleteEvent.eventId)
     })
+    news.forEach((item) => store.setCloudNewHandled(item.key))
     showToast({ variant: "success", title: t("proto.cloud.ignoreAllSuccess", { count }) })
   }
 
@@ -112,10 +157,11 @@ export function CloudDiffSummary(props: { kind: ArtifactKind }) {
       <Icon name="cloud-upload" size="small" className="size-4 shrink-0 text-[var(--primary-600)]" />
       <div className="min-w-0 flex-1">
         <div className="text-[13px] font-medium text-text-strong">{t("proto.cloud.summaryTitle")}</div>
-        <div className="truncate text-[12px] text-text-weak">
-          {t("proto.cloud.summaryDesc", { update: updates.length, delete: deletes.length })}
-        </div>
+        <div className="truncate text-[12px] text-text-weak">{desc}</div>
       </div>
+      {news.length > 0 && news.length === count && (
+        <BrandButton variant="secondary" size="small" onClick={() => news.forEach((item) => addToLocal(item.key))}>{t("proto.cloud.addToLocal")}</BrandButton>
+      )}
       <BrandButton variant="secondary" size="small" onClick={applyAll}>{t("proto.cloud.applyAll")}</BrandButton>
       <BrandButton variant="auxiliary" size="small" onClick={ignoreAll}>{t("proto.cloud.ignoreAll")}</BrandButton>
     </div>

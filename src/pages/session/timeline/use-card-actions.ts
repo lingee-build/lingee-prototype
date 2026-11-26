@@ -2,7 +2,8 @@ import { createElement } from "react"
 import { guardArtifactConfig } from "@/features/artifact-config/config-state"
 import { useNavigate } from "react-router"
 import { showToast, useDialog, type CardClick } from "@/ui"
-import { UploadToCloudDialog } from "@/features/cloud-backup/CloudBackupSection"
+import { UploadToCloudDialog, refKeysOf, writeDraftOnSubmit, useCloudBackupMode } from "@/features/cloud-backup/CloudBackupSection"
+import { artifactKey, useCloudBackup, type ArtifactKind } from "@/stores/cloud-backup"
 import { useT } from "@/i18n"
 import { devStore } from "@/mock/dev-store"
 import { sessionService } from "@/services"
@@ -27,10 +28,22 @@ export function useCardActions(projectId: string): CardClick {
 
   return (kind, config) => {
     if (kind === "cloud-backup") {
-      const k = config.artifactKind
+      const k = config.artifactKind as ArtifactKind
       const id = config.artifactId
       const artifact = k === "skill" ? devStore.skills.find((x) => x.id === id) : k === "agent" ? devStore.agents.find((x) => x.id === id) : devStore.mcpApps.find((x) => x.appCode === id)
       if (!artifact) return showToast({ variant: "error", title: "产物已不存在" })
+      const key = artifactKey(k, id)
+      const store = useCloudBackup.getState()
+      // 已备份且无云端更新：无需重复备份
+      const backup = store.get(key)
+      if (backup?.draft && backup.draft.eventId === backup.localSyncedEventId && !store.updatedSlotOf(key)) {
+        return showToast({ variant: "success", title: t("proto.cloud.synced") })
+      }
+      // 无引用产物：点击直接备份到云端（主路径，一步完成）；有引用产物：弹窗确认是否连同备份
+      if (refKeysOf(k, artifact).length === 0) {
+        const record = writeDraftOnSubmit(k, artifact, "手动上传", false)
+        return showToast({ variant: "success", title: t("proto.cloud.uploadSuccess", { at: record.at }) })
+      }
       return dialog.show(() => createElement(UploadToCloudDialog, { kind: k as "skill" | "agent" | "mcp", artifact }))
     }
     if (kind === "evaluation-cases") {

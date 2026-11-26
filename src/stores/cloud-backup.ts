@@ -39,6 +39,15 @@ export interface DeleteEvent {
   demo?: boolean
 }
 
+/** 云端新增：产物仅存在于云端（如 Web 端新建），本地列表没有对应卡片 */
+export interface CloudNewInfo {
+  name: string
+  kind: ArtifactKind
+  at: string
+  device: DeviceName
+  demo?: boolean
+}
+
 export interface ArtifactBackup {
   key: string
   draft?: BackupRecord
@@ -49,6 +58,8 @@ export interface ArtifactBackup {
   ignoredEventIds: string[]
   /** 其他端删除事件；后台元数据保留，本地可「应用」删除 */
   deleteEvent?: DeleteEvent
+  /** 云端新增信息（产物不在本设备时展示「来自云端 · 新增」） */
+  cloudNew?: CloudNewInfo
 }
 
 export const artifactKey = (kind: ArtifactKind, id: string) => `${kind}:${id}`
@@ -61,31 +72,51 @@ const stamp = () => {
 let seq = 0
 const nextEventId = () => `evt-${Date.now().toString(36)}-${++seq}`
 
-/** 预置演示数据：让评审打开就能看到「云端有更新 / 两种槽位 / 跨端删除」三种典型状态 */
+/** 预置演示数据：覆盖四类典型场景——草稿备份有更新 / 企业分发成功备份有更新 / 云端删除 / 云端新增 */
 const SEED: Record<string, ArtifactBackup> = {
+  // 技能：草稿备份有更新（Web 端自动同步，本地未同步）
   "skill:sk_delivery": {
     key: "skill:sk_delivery",
-    draft: { slot: "draft", at: "11-26 09:30", source: "Web自动同步", device: "Web端", summary: "发货通知单查询 · Web 端最新修改", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-draft-delivery" , demo: true },
-    published: { slot: "published", at: "11-24 16:20", source: "审批通过", device: "Web端", summary: "发货通知单查询 · 已发布版本", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-pub-delivery" , demo: true },
+    draft: { slot: "draft", at: "11-26 15:40", source: "Web自动同步", device: "Web端", summary: "发货通知单查询 · Web 端最新修改", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-draft-delivery", demo: true },
+    published: { slot: "published", at: "11-24 16:20", source: "审批通过", device: "Web端", summary: "发货通知单查询 · 已发布版本", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-pub-delivery", demo: true },
     localSyncedEventId: "seed-pub-delivery",
     ignoredEventIds: [],
   },
+  // 技能：草稿备份有更新（供演示会话最后一轮卡片使用）
+  "skill:sk_stock": {
+    key: "skill:sk_stock",
+    draft: { slot: "draft", at: "11-26 16:10", source: "Web自动同步", device: "Web端", summary: "即时库存查询 · Web 端最新修改", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-draft-stock-skill", demo: true },
+    published: { slot: "published", at: "11-22 09:00", source: "审批通过", device: "Web端", summary: "即时库存查询 · 已发布版本", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-pub-stock-skill", demo: true },
+    localSyncedEventId: "seed-pub-stock-skill",
+    ignoredEventIds: [],
+  },
+  // 智能体：企业分发成功备份有更新（审批通过回写，本地未同步）
   "agent:scm-collab-assistant": {
     key: "agent:scm-collab-assistant",
-    published: { slot: "published", at: "11-25 11:08", source: "审批通过", device: "Web端", summary: "供应链协同助手 · 已发布版本", refKeys: ["skill:sk_stock", "skill:sk_delivery"], eventId: "seed-pub-agent" , demo: true },
-    localSyncedEventId: "seed-pub-agent",
+    draft: { slot: "draft", at: "11-25 10:02", source: "企业分发提交", device: "其他客户端", summary: "供应链协同助手 · 提交时自动备份", refKeys: ["skill:sk_stock", "skill:sk_delivery"], eventId: "seed-draft-agent", demo: true },
+    published: { slot: "published", at: "11-26 14:10", source: "审批通过", device: "Web端", summary: "供应链协同助手 · 已发布版本", refKeys: ["skill:sk_stock", "skill:sk_delivery"], eventId: "seed-pub-agent", demo: true },
+    localSyncedEventId: "seed-draft-agent",
     ignoredEventIds: [],
   },
+  // 组件：云端删除（其他端删除了云端备份，本地待「应用」）
   "mcp:kdcloud_scm_stock_table": {
     key: "mcp:kdcloud_scm_stock_table",
-    draft: { slot: "draft", at: "11-26 10:15", source: "手动上传", device: "其他客户端", summary: "库存明细表格 · 其他客户端上传", refKeys: [], eventId: "seed-draft-stock" , demo: true },
-    localSyncedEventId: "seed-draft-stock",
+    localSyncedEventId: undefined,
+    ignoredEventIds: [],
+    deleteEvent: { eventId: "seed-del-stock", at: "11-26 16:05", device: "Web端", demo: true },
+  },
+  // 智能体：云端新增（Web 端新建，本设备没有该产物）
+  "agent:cloud-crm-helper": {
+    key: "agent:cloud-crm-helper",
+    draft: { slot: "draft", at: "11-26 11:20", source: "Web自动同步", device: "Web端", summary: "客户跟进助手 · Web 端新建", refKeys: ["skill:sk_credit"], eventId: "seed-new-agent", demo: true },
+    cloudNew: { name: "客户跟进助手", kind: "agent", at: "11-26 11:20", device: "Web端", demo: true },
     ignoredEventIds: [],
   },
-  "skill:sk_credit": {
-    key: "skill:sk_credit",
-    published: { slot: "published", at: "11-23 14:40", source: "审批通过", device: "Web端", summary: "客户信用评估 · 已发布版本", refKeys: [], eventId: "seed-pub-credit" , demo: true },
-    localSyncedEventId: "seed-pub-credit",
+  // 组件：云端新增（Web 端新建，本设备没有该产物）
+  "mcp:cloud_sal_signature": {
+    key: "mcp:cloud_sal_signature",
+    draft: { slot: "draft", at: "11-26 13:05", source: "Web自动同步", device: "Web端", summary: "订单电子签章卡片 · Web 端新建", refKeys: [], eventId: "seed-new-mcp", demo: true },
+    cloudNew: { name: "订单电子签章卡片", kind: "mcp", at: "11-26 13:05", device: "Web端", demo: true },
     ignoredEventIds: [],
   },
 }
@@ -110,6 +141,8 @@ interface CloudBackupState {
   /** 忽略某个事件版本 */
   ignoreEvent: (key: string, eventId: string) => void
   cancelIgnore: (key: string, eventId: string) => void
+  /** 云端新增的产物已「添加到本地」或被忽略：清除新增标记 */
+  setCloudNewHandled: (key: string) => void
   /** 覆盖本地后：标记已同步到该事件 */
   markSynced: (key: string, eventId: string) => void
   /** 按演示开关过滤后的备份视图（关闭演示时隐藏预置种子数据，保留用户真实上传） */
@@ -129,6 +162,7 @@ const viewOf = (b: ArtifactBackup | undefined, demoData: boolean): ArtifactBacku
     draft: b.draft?.demo ? undefined : b.draft,
     published: b.published?.demo ? undefined : b.published,
     deleteEvent: b.deleteEvent?.demo ? undefined : b.deleteEvent,
+    cloudNew: b.cloudNew?.demo ? undefined : b.cloudNew,
   }
 }
 
@@ -210,6 +244,7 @@ export const useCloudBackup = create<CloudBackupState>()(
         const prev = ensure(state, key)
         return { backups: { ...state.backups, [key]: { ...prev, ignoredEventIds: prev.ignoredEventIds.filter((x) => x !== eventId) } } }
       }),
+      setCloudNewHandled: (key) => set((state) => ({ backups: { ...state.backups, [key]: { ...ensure(state, key), cloudNew: undefined } } })),
       markSynced: (key, eventId) => set((state) => ({ backups: { ...state.backups, [key]: { ...ensure(state, key), localSyncedEventId: eventId } } })),
       visibleBackup: (key) => viewOf(get().backups[key], get().demoData),
       hasUpdate: (key) => {
@@ -230,7 +265,19 @@ export const useCloudBackup = create<CloudBackupState>()(
         return undefined
       },
     }),
-    { name: "proto-cloud-backup", partialize: (state) => ({ backups: state.backups }) },
+    { name: "proto-cloud-backup", version: 1, partialize: (state) => ({ backups: state.backups, demoData: state.demoData }),
+      migrate: (persisted) => {
+        // v0 的问题：localStorage 里存的是旧版种子（缺 demo 标记、缺新增演示场景），且整体替换 SEED。
+        // 迁移时用 SEED 补齐缺失的 key，并按 eventId 前缀补 demo 标记，保证「演示模拟数据」开关对新老数据都生效。
+        const state = (persisted ?? {}) as Partial<Pick<CloudBackupState, "backups" | "demoData">>
+        const backups: Record<string, ArtifactBackup> = { ...structuredClone(SEED), ...(state.backups ?? {}) }
+        for (const b of Object.values(backups)) {
+          if (b.draft?.eventId?.startsWith("seed-")) b.draft.demo = true
+          if (b.published?.eventId?.startsWith("seed-")) b.published.demo = true
+          if (b.deleteEvent?.eventId?.startsWith("seed-")) b.deleteEvent.demo = true
+        }
+        return { backups, demoData: state.demoData ?? true }
+      } },
   ),
 )
 

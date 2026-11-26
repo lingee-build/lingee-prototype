@@ -33,7 +33,7 @@ export const sessions: Session[] = [
   ...salesTests.map((test, index) =>
     session(test.id, "workspace", test.title, (index + 2) * MIN, { localTest: { objectId: salesTestObject } }),
   ),
-  session("ses_cloud_upload", "scm-skills", "端云协同 上传到云端与草稿备份", 6 * MIN, { unread: true }),
+  session("ses_cloud_upload", "scm-skills", "端云协同 备份到云端与草稿备份", 6 * MIN, { unread: true }),
   session("ses_cloud_update", "scm-skills", "端云协同 跨端更新提示与覆盖本地", 18 * MIN),
   session("ses_cloud_lifecycle", "scm-skills", "端云协同 审批回写与跨端删除", 42 * MIN),
   session("ses_envsource", "scm-skills", "订单查询工具清单核对", 9 * MIN),

@@ -187,7 +187,7 @@ export function SkillDrawer(props: { id: string; working: boolean }) {
         </div>
       </div>
 
-      <div className="px-6 shrink-0"><CloudUpdateAlert kind="skill" id={skill.id} onOpenTab={() => setTab("cloud")} /></div>
+      <div className="px-6 shrink-0"><CloudUpdateAlert kind="skill" id={skill.id} onApplied={(slot) => { if (slot === "published") void patch({ enterpriseStatus: "published", entChanged: false, everPublished: true, reason: undefined }) }} /></div>
       <div
         className="light-segmented flex items-center px-6 h-10 shrink-0"
       >

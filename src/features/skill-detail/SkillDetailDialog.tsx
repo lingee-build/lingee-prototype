@@ -65,7 +65,7 @@ export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab;
     <Dialog title={t("kcode.skillDev.detail.title")} fit className="w-[640px] !max-w-[94vw] !rounded-[24px] overflow-hidden shadow-[0px_6px_12px_rgba(0,0,0,0.08)]">
       <div className="relative flex flex-col max-h-[80vh] min-h-0">
         <div className="flex flex-col h-full min-h-0 overflow-hidden">
-          <CloudUpdateAlert kind="skill" id={skill.id} onOpenTab={() => setTab("cloud")} />
+          <CloudUpdateAlert kind="skill" id={skill.id} onApplied={(slot) => { if (slot === "published") patchApproved() }} />
           {skill.entChanged && submitted && (
             <div
               className={cx(

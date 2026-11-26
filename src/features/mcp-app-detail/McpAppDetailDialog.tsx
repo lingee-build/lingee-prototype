@@ -16,7 +16,7 @@ export function McpAppDetailDialog(props: { app: McpApp }) {
     <Dialog title={t("kcode.mcpApp.title")} fit className="w-[640px] !rounded-[24px] overflow-hidden shadow-[0px_6px_12px_rgba(0,0,0,0.08)]">
       <div className="relative flex flex-col max-h-[80vh]">
         <div className="px-7 pt-4">
-          <CloudUpdateAlert kind="mcp" id={props.app.appCode} onOpenTab={() => setTab("cloud")} />
+          <CloudUpdateAlert kind="mcp" id={props.app.appCode} onApplied={(slot) => { if (slot === "published") void mcpAppService.patch(props.app.appCode, { mcpStatus: "PUBLISHED" }) }} />
           <div className="light-segmented pb-3">
             <SegmentedControl value={tab} onChange={setTab} items={[{ value: "overview", label: "概览" }, { value: "cloud", label: t("proto.cloud.tab") }]} />
           </div>

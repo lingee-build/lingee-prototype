@@ -128,7 +128,7 @@ export function McpAppDrawer(props: { id: string; working: boolean }) {
         </div>
       </div>
 
-      <div className="px-6 shrink-0"><CloudUpdateAlert kind="mcp" id={app.appCode} onOpenTab={() => setTab("cloud")} /></div>
+      <div className="px-6 shrink-0"><CloudUpdateAlert kind="mcp" id={app.appCode} onApplied={(slot) => { if (slot === "published") void mcpAppService.patch(app.appCode, { mcpStatus: "PUBLISHED" }) }} /></div>
       <div className="flex items-center px-6 h-10 shrink-0">
         <SegmentedControl
           value={tab}

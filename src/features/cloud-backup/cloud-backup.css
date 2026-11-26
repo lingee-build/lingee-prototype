@@ -160,7 +160,7 @@
   font-weight: 500;
 }
 
-/* 会话最后一张卡片上的「上传到云端」按钮，视觉对齐 render-card-local-test */
+/* 会话最后一张卡片上的「备份到云端」按钮，视觉对齐 render-card-local-test */
 [data-slot="render-card-backup"] {
   flex-shrink: 0;
   display: inline-flex;
@@ -183,4 +183,15 @@
 [data-slot="render-card-backup"]:hover {
   background: var(--neutral-100, #f2f2f2);
   border-color: var(--primary-200, rgb(160, 180, 255));
+}
+/* 已备份状态：静态、不可点击的次要样式 */
+[data-slot="render-card-backup"][data-state="done"] {
+  cursor: default;
+  color: var(--neutral-500, rgba(0, 0, 0, 0.45));
+  background: transparent;
+  border-color: transparent;
+}
+[data-slot="render-card-backup"][data-state="done"]:hover {
+  background: transparent;
+  border-color: transparent;
 }

@@ -123,7 +123,10 @@ export const AgentConfigPanel = forwardRef<AgentConfigHandle, Props>(function Ag
       style={{ "--border-weak-base": "var(--border-agent-config)", "--input-base": "var(--input-agent-config)" } as CSSProperties}
     >
       {props.banner}
-      <CloudUpdateAlert kind="agent" id={props.agent.id} onOpenTab={() => setTab("cloud")} />
+      <CloudUpdateAlert kind="agent" id={props.agent.id} onApplied={(slot) => {
+        if (slot === "published") void agentService.patch(props.agent.id, { status: "published", backendStatus: "published", isChanged: false })
+        props.onRefresh?.()
+      }} />
       <div
         className="light-segmented shrink-0 flex items-center justify-between"
       >

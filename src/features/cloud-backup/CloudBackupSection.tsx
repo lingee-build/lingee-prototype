@@ -54,6 +54,7 @@ function useBackup(key: string) {
       draft: raw.draft?.demo ? undefined : raw.draft,
       published: raw.published?.demo ? undefined : raw.published,
       deleteEvent: raw.deleteEvent?.demo ? undefined : raw.deleteEvent,
+      cloudNew: raw.cloudNew?.demo ? undefined : raw.cloudNew,
     }
   }, [raw, demoData])
 }
@@ -111,22 +112,81 @@ export function LastBackupHint(props: { kind: ArtifactKind; id: string }) {
   return <span className="cloud-last-backup">{t("proto.cloud.lastBackup", { at: record.at, source: sourceText(record) })}</span>
 }
 
-/** 详情顶部的云端更新提示条：与现有「提交差异」提示并存 */
-export function CloudUpdateAlert(props: { kind: ArtifactKind; id: string; onOpenTab?: () => void }) {
+/** 详情顶部的云端更新提示条：与现有「提交差异」提示并存；操作为「忽略 / 覆盖本地」 */
+export function CloudUpdateAlert(props: { kind: ArtifactKind; id: string; onApplied?: (slot: BackupSlot) => void }) {
   const t = useT()
+  const dialog = useDialog()
   const key = artifactKey(props.kind, props.id)
   const backup = useBackup(key)
   const updatedSlot = useCloudBackup((s) => s.updatedSlotOf(key))
   const updated = updatedSlot ? backup?.[updatedSlot] : undefined
-  if (!updated) return null
+  const ignoreEvent = useCloudBackup((s) => s.ignoreEvent)
+  if (!updated || !updatedSlot) return null
+
+  const apply = (e?: React.MouseEvent) => {
+    e?.stopPropagation()
+    dialog.show(() => (
+      <ConfirmDialog
+        tone="info"
+        title={t("proto.cloud.applyTitle")}
+        description={t("proto.cloud.applyDesc", { slot: t(`proto.cloud.${updatedSlot}`), at: updated.at, source: updated.source })}
+        cancelText="取消"
+        confirmText={t("proto.cloud.applyConfirm")}
+        onConfirm={() => {
+          useCloudBackup.getState().markSynced(key, updated.eventId)
+          props.onApplied?.(updatedSlot)
+          showToast({ variant: "success", title: t("proto.cloud.applySuccess") })
+        }}
+      />
+    ))
+  }
+
   return (
-    <div className="cloud-alert" onClick={() => props.onOpenTab?.()}>
+    <div className="cloud-alert" onClick={(e) => apply(e)}>
       <Icon name="cloud-upload" size="small" className="size-5 shrink-0 text-[var(--primary-600)]" />
       <span className="flex-1 text-[14px] leading-[22px] text-[var(--gray-800)]">
         {t("proto.cloud.updatedFrom", { slot: t(`proto.cloud.${updated.slot}`), at: updated.at, device: updated.device })}
       </span>
-      <button type="button" className="cloud-alert-action" onClick={(e) => { e.stopPropagation(); props.onOpenTab?.() }}>{t("proto.cloud.tab")}</button>
+      <button type="button" className="cloud-alert-ignore" onClick={(e) => { e.stopPropagation(); ignoreEvent(key, updated.eventId) }}>{t("proto.cloud.ignore")}</button>
+      <button type="button" className="cloud-alert-action" onClick={(e) => apply(e)}>{t("proto.cloud.apply")}</button>
     </div>
+  )
+}
+
+/**
+ * 会话最后一张产物卡片上的备份按钮：
+ * - 未备份 / 云端有更新 → 「备份到云端」（可点）
+ * - 已备份且无更新 → 「已备份到云端」（静态）
+ * - 悬浮展示上次备份云端草稿时间
+ */
+export function CloudBackupCardButton(props: { kind: ArtifactKind; id: string }) {
+  const t = useT()
+  const key = artifactKey(props.kind, props.id)
+  const backup = useBackup(key)
+  const updatedSlot = useCloudBackup((s) => s.updatedSlotOf(key))
+  const draft = backup?.draft
+  const synced = !!draft && draft.eventId === backup?.localSyncedEventId && !updatedSlot
+  const tip = draft
+    ? t("proto.cloud.backupTipAt", { at: draft.at })
+    : t("proto.cloud.backupTipNone")
+
+  if (synced) {
+    return (
+      <Tooltip value={tip} placement="top" gutter={6}>
+        <span data-slot="render-card-backup" data-state="done" className="flex items-center gap-1 whitespace-nowrap">
+          <Icon name="cloud-upload" size="small" />
+          {t("proto.cloud.backedUp")}
+        </span>
+      </Tooltip>
+    )
+  }
+  return (
+    <Tooltip value={tip} placement="top" gutter={6}>
+      <span data-slot="render-card-backup" className="flex cursor-pointer items-center gap-1 whitespace-nowrap">
+        <Icon name="cloud-upload" size="small" />
+        {t("proto.cloud.upload")}
+      </span>
+    </Tooltip>
   )
 }
 
@@ -278,15 +338,15 @@ export function UploadToCloudDialog(props: {
   const currentDevice = useCloudBackupMode.getState().device
 
   const upload = () => {
-    store.writeDraft(key, {
-      source: "手动上传", device: currentDevice, summary: `${name} · 手动上传`,
+    const record = store.writeDraft(key, {
+      source: "手动上传", device: currentDevice, summary: `${name} · 手动备份`,
       refKeys: withRefs ? refKeys : [],
     })
     // 勾选时把引用产物各自写一份到它们自己的草稿槽
     if (withRefs) {
       refKeys.forEach((ref) => store.writeDraft(ref, { source: "手动上传", device: currentDevice, summary: `${nameOfKey(ref)} · 随引用产物备份`, refKeys: [] }))
     }
-    showToast({ variant: "success", title: t("proto.cloud.uploadSuccess") })
+    showToast({ variant: "success", title: t("proto.cloud.uploadSuccess", { at: record.at }) })
     dialog.close()
     props.onDone?.()
   }
@@ -319,15 +379,16 @@ export const useCloudBackupMode = create<CloudModeState>()((set) => ({
   set: (mode) => set({ mode, device: mode === "web" ? "Web端" : "其他客户端" }),
 }))
 
-/** 提交时写草稿的公共方法（技能 / 智能体 / 组件共用；个人自用也写草稿） */
-export function writeDraftOnSubmit(kind: ArtifactKind, artifact: Artifact, source: BackupSource, withRefs: boolean) {
+/** 提交时写草稿的公共方法（技能 / 智能体 / 组件共用；个人自用也写草稿），返回写入的记录（含时间，供 toast 使用） */
+export function writeDraftOnSubmit(kind: ArtifactKind, artifact: Artifact, source: BackupSource, withRefs: boolean): BackupRecord {
   const key = artifactKey(kind, idOf(kind, artifact))
   const name = kind === "skill" ? (artifact as Skill).displayName : kind === "agent" ? (artifact as Agent).name : (artifact as McpApp).appName
   const refKeys = refKeysOf(kind, artifact)
   const mode = useCloudBackupMode.getState()
   const store = useCloudBackup.getState()
-  store.writeDraft(key, { source, device: mode.device, summary: `${name} · ${source}`, refKeys: withRefs ? refKeys : [] })
+  const record = store.writeDraft(key, { source, device: mode.device, summary: `${name} · ${source}`, refKeys: withRefs ? refKeys : [] })
   if (withRefs) refKeys.forEach((ref) => store.writeDraft(ref, { source, device: mode.device, summary: `${nameOfKey(ref)} · 随引用产物备份`, refKeys: [] }))
+  return record
 }
 
 /** 审批通过写企业分发成功备份槽（服务端行为，原型本地模拟） */
