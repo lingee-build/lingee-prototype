@@ -139,7 +139,7 @@ export function useMcpAppActions(onChanged: () => void) {
             void mcpAppService.patch(app.appCode, { mcpStatus: "PUBLISHED", reviewRemark: undefined }).then(() => {
               writePublishedOnApprove("mcp", app)
               onChanged()
-              showToast({ variant: "success", title: "已审批通过并写入发布成功备份" })
+              showToast({ variant: "success", title: "已审批通过并写入企业分发成功备份" })
             })
           }}
         />

@@ -120,7 +120,7 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
         knowledgeRefs: knowledgeRefsOf(agent),
         mcpRefs: mcpRefsOf(agent),
       })
-      // 个人自用提交也写一份草稿（不写发布成功槽，不走审批）
+      // 个人自用提交也写一份草稿（不写企业分发成功备份槽，不走审批）
       writeDraftOnSubmit("agent", agent, "个人自用提交", false)
       timer.current = window.setTimeout(() => setPhase("success"), 300)
     }

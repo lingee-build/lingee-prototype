@@ -5,9 +5,9 @@ import { persist } from "zustand/middleware"
  * 云端备份（端云同步）原型数据层。
  *
  * 设计要点（与需求设计稿一致）：
- * - 每个产物云端最多两个槽位：草稿备份 / 发布成功备份。
+ * - 每个产物云端最多两个槽位：草稿备份 / 企业分发成功备份。
  * - 草稿槽：手动上传、企业提交、个人自用提交、Web 自动同步写入；只存内容摘要 + 时间 + 来源，不标识审批状态。
- * - 发布成功槽：仅审批通过变「已发布」时写入，槽位本身即代表已发布。
+ * - 企业分发成功备份槽：仅审批通过变「已发布」时写入，槽位本身即代表已发布。
  * - 备份只记录「引用关系」（refKeys），不内嵌引用产物内容快照。
  * - 「云端有更新」由事件版本比对得出：云端事件 id 与本地已同步事件 id 不一致、且未被忽略。
  */
@@ -99,7 +99,7 @@ interface CloudBackupState {
   get: (key: string) => ArtifactBackup | undefined
   /** 写草稿槽：本地来源（手动上传 / 提交）写完即视为已同步；远端来源则产生「云端有更新」 */
   writeDraft: (key: string, input: { source: BackupSource; device?: DeviceName; remote?: boolean; summary: string; refKeys?: string[] }) => BackupRecord
-  /** 写发布成功槽：仅审批通过；本地模拟审批写完视为已同步 */
+  /** 写企业分发成功备份槽：仅审批通过；本地模拟审批写完视为已同步 */
   writePublished: (key: string, input: { device?: DeviceName; remote?: boolean; summary: string; refKeys?: string[] }) => BackupRecord
   /** 删除产物：清空两个槽（后台元数据由产物列表保留/移除由业务侧决定） */
   removeArtifact: (key: string) => void
@@ -114,7 +114,7 @@ interface CloudBackupState {
   markSynced: (key: string, eventId: string) => void
   /** 按演示开关过滤后的备份视图（关闭演示时隐藏预置种子数据，保留用户真实上传） */
   visibleBackup: (key: string) => ArtifactBackup | undefined
-  /** 云端相对本地是否有更新（草稿 / 发布成功任一槽有新事件） */
+  /** 云端相对本地是否有更新（草稿 / 企业分发成功任一槽有新事件） */
   hasUpdate: (key: string) => boolean
   /** 返回有更新的槽位 */
   updatedSlotOf: (key: string) => BackupSlot | undefined

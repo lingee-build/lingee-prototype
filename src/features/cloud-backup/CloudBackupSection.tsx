@@ -103,7 +103,7 @@ export function LastBackupHint(props: { kind: ArtifactKind; id: string }) {
   const backup = useBackup(key)
   const updatedSlot = useCloudBackup((s) => s.updatedSlotOf(key))
   if (!backup || updatedSlot) return null
-  // 优先展示最近一次同步的槽（草稿或发布成功），而非只看草稿
+  // 优先展示最近一次同步的槽（草稿或企业分发成功），而非只看草稿
   const record = [backup.draft, backup.published]
     .filter((r): r is BackupRecord => !!r)
     .sort((a, b) => b.at.localeCompare(a.at))[0]
@@ -330,7 +330,7 @@ export function writeDraftOnSubmit(kind: ArtifactKind, artifact: Artifact, sourc
   if (withRefs) refKeys.forEach((ref) => store.writeDraft(ref, { source, device: mode.device, summary: `${nameOfKey(ref)} · 随引用产物备份`, refKeys: [] }))
 }
 
-/** 审批通过写发布成功槽（服务端行为，原型本地模拟） */
+/** 审批通过写企业分发成功备份槽（服务端行为，原型本地模拟） */
 export function writePublishedOnApprove(kind: ArtifactKind, artifact: Artifact) {
   const key = artifactKey(kind, idOf(kind, artifact))
   const name = kind === "skill" ? (artifact as Skill).displayName : kind === "agent" ? (artifact as Agent).name : (artifact as McpApp).appName

@@ -168,7 +168,7 @@ export function useAgentActions(onChanged: () => void) {
       dialog.show(() => <UploadToCloudDialog kind="agent" artifact={agent} onDone={onChanged} />)
     },
 
-    /** 模拟审批通过：写发布成功槽（引用产物不写槽，只记引用关系） */
+    /** 模拟审批通过：写企业分发成功备份槽（引用产物不写槽，只记引用关系） */
     approve(agent: Agent) {
       dialog.show(() => (
         <ConfirmDialog
@@ -181,7 +181,7 @@ export function useAgentActions(onChanged: () => void) {
             void agentService.patch(agent.id, { status: "published", backendStatus: "published", isChanged: false }).then(() => {
               writePublishedOnApprove("agent", agent)
               onChanged()
-              showToast({ variant: "success", title: "已审批通过并写入发布成功备份" })
+              showToast({ variant: "success", title: "已审批通过并写入企业分发成功备份" })
             })
           }}
         />

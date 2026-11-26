@@ -150,7 +150,7 @@ export function SkillDevPage() {
           onConfirm={() => {
             patch(skill.id, { enterpriseStatus: "published", entChanged: false, everPublished: true, reason: undefined })
             writePublishedOnApprove("skill", skill)
-            showToast({ variant: "success", title: "已审批通过并写入发布成功备份" })
+            showToast({ variant: "success", title: "已审批通过并写入企业分发成功备份" })
           }}
         />
       ))
