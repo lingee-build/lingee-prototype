@@ -3,6 +3,7 @@ import { useNavigate } from "react-router"
 import { EvaluationLabel } from "@/features/evaluation/EvaluationPanel"
 import { DropdownMenu, Icon, type IconName } from "@/ui"
 import { useT } from "@/i18n"
+import { useCloudDemoVisible } from "@/features/cloud-backup/CloudBackupSection"
 import type { Agent } from "@/mock/fixtures/dev"
 import { DOT_BUTTON } from "@/features/dev-page/DevPageLayout"
 import { canRemove, canWithdraw, useAgentActions, type AgentBusy } from "@/features/agent-actions/use-agent-actions"
@@ -21,6 +22,7 @@ const Spinner = () => (
 export function AgentCardActions(props: { agent: Agent; onChanged: () => void }) {
   const t = useT()
   const navigate = useNavigate()
+  const cloudVisible = useCloudDemoVisible()
   const { agent } = props
   const [open, setOpen] = useState(false)
   const actions = useAgentActions(props.onChanged)
@@ -64,8 +66,8 @@ export function AgentCardActions(props: { agent: Agent; onChanged: () => void })
             {item("cloud-test", t("kcode.agentConfig.test"), () => actions.cloudTest(agent), "test", true)}
             {item("checklist", <EvaluationLabel />, () => navigate(`/dev/agent/${encodeURIComponent(agent.id)}/evaluation`, { state: { evaluationOnboarding: true } }))}
             {item("export", "导出", () => void actions.export(agent))}
-            {item("cloud-upload", t("proto.cloud.upload"), () => actions.uploadCloud(agent))}
-            {item("shield-check", t("proto.cloud.mockApprove"), () => actions.approve(agent))}
+            {cloudVisible && item("cloud-upload", t("proto.cloud.upload"), () => actions.uploadCloud(agent))}
+            {cloudVisible && item("shield-check", t("proto.cloud.mockApprove"), () => actions.approve(agent))}
             {item("submit-upload", t("kcode.agentConfig.submit"), () => actions.submit(agent), "submit")}
             {canWithdraw(agent) && item("undo", t("kcode.agentDev.action.withdraw"), () => actions.withdraw(agent), "withdraw")}
             {canRemove(agent) && (

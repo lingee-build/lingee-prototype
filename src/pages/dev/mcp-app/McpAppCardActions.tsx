@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react"
 import { DropdownMenu, Icon, Tooltip, type IconName } from "@/ui"
 import { cx } from "@/lib/cx"
 import { useT } from "@/i18n"
+import { useCloudDemoVisible } from "@/features/cloud-backup/CloudBackupSection"
 import type { McpApp } from "@/mock/fixtures/dev"
 import { useMcpAppActions, type McpAppBusy } from "@/features/mcp-app-detail/use-mcp-app-actions"
 
@@ -20,6 +21,7 @@ const Spinner = () => (
  */
 export function McpAppCardActions(props: { app: McpApp; onChanged: () => void }) {
   const t = useT()
+  const cloudVisible = useCloudDemoVisible()
   const { app } = props
   const [open, setOpen] = useState(false)
   const actions = useMcpAppActions(props.onChanged)
@@ -99,8 +101,8 @@ export function McpAppCardActions(props: { app: McpApp; onChanged: () => void })
                 </DropdownMenu.SubContent>
               </DropdownMenu.Portal>
             </DropdownMenu.Sub>
-            {item("cloud-upload", t("proto.cloud.upload"), () => actions.uploadCloud(app))}
-            {item("shield-check", t("proto.cloud.mockApprove"), () => actions.approve(app))}
+            {cloudVisible && item("cloud-upload", t("proto.cloud.upload"), () => actions.uploadCloud(app))}
+            {cloudVisible && item("shield-check", t("proto.cloud.mockApprove"), () => actions.approve(app))}
             {item("submit-upload", t("kcode.mcpApp.action.submit"), () => actions.submit(app))}
             <DropdownMenu.Item disabled={!!busy} onSelect={() => actions.remove(app)} className="group/delete flex items-center cursor-pointer gap-1" variant="destructive">
               <Icon name="trash-16" size="small" className="group-hover/delete:text-[var(--text-on-error-base)]" />

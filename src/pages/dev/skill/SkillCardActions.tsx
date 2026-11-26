@@ -3,6 +3,7 @@ import { useNavigate } from "react-router"
 import { EvaluationLabel } from "@/features/evaluation/EvaluationPanel"
 import { DropdownMenu, Icon } from "@/ui"
 import { useT } from "@/i18n"
+import { useCloudDemoVisible } from "@/features/cloud-backup/CloudBackupSection"
 import type { Skill } from "@/mock/fixtures/dev"
 import { DOT_BUTTON } from "@/features/dev-page/DevPageLayout"
 
@@ -27,6 +28,7 @@ const ITEM = "flex items-center cursor-pointer gap-1"
 export function SkillCardActions(props: { skill: Skill; handlers: SkillActionHandlers }) {
   const t = useT()
   const navigate = useNavigate()
+  const cloudVisible = useCloudDemoVisible()
   const [open, setOpen] = useState(false)
   const { skill, handlers } = props
   return (
@@ -70,14 +72,18 @@ export function SkillCardActions(props: { skill: Skill; handlers: SkillActionHan
                 <Icon name="folder-plus-24" size="small" />
                 <span>{t("proto.personalInstall.menu")}</span>
               </DropdownMenu.Item>
-              <DropdownMenu.Item onSelect={() => handlers.onUploadCloud(skill)} className={ITEM}>
-                <Icon name="cloud-upload" size="small" />
-                <span>{t("proto.cloud.upload")}</span>
-              </DropdownMenu.Item>
-              <DropdownMenu.Item onSelect={() => handlers.onApprove(skill)} className={ITEM}>
-                <Icon name="shield-check" size="small" />
-                <span>{t("proto.cloud.mockApprove")}</span>
-              </DropdownMenu.Item>
+              {cloudVisible && (
+                <>
+                  <DropdownMenu.Item onSelect={() => handlers.onUploadCloud(skill)} className={ITEM}>
+                    <Icon name="cloud-upload" size="small" />
+                    <span>{t("proto.cloud.upload")}</span>
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => handlers.onApprove(skill)} className={ITEM}>
+                    <Icon name="shield-check" size="small" />
+                    <span>{t("proto.cloud.mockApprove")}</span>
+                  </DropdownMenu.Item>
+                </>
+              )}
               {skill.enterpriseStatus === "submitted" && (
                 <DropdownMenu.Item onSelect={() => handlers.onWithdraw(skill)} className={ITEM}>
                   <Icon name="undo" size="small" />

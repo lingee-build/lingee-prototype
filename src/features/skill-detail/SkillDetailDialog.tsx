@@ -13,7 +13,7 @@ import { CheckTab } from "./CheckTab"
 import { summarize, validationOf, type ValidationRule } from "./validation"
 import { OverviewTab } from "./OverviewTab"
 import { RelatedToolsTab } from "./RelatedToolsTab"
-import { CloudBackupSection, CloudUpdateAlert } from "@/features/cloud-backup/CloudBackupSection"
+import { CloudBackupSection, CloudUpdateAlert, useCloudDemoVisible } from "@/features/cloud-backup/CloudBackupSection"
 import { useCloudBackup } from "@/stores/cloud-backup"
 
 type DetailTab = "overview" | "preview" | "tools" | "check" | "evaluation" | "cloud"
@@ -45,6 +45,7 @@ export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab;
   const detail = useMemo(() => skillDetailOf(skill), [skill])
   const projectName = useSync((s) => s.projects.find((x) => x.id === skill.projectId)?.name)
   const [tab, setTab] = useState<DetailTab>(props.initialTab ?? "overview")
+  const cloudVisible = useCloudDemoVisible()
   // 检查过的技能带着上一次的报告，没检查过的显示「未检测」
   const locale = useLocaleStore((s) => s.locale)
   const groups = useMemo(() => validationOf(skill, locale), [skill, locale])
@@ -151,13 +152,13 @@ export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab;
                 ...(detail.tools.length > 0 ? [{ value: "tools", label: t("kcode.skillPreview.tab.tools") }] : []),
                 { value: "check", label: t("kcode.skillPreview.tab.check") },
                 { value: "evaluation", label: <EvaluationTabLabel /> },
-                { value: "cloud", label: t("proto.cloud.tab") },
+                ...(cloudVisible ? [{ value: "cloud", label: t("proto.cloud.tab") }] : []),
               ]}
             />
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
-            {tab === "cloud" && <div className="px-6"><CloudBackupSection kind="skill" artifact={skill} onApplied={(slot) => {
+            {cloudVisible && tab === "cloud" && <div className="px-6"><CloudBackupSection kind="skill" artifact={skill} onApplied={(slot) => {
               if (slot === "published") patchApproved()
             }} /></div>}
             {tab === "evaluation" && <ObjectEvaluationReport objectId={`skill:${skill.id}`} open={url => { dialog.close(); navigate(url) }} />}

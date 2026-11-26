@@ -264,12 +264,7 @@ export const useCloudBackup = create<CloudBackupState>()(
       },
       updatedSlotOf: (key) => {
         const b = viewOf(get().backups[key], get().demoData)
-        if (!b) return undefined
-        for (const slot of ["draft", "published"] as const) {
-          const record = b[slot]
-          if (record && record.eventId !== b.localSyncedEventId && !b.ignoredEventIds.includes(record.eventId)) return slot
-        }
-        return undefined
+        return b ? updatedSlotOfBackup(b) : undefined
       },
     }),
     { name: "proto-cloud-backup", version: 2, partialize: (state) => ({ backups: state.backups, demoData: state.demoData }),
@@ -304,6 +299,19 @@ export const useCloudBackup = create<CloudBackupState>()(
 /** 删除事件是否处于待处理（存在且未被忽略） */
 export const deletePending = (b?: ArtifactBackup) =>
   !!b?.deleteEvent && !b.ignoredEventIds.includes(b.deleteEvent.eventId)
+
+/**
+ * 云端相对本地有更新的槽位（方案2）：两个槽位都比本地新时，先提示时间最近的一份，
+ * 用户处理（覆盖本地 / 忽略）后重新评估，另一份若仍新则再提示。
+ */
+export const updatedSlotOfBackup = (b: ArtifactBackup): BackupSlot | undefined => {
+  const candidates = (["draft", "published"] as const)
+    .map((slot) => ({ slot, record: b[slot] }))
+    .filter((x): x is { slot: BackupSlot; record: BackupRecord } =>
+      !!x.record && x.record.eventId !== b.localSyncedEventId && !b.ignoredEventIds.includes(x.record.eventId))
+    .sort((a, c) => c.record.at.localeCompare(a.record.at))
+  return candidates[0]?.slot
+}
 
 /** 供非 React 代码（services）同步删云槽 */
 export const removeCloudArtifact = (key: string) => useCloudBackup.getState().removeArtifact(key)

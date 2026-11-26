@@ -5,7 +5,7 @@ import { useT } from "@/i18n"
 import { devStore } from "@/mock/dev-store"
 import type { Skill, Agent, McpApp } from "@/mock/fixtures/dev"
 import {
-  artifactKey, useCloudBackup, deletePending, type ArtifactKind, type ArtifactBackup,
+  artifactKey, useCloudBackup, deletePending, updatedSlotOfBackup, type ArtifactKind, type ArtifactBackup,
 } from "@/stores/cloud-backup"
 import "./cloud-backup.css"
 
@@ -85,10 +85,8 @@ export function CloudDiffSummary(props: { kind: ArtifactKind }) {
         items.push({ key, name: b.cloudNew.name, type: "new", backup: b })
         continue
       }
-      const updateSlot = (["draft", "published"] as const).find((slot) => {
-        const r = b[slot]
-        return !!r && r.eventId !== b.localSyncedEventId && !b.ignoredEventIds.includes(r.eventId)
-      })
+      // 云端相对本地有更新的槽位（方案2：时间最近优先）
+      const updateSlot = updatedSlotOfBackup(b)
       if (updateSlot) items.push({ key, name: nameOf(key), type: "update", backup: b })
       else if (deletePending(b)) items.push({ key, name: nameOf(key), type: "delete", backup: b })
     }
@@ -99,6 +97,7 @@ export function CloudDiffSummary(props: { kind: ArtifactKind }) {
     }
   }, [props.kind, backups, demoData])
 
+  if (!demoData) return null
   if (updates.length === 0 && deletes.length === 0 && news.length === 0) return null
   const count = updates.length + deletes.length + news.length
   const desc = [
@@ -124,10 +123,7 @@ export function CloudDiffSummary(props: { kind: ArtifactKind }) {
       onConfirm={() => {
         const store = useCloudBackup.getState()
         updates.forEach((item) => {
-          const slot = (["draft", "published"] as const).find((s) => {
-            const r = item.backup[s]
-            return !!r && r.eventId !== item.backup.localSyncedEventId && !item.backup.ignoredEventIds.includes(r.eventId)
-          })
+          const slot = updatedSlotOfBackup(item.backup)
           if (slot) store.markSynced(item.key, item.backup[slot]!.eventId)
         })
         deletes.forEach((item) => store.applyDelete(item.key))

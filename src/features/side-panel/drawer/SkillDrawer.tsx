@@ -22,7 +22,7 @@ import { ValidationReport } from "@/features/skill-detail/CheckGroup"
 import { OverviewTab } from "@/features/skill-detail/OverviewTab"
 import { RelatedToolsTab } from "@/features/skill-detail/RelatedToolsTab"
 import { validationOf } from "@/features/skill-detail/validation"
-import { CloudBackupSection, CloudUpdateAlert } from "@/features/cloud-backup/CloudBackupSection"
+import { CloudBackupSection, CloudUpdateAlert, useCloudDemoVisible } from "@/features/cloud-backup/CloudBackupSection"
 
 type Tab = "overview" | "preview" | "tools" | "check" | "evaluation" | "cloud"
 
@@ -76,6 +76,7 @@ export function SkillDrawer(props: { id: string; working: boolean }) {
   const { sessionId: repairSessionId } = useParams()
   const repairTarget = repairSessionId ? evaluationRepairTarget(repairSessionId) : undefined
   const [tab, setTab] = useState<Tab>(() => repairTarget?.objectType === "skill" && repairTarget.objectId === props.id ? "evaluation" : "overview")
+  const cloudVisible = useCloudDemoVisible()
   const reportRequest = usePanel(s => s.evaluationReport)
   useEffect(() => {
     if (reportRequest?.objectId === `skill:${props.id}`) setTab("evaluation")
@@ -200,7 +201,7 @@ export function SkillDrawer(props: { id: string; working: boolean }) {
             ...(detail.tools.length > 0 ? [{ value: "tools", label: t("kcode.skillPreview.tab.tools") }] : []),
             { value: "check", label: t("kcode.skillPreview.tab.check") },
             { value: "evaluation", label: <EvaluationTabLabel /> },
-            { value: "cloud", label: t("proto.cloud.tab") },
+            ...(cloudVisible ? [{ value: "cloud", label: t("proto.cloud.tab") }] : []),
           ]}
         />
         <IconButton icon="refresh" variant="ghost" iconSize="small" className="ml-auto h-7 w-7" title={t("session.files.refresh")} onClick={() => void query.refetch()} />
@@ -208,7 +209,7 @@ export function SkillDrawer(props: { id: string; working: boolean }) {
 
       <div className={`flex-1 min-h-0 overflow-y-auto no-scrollbar ${tab === "evaluation" ? "" : "py-6"}`} style={tab === "evaluation" ? undefined : { maskImage: FADE, WebkitMaskImage: FADE }}>
         {tab === "evaluation" && <ObjectEvaluationReport objectId={`skill:${skill.id}`} />}
-        {tab === "cloud" && <div className="px-6"><CloudBackupSection kind="skill" artifact={skill} onApplied={(slot) => {
+        {cloudVisible && tab === "cloud" && <div className="px-6"><CloudBackupSection kind="skill" artifact={skill} onApplied={(slot) => {
           if (slot === "published") void patch({ enterpriseStatus: "published", entChanged: false, everPublished: true, reason: undefined })
         }} /></div>}
         {tab === "overview" && (

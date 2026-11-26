@@ -43,8 +43,7 @@ const nameOfKey = (key: string) => {
 const opText = (record: BackupRecord) => (record.source === "Web自动同步" ? "自动同步" : record.source)
 
 /** 订阅单个产物的备份（按演示开关过滤），用 useMemo 保证 selector 返回稳定值 */
-function useBackup(key: string) {
-  const raw = useCloudBackup((s) => s.backups[key])
+function useBackup(key: string) {  const raw = useCloudBackup((s) => s.backups[key])
   const demoData = useCloudBackup((s) => s.demoData)
   return useMemo(() => {
     if (!raw || demoData) return raw
@@ -58,16 +57,22 @@ function useBackup(key: string) {
   }, [raw, demoData])
 }
 
+/** 演示模拟数据开关是否开启；关闭时本次需求相关 UI（角标 / 提示 / 备份按钮 / 云端备份页签等）全部隐藏 */
+export function useCloudDemoVisible() {
+  return useCloudBackup((s) => s.demoData)
+}
+
 /** 卡片上的轻量提示：云端有更新 / 在其他端已删除。可点开详情，可忽略 */
 export function CloudBadge(props: { kind: ArtifactKind; id: string; onOpen: () => void; compact?: boolean }) {
   const t = useT()
+  const visible = useCloudDemoVisible()
   const key = artifactKey(props.kind, props.id)
   const backup = useBackup(key)
   const ignoreEvent = useCloudBackup((s) => s.ignoreEvent)
   const updatedSlot = useCloudBackup((s) => s.updatedSlotOf(key))
   const updated = updatedSlot ? backup?.[updatedSlot] : undefined
   const deleted = deletePending(backup)
-  if (!updated && !deleted) return null
+  if (!visible || (!updated && !deleted)) return null
 
   const stop = (e: React.MouseEvent) => e.stopPropagation()
   if (deleted) {
@@ -86,7 +91,7 @@ export function CloudBadge(props: { kind: ArtifactKind; id: string; onOpen: () =
   return (
     <span className="cloud-badge" onClick={stop}>
       <Icon name="cloud-upload" size="small" className="size-3.5" />
-      <Tooltip value={t("proto.cloud.updatedFrom", { slot: t(`proto.cloud.${updated.slot}`), at: updated.at })} placement="top" gutter={4}>
+      <Tooltip value={t("proto.cloud.updatedFrom", { slot: t(`proto.cloud.${updated.slot}`), at: updated.at, device: updated.device })} placement="top" gutter={4}>
         <button type="button" className="cloud-badge-main" onClick={(e) => { stop(e); props.onOpen() }}>{t("proto.cloud.updateBadge")}</button>
       </Tooltip>
       {!props.compact && (
@@ -99,9 +104,10 @@ export function CloudBadge(props: { kind: ArtifactKind; id: string; onOpen: () =
 /** 卡片上「上次本地备份云端」轻提示：本设备同步过备份即展示，可与「云端有更新」角标同时出现；其他端写入的备份不在此展示 */
 export function LastBackupHint(props: { kind: ArtifactKind; id: string }) {
   const t = useT()
+  const visible = useCloudDemoVisible()
   const key = artifactKey(props.kind, props.id)
   const backup = useBackup(key)
-  if (!backup) return null
+  if (!visible || !backup) return null
   // 取本设备已同步的最近一次备份（草稿或企业分发成功）；其他端写入的事件不属于「本地备份」
   const record = [backup.draft, backup.published]
     .filter((r): r is BackupRecord => !!r && r.eventId === backup.localSyncedEventId)
@@ -114,12 +120,13 @@ export function LastBackupHint(props: { kind: ArtifactKind; id: string }) {
 export function CloudUpdateAlert(props: { kind: ArtifactKind; id: string; onApplied?: (slot: BackupSlot) => void }) {
   const t = useT()
   const dialog = useDialog()
+  const visible = useCloudDemoVisible()
   const key = artifactKey(props.kind, props.id)
   const backup = useBackup(key)
   const updatedSlot = useCloudBackup((s) => s.updatedSlotOf(key))
   const updated = updatedSlot ? backup?.[updatedSlot] : undefined
   const ignoreEvent = useCloudBackup((s) => s.ignoreEvent)
-  if (!updated || !updatedSlot) return null
+  if (!visible || !updated || !updatedSlot) return null
 
   const apply = (e?: React.MouseEvent) => {
     e?.stopPropagation()
@@ -143,7 +150,7 @@ export function CloudUpdateAlert(props: { kind: ArtifactKind; id: string; onAppl
     <div className="cloud-alert" onClick={(e) => apply(e)}>
       <Icon name="cloud-upload" size="small" className="size-5 shrink-0 text-[var(--primary-600)]" />
       <span className="flex-1 text-[14px] leading-[22px] text-[var(--gray-800)]">
-        {t("proto.cloud.updatedFrom", { slot: t(`proto.cloud.${updated.slot}`), at: updated.at })}
+        {t("proto.cloud.updatedFromFull", { slot: t(`proto.cloud.${updated.slot}`), at: updated.at, device: updated.device })}
       </span>
       <button type="button" className="cloud-alert-ignore" onClick={(e) => { e.stopPropagation(); ignoreEvent(key, updated.eventId) }}>{t("proto.cloud.ignore")}</button>
       <button type="button" className="cloud-alert-action" onClick={(e) => apply(e)}>{t("proto.cloud.apply")}</button>
@@ -152,22 +159,23 @@ export function CloudUpdateAlert(props: { kind: ArtifactKind; id: string; onAppl
 }
 
 /**
- * 会话最后一张产物卡片上的备份按钮：
- * - 未备份 / 云端有更新 → 「备份到云端」（可点）
- * - 已备份且无更新 → 「已备份到云端」（静态）
+ * 会话最后一张产物卡片上的备份按钮（同一产物在任何会话末尾的按钮状态一致，由产物级备份状态驱动）：
+ * - 云端草稿不是本地最新备份 → 「备份到云端」（可点）
+ * - 已备份到云端草稿 → 「已备份云端草稿」（静态；企业分发成功备份槽的更新由角标另行提示）
  * - 悬浮展示上次手动备份时间
  */
 export function CloudBackupCardButton(props: { kind: ArtifactKind; id: string }) {
   const t = useT()
+  const visible = useCloudDemoVisible()
   const key = artifactKey(props.kind, props.id)
   const backup = useBackup(key)
-  const updatedSlot = useCloudBackup((s) => s.updatedSlotOf(key))
   const draft = backup?.draft
-  const synced = !!draft && draft.eventId === backup?.localSyncedEventId && !updatedSlot
+  const synced = !!draft && draft.eventId === backup?.localSyncedEventId
   const tip = draft
     ? t("proto.cloud.backupTipAt", { at: draft.at })
     : t("proto.cloud.backupTipNone")
 
+  if (!visible) return null
   if (synced) {
     return (
       <Tooltip value={tip} placement="top" gutter={6}>
@@ -217,7 +225,6 @@ function SlotRow(props: {
             <span className="text-[13px] font-medium text-text-strong">{label}</span>
             {props.isUpdated && <Tag type="primary" size="large">{t("proto.cloud.updateBadge")}</Tag>}
           </div>
-          <div className="mt-1.5 text-[12px] leading-[18px] text-text-base">{record.summary}</div>
           <div className="mt-1 text-[12px] text-text-weak">{t("proto.cloud.from", { device: record.device, op: opText(record) })} · {record.at}</div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -241,6 +248,7 @@ export function CloudBackupSection(props: {
 }) {
   const t = useT()
   const dialog = useDialog()
+  const visible = useCloudDemoVisible()
   const key = artifactKey(props.kind, idOf(props.kind, props.artifact))
   const store = useCloudBackup()
   const backup = useBackup(key)
@@ -248,6 +256,9 @@ export function CloudBackupSection(props: {
   const [applyRefs, setApplyRefs] = useState(true)
   const name = props.kind === "skill" ? (props.artifact as Skill).displayName : props.kind === "agent" ? (props.artifact as Agent).name : (props.artifact as McpApp).appName
   const refKeys = useMemo(() => refKeysOf(props.kind, props.artifact), [props.kind, props.artifact])
+
+  // 演示开关关闭：本次需求相关内容全部不展示（页签由调用方一并隐藏）
+  if (!visible) return null
 
   const doApply = (slot: BackupSlot, record: BackupRecord) => {
     dialog.show(() => (

@@ -9,7 +9,7 @@ import { McpAppCheck } from "@/features/mcp-app-detail/McpAppCheck"
 import { McpAppOverview } from "@/features/mcp-app-detail/McpAppOverview"
 import { missingRequired } from "@/features/mcp-app-detail/status"
 import { useMcpAppActions } from "@/features/mcp-app-detail/use-mcp-app-actions"
-import { CloudBackupSection, CloudUpdateAlert } from "@/features/cloud-backup/CloudBackupSection"
+import { CloudBackupSection, CloudUpdateAlert, useCloudDemoVisible } from "@/features/cloud-backup/CloudBackupSection"
 
 type Tab = "overview" | "check" | "cloud"
 
@@ -28,6 +28,7 @@ export function McpAppDrawer(props: { id: string; working: boolean }) {
   const t = useT()
   const { sessionId } = useParams()
   const [tab, setTab] = useState<Tab>("overview")
+  const cloudVisible = useCloudDemoVisible()
   const [refreshing, setRefreshing] = useState(false)
   const [blocked, setBlocked] = useState(false)
   const query = useQuery({ queryKey: ["mcp-app", props.id, props.working], queryFn: () => mcpAppService.get(props.id), staleTime: 0, placeholderData: (prev) => prev })
@@ -133,7 +134,7 @@ export function McpAppDrawer(props: { id: string; working: boolean }) {
         <SegmentedControl
           value={tab}
           onChange={(value) => setTab(value as Tab)}
-          items={[...(["overview", "check"] as const).map((value) => ({ value, label: t(`kcode.mcpApp.preview.tab.${value}`) })), { value: "cloud", label: t("proto.cloud.tab") }]}
+          items={[...(["overview", "check"] as const).map((value) => ({ value, label: t(`kcode.mcpApp.preview.tab.${value}`) })), ...(cloudVisible ? [{ value: "cloud", label: t("proto.cloud.tab") }] : [])]}
         />
         <button
           type="button"
