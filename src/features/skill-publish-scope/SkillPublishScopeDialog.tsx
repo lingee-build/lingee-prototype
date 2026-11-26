@@ -84,11 +84,16 @@ export function ScopeChecks(props: { value: SkillScope; onChange: (value: SkillS
   )
 }
 
+/** 提交时是否同时备份引用产物：原型用模块级临时值，从路径选择弹窗传到提交回调 */
+export const skillSubmitBackupRefs = { value: true }
+
 /** 提交技能第 1 步：选择路径（企业分发 / 个人自用）。卡内不带状态行；弹窗底部提示条展示当前选中通道的状态（版本状态 + 以该通道上次提交为基准的比对），点选另一通道切换内容，打开时默认显示企业通道 */
 export function SkillSubmitPathDialog(props: { skill: Skill; onConfirm: (route: "enterprise" | "personal") => void }) {
   const t = useT()
   const dialog = useDialog()
   const [route, setRoute] = useState<"enterprise" | "personal">("enterprise")
+  const [withRefs, setWithRefs] = useState(true)
+  const hasRefs = !!props.skill.componentRef
   const { skill } = props
   const channel = channelStatusOf(skill, route)
   const option = (value: "enterprise" | "personal", icon: "building" | "user", iconClass: string) => {
@@ -122,9 +127,22 @@ export function SkillSubmitPathDialog(props: { skill: Skill; onConfirm: (route: 
           <Icon name="info-fill" size="small" className="size-4 shrink-0 text-[var(--primary-600)]" />
           <span className="text-[13px] leading-[20px] text-text-base">{channel.text}</span>
         </div>
-        <div className="flex justify-end gap-3 pt-6">
+        {/* 端云协同：提交会写一份草稿；引用产物默认一起备份 */}
+        <div className="rounded-[12px] border border-[var(--border-weak-base)] px-3 py-2.5">
+          <div className="flex items-start gap-2">
+            <Icon name="cloud-upload" size="small" className="size-4 shrink-0 text-[var(--primary-600)]" />
+            <span className="text-[13px] leading-[20px] text-text-base">{t("proto.cloud.submitDraftTip")}</span>
+          </div>
+          {hasRefs && (
+            <label className="mt-2 flex cursor-pointer items-center gap-2 text-[13px] text-text-base">
+              <input type="checkbox" checked={withRefs} onChange={(e) => setWithRefs(e.target.checked)} />
+              {t("proto.cloud.submitWithRefs", { count: 1 })}
+            </label>
+          )}
+        </div>
+        <div className="flex justify-end gap-3 pt-2">
           <BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>{t("kcode.skillSubmit.pathSelect.cancel")}</BrandButton>
-          <BrandButton variant="primary" size="normal" onClick={() => { dialog.close(); props.onConfirm(route) }}>{t("kcode.skillSubmit.pathSelect.submit")}</BrandButton>
+          <BrandButton variant="primary" size="normal" onClick={() => { skillSubmitBackupRefs.value = hasRefs ? withRefs : false; dialog.close(); props.onConfirm(route) }}>{t("kcode.skillSubmit.pathSelect.submit")}</BrandButton>
         </div>
       </div>
     </Dialog>

@@ -12,15 +12,12 @@ import { sleep } from "@/mock/latency"
 import { agentService, sessionService, skillService } from "@/services"
 import { useSync } from "@/stores/sync"
 import { useEditSession } from "@/features/dev-page/use-edit-session"
-import { AgentSubmitPathDialog } from "@/features/agent-install/AgentSubmitPathDialog"
+import { AgentSubmitPathDialog, agentSubmitBackupRefs } from "@/features/agent-install/AgentSubmitPathDialog"
 import { InstallAgentToWorkDialog } from "@/features/agent-install/InstallAgentToWorkDialog"
 import { UploadToCloudDialog, writeDraftOnSubmit, writePublishedOnApprove } from "@/features/cloud-backup/CloudBackupSection"
 import { artifactKey, useCloudBackup } from "@/stores/cloud-backup"
 
 export type AgentBusy = "localTest" | "test" | "submit" | "withdraw"
-
-/** 提交时是否在弹窗勾选「同时备份引用产物」由提交路径弹窗控制，这里存一份临时选择 */
-export const agentSubmitBackupRefs = { value: true }
 
 /**
  * 智能体的各种操作：编辑、本地测试、云端测试、提交审核、撤回、删除。

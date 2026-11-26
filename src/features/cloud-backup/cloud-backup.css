@@ -114,6 +114,29 @@
 
 .cloud-upload-dialog { padding: 2px 0; }
 
+/* 产物页顶部：演示模拟数据开关 */
+.cloud-demo-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-weak);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* 产物页顶部：云端差异汇总条 */
+.cloud-diff-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid rgba(73, 93, 255, 0.24);
+  border-radius: 12px;
+  background: linear-gradient(to right, rgba(73, 93, 255, 0.06), rgba(73, 93, 255, 0.01));
+}
+
 .cloud-mode-switch {
   display: inline-flex;
   align-items: center;

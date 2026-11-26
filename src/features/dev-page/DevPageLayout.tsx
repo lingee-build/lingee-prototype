@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from "react"
 import { BrandButton, Icon, Search, SegmentedControl, Tooltip, showToast } from "@/ui"
 import { useT } from "@/i18n"
 import { useInArtifactTabs } from "./ArtifactTabs"
+import { CloudDemoSwitch, CloudDiffSummary } from "@/features/cloud-backup/CloudDemoBar"
 
 export interface DevPageLayoutProps {
   title: string
@@ -21,6 +22,8 @@ export interface DevPageLayoutProps {
   onRefresh?: () => void | Promise<unknown>
   /** 工具栏下方的操作条（如技能页批量操作条），固定不随列表滚动 */
   subToolbar?: ReactNode
+  /** 端云协同原型：当前产物类型，传入后在标题行显示演示开关、列表上方显示云端差异汇总 */
+  cloudKind?: "skill" | "agent" | "mcp"
   children: ReactNode
 }
 
@@ -60,6 +63,7 @@ export function DevPageLayout(props: DevPageLayoutProps) {
             <div className="flex items-center justify-between">
               <SegmentedControl className="dev-page-tabs" value={props.tab} onChange={props.onTabChange} items={props.tabs} />
               <div className="flex items-center gap-3 ml-auto">
+                {props.cloudKind && <CloudDemoSwitch />}
                 {props.onRefresh && (
                   <Tooltip value={refreshLabel} placement="top" gutter={4}>
                     <button
@@ -108,6 +112,7 @@ export function DevPageLayout(props: DevPageLayoutProps) {
       <div className="flex-1 min-h-0 overflow-y-auto">
         {/* 顶部留 2px：卡片选中描边是外扩的 box-shadow，贴顶会被裁掉上边线 */}
         <div className="mx-auto flex min-h-full w-full flex-col" style={{ maxWidth: 1200, padding: "2px 40px 24px 24px" }}>
+          {props.cloudKind && <CloudDiffSummary kind={props.cloudKind} />}
           {props.children}
         </div>
       </div>

@@ -32,6 +32,7 @@ export function McpAppDevPage() {
 
   return (
     <DevPageLayout
+      cloudKind="mcp"
       title={t("kcode.mcpApp.title")}
       searchWrapperStyle={{ background: "color-mix(in srgb, var(--surface-raised-stronger-non-alpha) 64%, transparent)" }}
       addLabel={t("kcode.mcpApp.add")}

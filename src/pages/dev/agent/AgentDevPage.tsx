@@ -40,6 +40,7 @@ export function AgentDevPage() {
 
   return (
     <DevPageLayout
+      cloudKind="agent"
       title={t("kcode.agentDev.pageTitle")}
       searchWrapperStyle={{ background: "color-mix(in srgb, var(--surface-raised-stronger-non-alpha) 64%, transparent)" }}
       addLabel={t("kcode.agentDev.add")}
