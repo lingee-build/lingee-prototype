@@ -6,6 +6,8 @@ import { useT } from "@/i18n"
 import { Sidebar } from "@/features/sidebar/Sidebar"
 import { useLayout } from "@/stores/layout"
 import { useRestoreSidebar } from "@/features/workflow/open-canvas"
+import { useCloudBackupMode } from "@/features/cloud-backup/CloudBackupSection"
+import "./cloud-mode-switch.css"
 
 /** 主框架：左侧栏（可收起）+ 右侧内容区，结构与过渡动画对齐原工程 pages/layout.tsx */
 export function AppShell() {
@@ -15,6 +17,8 @@ export function AppShell() {
   useRestoreSidebar()
   const side = sidebarOpened ? sidebarWidth : 0
   const toggleLabel = t(sidebarOpened ? "command.sidebar.close" : "command.sidebar.open")
+  const mode = useCloudBackupMode((s) => s.mode)
+  const setMode = useCloudBackupMode((s) => s.set)
 
   return (
     <div className="relative flex-1 min-h-0 min-w-0 flex flex-col select-none [&_input]:select-text [&_textarea]:select-text [&_[contenteditable]]:select-text">
@@ -61,6 +65,14 @@ export function AppShell() {
               </main>
             </div>
           </div>
+        </div>
+      </div>
+
+      <div className="cloud-mode-float" title={t("proto.cloud.mode.tip")}>
+        <span className="cloud-mode-float-label">{t("proto.cloud.mode.switch")}</span>
+        <div className="cloud-mode-switch">
+          <button type="button" data-active={mode === "client"} onClick={() => setMode("client")}>{t("proto.cloud.mode.client")}</button>
+          <button type="button" data-active={mode === "web"} onClick={() => setMode("web")}>{t("proto.cloud.mode.web")}</button>
         </div>
       </div>
     </div>

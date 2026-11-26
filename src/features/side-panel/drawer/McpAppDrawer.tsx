@@ -9,8 +9,9 @@ import { McpAppCheck } from "@/features/mcp-app-detail/McpAppCheck"
 import { McpAppOverview } from "@/features/mcp-app-detail/McpAppOverview"
 import { missingRequired } from "@/features/mcp-app-detail/status"
 import { useMcpAppActions } from "@/features/mcp-app-detail/use-mcp-app-actions"
+import { CloudBackupSection, CloudUpdateAlert } from "@/features/cloud-backup/CloudBackupSection"
 
-type Tab = "overview" | "check"
+type Tab = "overview" | "check" | "cloud"
 
 const FADE = "linear-gradient(to bottom, transparent 0, black 24px, black 100%)"
 const Spinner = () => (
@@ -127,11 +128,12 @@ export function McpAppDrawer(props: { id: string; working: boolean }) {
         </div>
       </div>
 
+      <div className="px-6 shrink-0"><CloudUpdateAlert kind="mcp" id={app.appCode} onOpenTab={() => setTab("cloud")} /></div>
       <div className="flex items-center px-6 h-10 shrink-0">
         <SegmentedControl
           value={tab}
           onChange={(value) => setTab(value as Tab)}
-          items={(["overview", "check"] as const).map((value) => ({ value, label: t(`kcode.mcpApp.preview.tab.${value}`) }))}
+          items={[...(["overview", "check"] as const).map((value) => ({ value, label: t(`kcode.mcpApp.preview.tab.${value}`) })), { value: "cloud", label: t("proto.cloud.tab") }]}
         />
         <button
           type="button"
@@ -149,7 +151,9 @@ export function McpAppDrawer(props: { id: string; working: boolean }) {
 
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <div className="flex-1 overflow-y-auto no-scrollbar px-7 py-6" style={{ maskImage: FADE, WebkitMaskImage: FADE }}>
-          {tab === "overview" ? <McpAppOverview app={app} /> : <McpAppCheck app={app} />}
+          {tab === "overview" ? <McpAppOverview app={app} /> : tab === "check" ? <McpAppCheck app={app} /> : <CloudBackupSection kind="mcp" artifact={app} onApplied={(slot) => {
+            if (slot === "published") void mcpAppService.patch(app.appCode, { mcpStatus: "PUBLISHED" })
+          }} />}
         </div>
       </div>
     </div>

@@ -99,6 +99,8 @@ export function McpAppCardActions(props: { app: McpApp; onChanged: () => void })
                 </DropdownMenu.SubContent>
               </DropdownMenu.Portal>
             </DropdownMenu.Sub>
+            {item("cloud-upload", t("proto.cloud.upload"), () => actions.uploadCloud(app))}
+            {item("shield-check", t("proto.cloud.mockApprove"), () => actions.approve(app))}
             {item("submit-upload", t("kcode.mcpApp.action.submit"), () => actions.submit(app))}
             <DropdownMenu.Item disabled={!!busy} onSelect={() => actions.remove(app)} className="group/delete flex items-center cursor-pointer gap-1" variant="destructive">
               <Icon name="trash-16" size="small" className="group-hover/delete:text-[var(--text-on-error-base)]" />

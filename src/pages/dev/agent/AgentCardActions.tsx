@@ -64,6 +64,8 @@ export function AgentCardActions(props: { agent: Agent; onChanged: () => void })
             {item("cloud-test", t("kcode.agentConfig.test"), () => actions.cloudTest(agent), "test", true)}
             {item("checklist", <EvaluationLabel />, () => navigate(`/dev/agent/${encodeURIComponent(agent.id)}/evaluation`, { state: { evaluationOnboarding: true } }))}
             {item("export", "导出", () => void actions.export(agent))}
+            {item("cloud-upload", t("proto.cloud.upload"), () => actions.uploadCloud(agent))}
+            {item("shield-check", t("proto.cloud.mockApprove"), () => actions.approve(agent))}
             {item("submit-upload", t("kcode.agentConfig.submit"), () => actions.submit(agent), "submit")}
             {canWithdraw(agent) && item("undo", t("kcode.agentDev.action.withdraw"), () => actions.withdraw(agent), "withdraw")}
             {canRemove(agent) && (

@@ -13,7 +13,7 @@ import { WorkflowChangeCard } from "@/features/workflow/proposals"
 
 /** 一轮对话 = 一条用户消息 + 其后的助手回复。结构对齐 kcode-ui 的 session-turn */
 /** 一段正文：普通文字走 Markdown，其中的 :::render:kind {...}::: 指令渲染成产物卡片 */
-const TextPart = memo(function TextPart(props: { text: string; breaks?: boolean; metadata?: string; onCardClick?: CardClick; onEvaluate?: () => void }) {
+const TextPart = memo(function TextPart(props: { text: string; breaks?: boolean; metadata?: string; onCardClick?: CardClick; onEvaluate?: () => void; isLastCard?: boolean }) {
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
@@ -34,7 +34,7 @@ const TextPart = memo(function TextPart(props: { text: string; breaks?: boolean;
             ) : segment.kind === "kdapp-artifact" && segment.config.autoOpenDrawer === "true" ? (
               <AutoDrawerRenderCard key={index} kind={segment.kind} config={segment.config} onCardClick={props.onCardClick} />
             ) : (
-            <RenderCard key={index} kind={segment.kind} config={segment.config} onCardClick={props.onCardClick} />
+            <RenderCard key={index} kind={segment.kind} config={segment.config} onCardClick={props.onCardClick} isLastCard={props.isLastCard} />
             )
           ) : (
             segment.content.trim() && <Markdown key={index} text={segment.content} breaks={props.breaks} />
@@ -83,7 +83,7 @@ export function SessionTurn(props: { user: Message; assistants: Message[]; last?
                     </div>)}
                   </TurnProcessGroup>}
                   {final.map((part, index) => part.type === "text" && <TextPart key={part.id} text={part.text} breaks={props.preserveLineBreaks}
-                    metadata={metadata || undefined} onCardClick={props.onCardClick}
+                    metadata={metadata || undefined} onCardClick={props.onCardClick} isLastCard={props.last && index === final.length - 1}
                     onEvaluate={props.onEvaluate && !props.working && index === final.length - 1
                       ? () => props.onEvaluate?.(props.user.id) : undefined} />)}
                 </div>

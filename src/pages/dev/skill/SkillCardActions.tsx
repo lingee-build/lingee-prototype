@@ -16,6 +16,9 @@ export interface SkillActionHandlers {
   onSubmit: (skill: Skill) => void
   onWithdraw: (skill: Skill) => void
   onDelete: (skill: Skill) => void
+  /** 云端备份原型 */
+  onUploadCloud: (skill: Skill) => void
+  onApprove: (skill: Skill) => void
 }
 
 const ITEM = "flex items-center cursor-pointer gap-1"
@@ -66,6 +69,14 @@ export function SkillCardActions(props: { skill: Skill; handlers: SkillActionHan
               <DropdownMenu.Item onSelect={() => handlers.onInstallPersonal(skill)} className={ITEM}>
                 <Icon name="folder-plus-24" size="small" />
                 <span>{t("proto.personalInstall.menu")}</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={() => handlers.onUploadCloud(skill)} className={ITEM}>
+                <Icon name="cloud-upload" size="small" />
+                <span>{t("proto.cloud.upload")}</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={() => handlers.onApprove(skill)} className={ITEM}>
+                <Icon name="shield-check" size="small" />
+                <span>{t("proto.cloud.mockApprove")}</span>
               </DropdownMenu.Item>
               {skill.enterpriseStatus === "submitted" && (
                 <DropdownMenu.Item onSelect={() => handlers.onWithdraw(skill)} className={ITEM}>

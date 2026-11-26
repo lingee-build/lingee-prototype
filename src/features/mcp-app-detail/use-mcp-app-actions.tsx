@@ -8,6 +8,8 @@ import { mcpAppService } from "@/services"
 import { useEditSession } from "@/features/dev-page/use-edit-session"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { missingRequired, submitConfirmKey } from "./status"
+import { UploadToCloudDialog, writeDraftOnSubmit, writePublishedOnApprove } from "@/features/cloud-backup/CloudBackupSection"
+import { artifactKey, useCloudBackup } from "@/stores/cloud-backup"
 
 export type McpAppBusy = "preview" | "edit" | "package" | "test" | "localTest" | "submit"
 
@@ -93,6 +95,7 @@ export function useMcpAppActions(onChanged: () => void) {
               if (!ready(app, "kcode.mcpApp.preview.toast.buildFirst")) return
               await sleep(1400)
               await mcpAppService.patch(app.appCode, { mcpStatus: "PENDING_REVIEW", reviewRemark: undefined })
+              writeDraftOnSubmit("mcp", app, "企业分发提交", false)
               showToast({ variant: "success", description: t("kcode.mcpApp.action.submitSuccess") })
               onChanged()
             })
@@ -110,8 +113,34 @@ export function useMcpAppActions(onChanged: () => void) {
           cancelText={t("kcode.mcpApp.delete.cancel")}
           confirmText={t("kcode.mcpApp.action.delete")}
           onConfirm={() => {
-            void mcpAppService.remove(app.appCode).then(onChanged)
+            void mcpAppService.remove(app.appCode).then(() => {
+              useCloudBackup.getState().removeArtifact(artifactKey("mcp", app.appCode))
+              onChanged()
+            })
             showToast({ variant: "success", title: t("kcode.mcpApp.delete.success") })
+          }}
+        />
+      ))
+    },
+
+    uploadCloud(app: McpApp) {
+      dialog.show(() => <UploadToCloudDialog kind="mcp" artifact={app} onDone={onChanged} />)
+    },
+
+    approve(app: McpApp) {
+      dialog.show(() => (
+        <ConfirmDialog
+          tone="info"
+          title={t("proto.cloud.mockApproveTitle")}
+          description={t("proto.cloud.mockApproveDesc")}
+          cancelText={t("kcode.mcpApp.delete.cancel")}
+          confirmText={t("proto.cloud.mockApprove")}
+          onConfirm={() => {
+            void mcpAppService.patch(app.appCode, { mcpStatus: "PUBLISHED", reviewRemark: undefined }).then(() => {
+              writePublishedOnApprove("mcp", app)
+              onChanged()
+              showToast({ variant: "success", title: "已审批通过并写入发布成功备份" })
+            })
           }}
         />
       ))

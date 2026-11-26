@@ -12,6 +12,7 @@ import { useEditSession } from "@/features/dev-page/use-edit-session"
 import { GroupBlock, LIST_BOX, ProgressHeader } from "@/features/skill-batch/steps"
 import { useAuth } from "@/stores/auth"
 import { DEMO_TENANT, instanceKey, useWorkAgents } from "@/stores/work-agents"
+import { writeDraftOnSubmit } from "@/features/cloud-backup/CloudBackupSection"
 import { CATEGORY_LABEL, knowledgeRefsOf, mcpRefsOf, runInstallChecks, type CheckCategory, type CheckIssue } from "./install-package"
 
 type Phase = "confirm" | "checking" | "failed" | "submitting" | "success"
@@ -119,6 +120,8 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
         knowledgeRefs: knowledgeRefsOf(agent),
         mcpRefs: mcpRefsOf(agent),
       })
+      // 个人自用提交也写一份草稿（不写发布成功槽，不走审批）
+      writeDraftOnSubmit("agent", agent, "个人自用提交", false)
       timer.current = window.setTimeout(() => setPhase("success"), 300)
     }
     timer.current = window.setTimeout(() => tick(1), 320)

@@ -6,6 +6,7 @@ import { useT } from "@/i18n"
 import type { Skill } from "@/mock/fixtures/dev"
 import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
 import { channelStatusOf, entCloudOf, perCloudOf } from "@/features/skill-publish-scope/channel-status"
+import { CloudBadge, LastBackupHint } from "@/features/cloud-backup/CloudBackupSection"
 
 const MUTED = "text-text-base"
 const ENTERPRISE_COLOR: Record<Skill["enterpriseStatus"], string> = {
@@ -88,6 +89,10 @@ export function SkillCard(props: {
               }
               onCloud={() => props.onContinueSubmit("enterprise")}
             />
+            <div className="flex items-center justify-between gap-2">
+              <CloudBadge kind="skill" id={skill.id} onOpen={props.onClick} />
+              <LastBackupHint kind="skill" id={skill.id} />
+            </div>
           </div>
         }
       />

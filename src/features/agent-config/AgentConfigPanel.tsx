@@ -18,9 +18,11 @@ import { KnowledgeBaseTab } from "./knowledge/KnowledgeBaseTab"
 import { RoleSettingsTab } from "./RoleSettingsTab"
 import { SkillConfigTab } from "./SkillConfigTab"
 import "./agent-config.css"
+import { CloudBackupSection, CloudUpdateAlert } from "@/features/cloud-backup/CloudBackupSection"
+import { artifactKey, useCloudBackup } from "@/stores/cloud-backup"
 
 const TABS = ["basic", "role", "skills", "knowledge"] as const
-type ConfigTab = (typeof TABS)[number] | "evaluation"
+type ConfigTab = (typeof TABS)[number] | "evaluation" | "cloud"
 
 export interface AgentConfigHandle {
   /** 校验并保存；成功返回保存后的智能体，失败返回 undefined（提示已弹出） */
@@ -121,11 +123,12 @@ export const AgentConfigPanel = forwardRef<AgentConfigHandle, Props>(function Ag
       style={{ "--border-weak-base": "var(--border-agent-config)", "--input-base": "var(--input-agent-config)" } as CSSProperties}
     >
       {props.banner}
+      <CloudUpdateAlert kind="agent" id={props.agent.id} onOpenTab={() => setTab("cloud")} />
       <div
         className="light-segmented shrink-0 flex items-center justify-between"
       >
         <div className="agent-config-tab-scroll flex-1">
-          <SegmentedControl value={tab} onChange={value => setTab(value as ConfigTab)} items={[...TABS.map(value => ({ value, label: t(`kcode.agentConfig.tab.${value}`) })), { value: "evaluation", label: <EvaluationTabLabel /> }]} />
+          <SegmentedControl value={tab} onChange={value => setTab(value as ConfigTab)} items={[...TABS.map(value => ({ value, label: t(`kcode.agentConfig.tab.${value}`) })), { value: "evaluation", label: <EvaluationTabLabel /> }, { value: "cloud", label: t("proto.cloud.tab") }]} />
         </div>
         <div className="ml-3 flex shrink-0 items-center gap-2">
           {props.onRefresh && <IconButton icon="refresh" variant="ghost" iconSize="small" className="h-7 w-7" title={t("session.files.refresh")} onClick={props.onRefresh} />}
@@ -140,6 +143,14 @@ export const AgentConfigPanel = forwardRef<AgentConfigHandle, Props>(function Ag
         else { dialog.close(); navigate(url) }
       }} />}
       {props.subHeader && tab === "basic" && <div className="shrink-0">{props.subHeader}</div>}
+      {tab === "cloud" && (
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <CloudBackupSection kind="agent" artifact={props.agent} onApplied={(slot) => {
+            if (slot === "published") void agentService.patch(props.agent.id, { status: "published", backendStatus: "published", isChanged: false })
+            props.onRefresh?.()
+          }} />
+        </div>
+      )}
       {tab === "role" && (
         <div className="flex-1 min-h-0 pb-5">
           <RoleSettingsTab form={form} set={set} readonly={readonly} />

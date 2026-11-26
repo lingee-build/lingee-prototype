@@ -1,0 +1,323 @@
+import { useMemo, useState } from "react"
+import { BrandButton, ConfirmDialog, Icon, Tag, Tooltip, showToast, useDialog } from "@/ui"
+import { useT } from "@/i18n"
+import { cx } from "@/lib/cx"
+import type { Skill, Agent, McpApp } from "@/mock/fixtures/dev"
+import { devStore } from "@/mock/dev-store"
+import {
+  artifactKey, useCloudBackup, type ArtifactKind, type BackupSlot, type BackupRecord,
+  type BackupSource, type DeviceName,
+} from "@/stores/cloud-backup"
+import "./cloud-backup.css"
+
+type Artifact = Skill | Agent | McpApp
+
+/** 产物 id：技能/智能体用 id，组件用 appCode */
+const idOf = (kind: ArtifactKind, artifact: Artifact) => kind === "mcp" ? (artifact as McpApp).appCode : (artifact as Skill | Agent).id
+
+/** 从产物推导引用产物 key：智能体看 skills，技能看 componentRef，组件无引用 */
+export function refKeysOf(kind: ArtifactKind, artifact: Artifact): string[] {
+  if (kind === "agent") {
+    const agent = artifact as Agent
+    return agent.skills
+      .filter((s) => !s.builtin)
+      .map((s) => devStore.skills.find((x) => x.name === s.skillName || x.id === s.skillName))
+      .filter((x): x is Skill => !!x)
+      .map((x) => artifactKey("skill", x.id))
+  }
+  if (kind === "skill") {
+    const ref = (artifact as Skill).componentRef
+    return ref ? [artifactKey("mcp", ref)] : []
+  }
+  return []
+}
+
+const nameOfKey = (key: string) => {
+  const [kind, id] = key.split(":")
+  if (kind === "skill") return devStore.skills.find((x) => x.id === id)?.displayName ?? id
+  if (kind === "agent") return devStore.agents.find((x) => x.id === id)?.name ?? id
+  return devStore.mcpApps.find((x) => x.appCode === id)?.appName ?? id
+}
+
+/** 卡片上的轻量提示：云端有更新 / 在其他端已删除。可点开详情，可忽略 */
+export function CloudBadge(props: { kind: ArtifactKind; id: string; onOpen: () => void; compact?: boolean }) {
+  const t = useT()
+  const key = artifactKey(props.kind, props.id)
+  const backup = useCloudBackup((s) => s.backups[key])
+  const ignoreEvent = useCloudBackup((s) => s.ignoreEvent)
+  const updatedSlot = useCloudBackup((s) => s.updatedSlotOf(key))
+  const updated = updatedSlot ? backup?.[updatedSlot] : undefined
+  const deleted = backup?.deleteEvent
+  if (!updated && !deleted) return null
+
+  const stop = (e: React.MouseEvent) => e.stopPropagation()
+  if (deleted) {
+    return (
+      <span className="cloud-badge cloud-badge-danger" onClick={stop}>
+        <Icon name="info" size="small" className="size-3.5" />
+        <span>{t("proto.cloud.deleteBadge")}</span>
+        <button type="button" className="cloud-badge-x" title={t("proto.cloud.apply")} onClick={(e) => { stop(e); props.onOpen() }}>{t("proto.cloud.applyDelete")}</button>
+      </span>
+    )
+  }
+  if (!updated) return null
+  return (
+    <span className="cloud-badge" onClick={stop}>
+      <Icon name="cloud-upload" size="small" className="size-3.5" />
+      <Tooltip value={t("proto.cloud.updatedFrom", { slot: t(`proto.cloud.${updated.slot}`), at: updated.at, device: updated.device })} placement="top" gutter={4}>
+        <button type="button" className="cloud-badge-main" onClick={(e) => { stop(e); props.onOpen() }}>{t("proto.cloud.updateBadge")}</button>
+      </Tooltip>
+      {!props.compact && (
+        <button type="button" className="cloud-badge-x" title={t("proto.cloud.ignore")} onClick={(e) => { stop(e); ignoreEvent(key, updated.eventId) }}>{t("proto.cloud.ignore")}</button>
+      )}
+    </span>
+  )
+}
+
+/** 卡片上「上次备份」轻提示：本地比云端新或未备份过时出现 */
+export function LastBackupHint(props: { kind: ArtifactKind; id: string }) {
+  const t = useT()
+  const key = artifactKey(props.kind, props.id)
+  const backup = useCloudBackup((s) => s.backups[key])
+  const updatedSlot = useCloudBackup((s) => s.updatedSlotOf(key))
+  if (!backup || updatedSlot) return null
+  const record = backup.draft
+  if (!record) return null
+  return <span className="cloud-last-backup">{t("proto.cloud.repo.draft", { at: record.at, source: record.source })}</span>
+}
+
+/** 详情顶部的云端更新提示条：与现有「提交差异」提示并存 */
+export function CloudUpdateAlert(props: { kind: ArtifactKind; id: string; onOpenTab?: () => void }) {
+  const t = useT()
+  const key = artifactKey(props.kind, props.id)
+  const backup = useCloudBackup((s) => s.backups[key])
+  const updatedSlot = useCloudBackup((s) => s.updatedSlotOf(key))
+  const updated = updatedSlot ? backup?.[updatedSlot] : undefined
+  const ignoreEvent = useCloudBackup((s) => s.ignoreEvent)
+  if (!updated) return null
+  return (
+    <div className="cloud-alert" onClick={() => props.onOpenTab?.()}>
+      <Icon name="cloud-upload" size="small" className="size-5 shrink-0 text-[var(--primary-600)]" />
+      <span className="flex-1 text-[14px] leading-[22px] text-[var(--gray-800)]">
+        {t("proto.cloud.updatedFrom", { slot: t(`proto.cloud.${updated.slot}`), at: updated.at, device: updated.device })}
+      </span>
+      <button type="button" className="cloud-alert-action" onClick={(e) => { e.stopPropagation(); props.onOpenTab?.() }}>{t("proto.cloud.apply")}</button>
+      <button type="button" className="cloud-alert-ignore" onClick={(e) => { e.stopPropagation(); ignoreEvent(key, updated.eventId) }}>{t("proto.cloud.ignore")}</button>
+    </div>
+  )
+}
+
+function SlotRow(props: {
+  record?: BackupRecord
+  slot: BackupSlot
+  artifactName: string
+  onApply: (slot: BackupSlot, record: BackupRecord) => void
+  isUpdated: boolean
+  onIgnore?: (eventId: string) => void
+  ignored?: boolean
+}) {
+  const t = useT()
+  const { record, slot } = props
+  const label = t(`proto.cloud.${slot}`)
+  if (!record) {
+    return (
+      <div className="cloud-slot cloud-slot-empty">
+        <div className="flex items-center gap-2 text-[var(--neutral-500)]">
+          <Icon name={slot === "draft" ? "cloud" : "shield-check"} size="small" className="size-4" />
+          <span className="text-[13px] font-medium">{label}</span>
+        </div>
+        <span className="text-[12px] text-[var(--neutral-400)]">{t("proto.cloud.empty")}</span>
+      </div>
+    )
+  }
+  return (
+    <div className={cx("cloud-slot", props.isUpdated && "cloud-slot-updated")}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Icon name={slot === "draft" ? "cloud" : "shield-check"} size="small" className={cx("size-4", slot === "published" ? "text-[var(--success-600)]" : "text-[var(--primary-600)]")} />
+            <span className="text-[13px] font-medium text-text-strong">{label}</span>
+            {props.isUpdated && <Tag type="primary" size="large">{t("proto.cloud.updateBadge")}</Tag>}
+            {slot === "published" && <Tag type="success" size="large">已发布</Tag>}
+          </div>
+          <div className="mt-1.5 text-[12px] leading-[18px] text-text-base">{record.summary}</div>
+          <div className="mt-1 text-[12px] text-text-weak">{t("proto.cloud.from", { source: record.source, device: record.device })} · {record.at}</div>
+          {record.refKeys.length > 0 && (
+            <div className="mt-1 text-[12px] text-text-weak">
+              {t("proto.cloud.refs")}：{record.refKeys.map(nameOfKey).join("、")}
+            </div>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <BrandButton variant="secondary" size="small" onClick={() => props.onApply(slot, record)}>{t("proto.cloud.apply")}</BrandButton>
+          {props.isUpdated && props.onIgnore && (
+            <button type="button" className="cloud-link" onClick={() => props.onIgnore!(record.eventId)}>
+              {props.ignored ? t("proto.cloud.cancelIgnore") : t("proto.cloud.ignore")}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+type OpenDetail = (kind: ArtifactKind, id: string) => void
+
+/** 详情抽屉/弹窗里的「云端备份」页签内容 */
+export function CloudBackupSection(props: {
+  kind: ArtifactKind
+  artifact: Artifact
+  /** 覆盖本地成功后回传，调用方据此刷新本地状态与列表 */
+  onApplied?: (slot: BackupSlot, refs: string[]) => void
+  /** 点击引用产物名称打开对应详情 */
+  onOpenDetail?: OpenDetail
+}) {
+  const t = useT()
+  const dialog = useDialog()
+  const key = artifactKey(props.kind, idOf(props.kind, props.artifact))
+  const store = useCloudBackup()
+  const backup = store.backups[key]
+  const updatedSlot = store.updatedSlotOf(key)
+  const [applyRefs, setApplyRefs] = useState(true)
+  const name = props.kind === "skill" ? (props.artifact as Skill).displayName : props.kind === "agent" ? (props.artifact as Agent).name : (props.artifact as McpApp).appName
+  const refKeys = useMemo(() => refKeysOf(props.kind, props.artifact), [props.kind, props.artifact])
+  const ignored = (id: string) => !!backup?.ignoredEventIds.includes(id)
+
+  const doApply = (slot: BackupSlot, record: BackupRecord) => {
+    dialog.show(() => (
+      <ConfirmDialog
+        tone="info"
+        title={t("proto.cloud.applyTitle")}
+        description={t("proto.cloud.applyDesc", { slot: t(`proto.cloud.${slot}`), at: record.at, source: record.source })}
+        cancelText="取消"
+        confirmText={t("proto.cloud.applyConfirm")}
+        onConfirm={() => {
+          store.markSynced(key, record.eventId)
+          props.onApplied?.(slot, applyRefs ? record.refKeys : [])
+          showToast({ variant: "success", title: t("proto.cloud.applySuccess") })
+        }}
+      />
+    ))
+  }
+
+  return (
+    <div className="cloud-section">
+      <div className="cloud-section-head">
+        <div className="text-[13px] leading-[20px] text-text-weak">{t("proto.cloud.emptyHint")}</div>
+        {/* 原型演示入口：模拟其他端写入 / 删除，验证跨端提示 */}
+        <div className="flex items-center gap-2 pt-2">
+          <button type="button" className="cloud-link" onClick={() => {
+            store.writeDraft(key, { source: "Web自动同步", device: "Web端", remote: true, summary: `${name} · Web 端最新修改`, refKeys })
+            showToast({ variant: "success", title: t("proto.cloud.mockRemoteUpdate") })
+          }}>+ {t("proto.cloud.mockRemoteUpdate")}</button>
+          <button type="button" className="cloud-link" onClick={() => {
+            store.simulateRemoteDelete(key, "Web端")
+            showToast({ variant: "success", title: t("proto.cloud.mockRemoteDelete") })
+          }}>+ {t("proto.cloud.mockRemoteDelete")}</button>
+        </div>
+      </div>
+      <SlotRow record={backup?.draft} slot="draft" artifactName={name} onApply={doApply} isUpdated={updatedSlot === "draft"} onIgnore={(id) => store.ignoreEvent(key, id)} ignored={ignored(backup?.draft?.eventId ?? "")} />
+      <SlotRow record={backup?.published} slot="published" artifactName={name} onApply={doApply} isUpdated={updatedSlot === "published"} onIgnore={(id) => store.ignoreEvent(key, id)} ignored={ignored(backup?.published?.eventId ?? "")} />
+
+      {refKeys.length > 0 && (
+        <label className="cloud-refs-toggle">
+          <input type="checkbox" checked={applyRefs} onChange={(e) => setApplyRefs(e.target.checked)} />
+          <span>{t("proto.cloud.applyWithRefs", { count: refKeys.length })}</span>
+          <span className="text-text-weak">（{refKeys.map(nameOfKey).join("、")}）</span>
+        </label>
+      )}
+
+      {backup?.deleteEvent && (
+        <div className="cloud-slot cloud-slot-danger">
+          <div className="flex items-center gap-2">
+            <Icon name="info" size="small" className="size-4" />
+            <span className="text-[13px] font-medium">{t("proto.cloud.deleteBadge")}</span>
+          </div>
+          <div className="mt-1 text-[12px] text-text-weak">{t("proto.cloud.deleteTip", { at: backup.deleteEvent.at, device: backup.deleteEvent.device })}</div>
+          <BrandButton variant="secondary" size="small" className="mt-2" onClick={() => {
+            dialog.show(() => (
+              <ConfirmDialog variant="danger" title={t("proto.cloud.applyDeleteTitle")} description={t("proto.cloud.applyDeleteDesc")} cancelText="取消" confirmText={t("proto.cloud.applyDelete")}
+                onConfirm={() => { store.applyDelete(key); props.onApplied?.("draft", []); showToast({ variant: "success", title: "已应用删除" }) }} />
+            ))
+          }}>{t("proto.cloud.applyDelete")}</BrandButton>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** 上传到云端弹窗：手动上传写草稿槽，可勾选同时备份引用产物 */
+export function UploadToCloudDialog(props: {
+  kind: ArtifactKind
+  artifact: Artifact
+  onDone?: () => void
+}) {
+  const t = useT()
+  const dialog = useDialog()
+  const key = artifactKey(props.kind, idOf(props.kind, props.artifact))
+  const store = useCloudBackup()
+  const draft = store.backups[key]?.draft
+  const refKeys = useMemo(() => refKeysOf(props.kind, props.artifact), [props.kind, props.artifact])
+  const [withRefs, setWithRefs] = useState(true)
+  const name = props.kind === "skill" ? (props.artifact as Skill).displayName : props.kind === "agent" ? (props.artifact as Agent).name : (props.artifact as McpApp).appName
+  const currentDevice = useCloudBackupMode.getState().device
+
+  const upload = () => {
+    store.writeDraft(key, {
+      source: "手动上传", device: currentDevice, summary: `${name} · 手动上传`,
+      refKeys: withRefs ? refKeys : [],
+    })
+    // 勾选时把引用产物各自写一份到它们自己的草稿槽
+    if (withRefs) {
+      refKeys.forEach((ref) => store.writeDraft(ref, { source: "手动上传", device: currentDevice, summary: `${nameOfKey(ref)} · 随引用产物备份`, refKeys: [] }))
+    }
+    showToast({ variant: "success", title: t("proto.cloud.uploadSuccess") })
+    dialog.close()
+    props.onDone?.()
+  }
+
+  return (
+    <div className="cloud-upload-dialog">
+      <div className="text-[14px] leading-[22px] text-text-base">{t("proto.cloud.uploadDesc")}</div>
+      {draft && <div className="cloud-notice mt-3"><Icon name="info-fill" size="small" className="size-4" />{t("proto.cloud.uploadHasDraft", { at: draft.at })}</div>}
+      {refKeys.length > 0 && (
+        <label className="cloud-refs-toggle mt-4">
+          <input type="checkbox" checked={withRefs} onChange={(e) => setWithRefs(e.target.checked)} />
+          <span>{t("proto.cloud.uploadWithRefs", { count: refKeys.length })}</span>
+          <span className="text-text-weak">（{refKeys.map(nameOfKey).join("、")}）</span>
+        </label>
+      )}
+      <div className="mt-5 flex justify-end gap-3">
+        <BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>取消</BrandButton>
+        <BrandButton variant="primary" size="normal" onClick={upload}>{t("proto.cloud.uploadConfirm")}</BrandButton>
+      </div>
+    </div>
+  )
+}
+
+/** 当前端（客户端 / Web）：原型用它在提交弹窗里区分提示，Web 端自动同步 */
+import { create } from "zustand"
+export type CloudMode = "client" | "web"
+interface CloudModeState { device: DeviceName; mode: CloudMode; set: (mode: CloudMode) => void }
+export const useCloudBackupMode = create<CloudModeState>()((set) => ({
+  device: "其他客户端", mode: "client",
+  set: (mode) => set({ mode, device: mode === "web" ? "Web端" : "其他客户端" }),
+}))
+
+/** 提交时写草稿的公共方法（技能 / 智能体 / 组件共用；个人自用也写草稿） */
+export function writeDraftOnSubmit(kind: ArtifactKind, artifact: Artifact, source: BackupSource, withRefs: boolean) {
+  const key = artifactKey(kind, idOf(kind, artifact))
+  const name = kind === "skill" ? (artifact as Skill).displayName : kind === "agent" ? (artifact as Agent).name : (artifact as McpApp).appName
+  const refKeys = refKeysOf(kind, artifact)
+  const mode = useCloudBackupMode.getState()
+  const store = useCloudBackup.getState()
+  store.writeDraft(key, { source, device: mode.device, summary: `${name} · ${source}`, refKeys: withRefs ? refKeys : [] })
+  if (withRefs) refKeys.forEach((ref) => store.writeDraft(ref, { source, device: mode.device, summary: `${nameOfKey(ref)} · 随引用产物备份`, refKeys: [] }))
+}
+
+/** 审批通过写发布成功槽（服务端行为，原型本地模拟） */
+export function writePublishedOnApprove(kind: ArtifactKind, artifact: Artifact) {
+  const key = artifactKey(kind, idOf(kind, artifact))
+  const name = kind === "skill" ? (artifact as Skill).displayName : kind === "agent" ? (artifact as Agent).name : (artifact as McpApp).appName
+  useCloudBackup.getState().writePublished(key, { device: "Web端", summary: `${name} · 已发布版本`, refKeys: refKeysOf(kind, artifact) })
+}

@@ -1,6 +1,8 @@
+import { createElement } from "react"
 import { guardArtifactConfig } from "@/features/artifact-config/config-state"
 import { useNavigate } from "react-router"
-import { showToast, type CardClick } from "@/ui"
+import { showToast, useDialog, type CardClick } from "@/ui"
+import { UploadToCloudDialog } from "@/features/cloud-backup/CloudBackupSection"
 import { useT } from "@/i18n"
 import { devStore } from "@/mock/dev-store"
 import { sessionService } from "@/services"
@@ -20,9 +22,17 @@ import { collapseSidebarForCanvas } from "@/features/workflow/open-canvas"
 export function useCardActions(projectId: string): CardClick {
   const t = useT()
   const navigate = useNavigate()
+  const dialog = useDialog()
   const toggleDrawer = usePanel((s) => s.toggleDrawer)
 
   return (kind, config) => {
+    if (kind === "cloud-backup") {
+      const k = config.artifactKind
+      const id = config.artifactId
+      const artifact = k === "skill" ? devStore.skills.find((x) => x.id === id) : k === "agent" ? devStore.agents.find((x) => x.id === id) : devStore.mcpApps.find((x) => x.appCode === id)
+      if (!artifact) return showToast({ variant: "error", title: "产物已不存在" })
+      return dialog.show(() => createElement(UploadToCloudDialog, { kind: k as "skill" | "agent" | "mcp", artifact }))
+    }
     if (kind === "evaluation-cases") {
       const [type, id] = (config.id || "").split(":")
       const target = type === "skill" ? devStore.skills.find(s => s.id === id && s.projectId === projectId) : type === "agent" ? devStore.agents.find(a => a.id === id && a.projectId === projectId) : undefined

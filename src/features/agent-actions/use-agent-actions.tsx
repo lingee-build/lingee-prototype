@@ -14,8 +14,13 @@ import { useSync } from "@/stores/sync"
 import { useEditSession } from "@/features/dev-page/use-edit-session"
 import { AgentSubmitPathDialog } from "@/features/agent-install/AgentSubmitPathDialog"
 import { InstallAgentToWorkDialog } from "@/features/agent-install/InstallAgentToWorkDialog"
+import { UploadToCloudDialog, writeDraftOnSubmit, writePublishedOnApprove } from "@/features/cloud-backup/CloudBackupSection"
+import { artifactKey, useCloudBackup } from "@/stores/cloud-backup"
 
 export type AgentBusy = "localTest" | "test" | "submit" | "withdraw"
+
+/** 提交时是否在弹窗勾选「同时备份引用产物」由提交路径弹窗控制，这里存一份临时选择 */
+export const agentSubmitBackupRefs = { value: true }
 
 /**
  * 智能体的各种操作：编辑、本地测试、云端测试、提交审核、撤回、删除。
@@ -106,6 +111,7 @@ export function useAgentActions(onChanged: () => void) {
       // 只提交智能体本身；引用的技能须全部已发布且无未提交修改
       const submitAgent = () => void run("submit", async () => {
         await agentService.submit(agent.id)
+        writeDraftOnSubmit("agent", agent, "企业分发提交", agentSubmitBackupRefs.value)
         showToast({ variant: "success", title: t("kcode.agentConfig.submitReviewSuccess") })
         onChanged()
       })
@@ -151,9 +157,35 @@ export function useAgentActions(onChanged: () => void) {
           confirmText={t("kcode.agentDev.delete.confirm")}
           onConfirm={() => {
             void agentService.remove(agent.id).then(() => {
+              useCloudBackup.getState().removeArtifact(artifactKey("agent", agent.id))
               onChanged()
               showToast({ variant: "success", title: t("kcode.agentDev.delete.success") })
             }).catch(error => showToast({ variant: "error", title: "删除失败", description: error instanceof Error ? error.message : "请恢复存储后重试" }))
+          }}
+        />
+      ))
+    },
+
+    /** 手动上传到云端草稿 */
+    uploadCloud(agent: Agent) {
+      dialog.show(() => <UploadToCloudDialog kind="agent" artifact={agent} onDone={onChanged} />)
+    },
+
+    /** 模拟审批通过：写发布成功槽（引用产物不写槽，只记引用关系） */
+    approve(agent: Agent) {
+      dialog.show(() => (
+        <ConfirmDialog
+          tone="info"
+          title={t("proto.cloud.mockApproveTitle")}
+          description={t("proto.cloud.mockApproveDesc")}
+          cancelText={t("kcode.agentDev.delete.cancel")}
+          confirmText={t("proto.cloud.mockApprove")}
+          onConfirm={() => {
+            void agentService.patch(agent.id, { status: "published", backendStatus: "published", isChanged: false }).then(() => {
+              writePublishedOnApprove("agent", agent)
+              onChanged()
+              showToast({ variant: "success", title: "已审批通过并写入发布成功备份" })
+            })
           }}
         />
       ))

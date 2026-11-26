@@ -4,7 +4,20 @@ import { Icon } from "../icon/Icon"
 import workflowIcon from "./workflow-card-icon.svg"
 
 import { split, type Segment } from "@/vendor/kcode-ui/components/render-block"
+import { CloudBadge } from "@/features/cloud-backup/CloudBackupSection"
+import type { ArtifactKind } from "@/stores/cloud-backup"
 export type { Segment }
+
+/** 会话卡片 kind → 云端备份产物 key */
+function backupKeyOf(kind: string, config: Record<string, string>): { kind: ArtifactKind; id: string } | undefined {
+  if (kind === "kdskill") {
+    const id = config.id || (config.directory ?? "").split("/").pop() || ""
+    return id ? { kind: "skill", id } : undefined
+  }
+  if (kind === "ai-partner") return config.id ? { kind: "agent", id: config.id } : undefined
+  if (kind === "kdapp-artifact") return config.appCode ? { kind: "mcp", id: config.appCode } : undefined
+  return undefined
+}
 
 /**
  * 原型新增的产物类型。线上解析器（vendor，同步文件不能改）只认白名单里的 kind，
@@ -85,9 +98,12 @@ export function RenderCard(props: {
   localTestDisabled?: boolean
   disabled?: boolean
   onCardClick?: CardClick
+  /** 会话里最后一张产物卡片：显示云端有更新提示 + 备份按钮 */
+  isLastCard?: boolean
 }) {
   const t = useT()
   const { kind, config } = props
+  const backupKey = props.isLastCard ? backupKeyOf(kind, config) : undefined
   const isPreview = kind === "kdapp-artifact" && config.phase === "preview"
   const hasStandalonePreview = kind === "kdstandalone" && !!config.url
   const stop = (run: () => void) => (e: React.MouseEvent) => {
@@ -132,6 +148,19 @@ export function RenderCard(props: {
       {hasStandalonePreview && (
         <span data-slot="render-card-preview-toggle" onClick={stop(() => props.onCardClick?.("kdstandalone-preview", config))}>
           {t("ui.renderCard.previewStart")}
+        </span>
+      )}
+      {backupKey && (
+        <span className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+          <CloudBadge kind={backupKey.kind} id={backupKey.id} compact onOpen={() => props.onCardClick?.(kind, config)} />
+          <span
+            data-slot="render-card-backup"
+            className="flex cursor-pointer items-center gap-1 whitespace-nowrap"
+            onClick={stop(() => props.onCardClick?.("cloud-backup", { ...config, artifactKind: backupKey.kind, artifactId: backupKey.id }))}
+          >
+            <Icon name="cloud-upload" size="small" />
+            {t("proto.cloud.upload")}
+          </span>
         </span>
       )}
       {(kind === "ai-partner" || kind === "kdskill") && (

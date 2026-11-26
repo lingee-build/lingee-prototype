@@ -20,6 +20,8 @@ import { UploadDialog } from "./UploadDialog"
 import { BatchDialog, type BatchDialogProps } from "@/features/skill-batch/BatchDialog"
 import { SkillDetailDialog } from "@/features/skill-detail/SkillDetailDialog"
 import { InstallPersonalSkillDialog } from "@/features/skill-install/InstallPersonalSkillDialog"
+import { UploadToCloudDialog, writeDraftOnSubmit, writePublishedOnApprove, useCloudBackupMode } from "@/features/cloud-backup/CloudBackupSection"
+import { artifactKey, useCloudBackup } from "@/stores/cloud-backup"
 
 // 页签 → 企业通道状态
 const TAB_STATUS: Record<string, Skill["enterpriseStatus"]> = {
@@ -59,6 +61,8 @@ export function SkillDevPage() {
           onSubmitted={(skills, route, scopes) => {
             skills.forEach((skill) => {
               patch(skill.id, route === "personal" ? { personalInstalled: true, perChanged: false } : { enterpriseStatus: "submitted", entChanged: false, reason: undefined })
+              // 提交（企业分发 / 个人自用）都写一份草稿；Web 端自动同步、客户端手动推送
+              writeDraftOnSubmit("skill", skill, route === "personal" ? "个人自用提交" : "企业分发提交", route === "enterprise")
               // 只有首次发布才把发布范围带给 Console；Build 本地不存
               const scope = scopes?.[skill.name]
               if (route === "enterprise" && scope && isFirstSubmission(skill)) void consoleScopeService.submitFirst(skill.name, scope)
@@ -68,6 +72,7 @@ export function SkillDevPage() {
           onDeleted={async (skills) => {
             const ids = skills.map((x) => x.id)
             await skillService.remove(ids)
+            skills.forEach((x) => useCloudBackup.getState().removeArtifact(artifactKey("skill", x.id)))
             data.update((items) => items.filter((x) => !ids.includes(x.id)))
             exitBatch()
           }}
@@ -132,6 +137,23 @@ export function SkillDevPage() {
     },
     onDelete: (skill) => {
       openBatch({ mode: "delete", skills: [skill] })
+    },
+    onUploadCloud: (skill) => dialog.show(() => <UploadToCloudDialog kind="skill" artifact={skill} onDone={() => data.refresh()} />),
+    onApprove: (skill) => {
+      dialog.show(() => (
+        <ConfirmDialog
+          tone="info"
+          title={t("proto.cloud.mockApproveTitle")}
+          description={t("proto.cloud.mockApproveDesc")}
+          cancelText={t("kcode.skillDev.action.cancel")}
+          confirmText={t("proto.cloud.mockApprove")}
+          onConfirm={() => {
+            patch(skill.id, { enterpriseStatus: "published", entChanged: false, everPublished: true, reason: undefined })
+            writePublishedOnApprove("skill", skill)
+            showToast({ variant: "success", title: "已审批通过并写入发布成功备份" })
+          }}
+        />
+      ))
     },
   }
 
