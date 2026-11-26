@@ -72,7 +72,7 @@ const stamp = () => {
 let seq = 0
 const nextEventId = () => `evt-${Date.now().toString(36)}-${++seq}`
 
-/** 预置演示数据：覆盖四类典型场景——草稿备份有更新 / 企业分发成功备份有更新 / 云端删除 / 云端新增 */
+/** 预置演示数据：覆盖典型场景——草稿备份有更新（Web 同步 / 其他客户端手动）/ 企业分发成功备份有更新 / 双槽均有更新 / 云端删除 / 云端新增 */
 const SEED: Record<string, ArtifactBackup> = {
   // 技能：草稿备份有更新（Web 端自动同步，本地未同步）
   "skill:sk_delivery": {
@@ -88,6 +88,13 @@ const SEED: Record<string, ArtifactBackup> = {
     draft: { slot: "draft", at: "11-26 16:10", source: "Web自动同步", device: "Web端", summary: "即时库存查询 · Web 端最新修改", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-draft-stock-skill", demo: true },
     published: { slot: "published", at: "11-22 09:00", source: "提交审批", device: "Web端", summary: "即时库存查询 · 企业分发成功自动备份", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-pub-stock-skill", demo: true },
     localSyncedEventId: "seed-pub-stock-skill",
+    ignoredEventIds: [],
+  },
+  // 技能：双槽均有更新（其他客户端手动备份 + 审批回写，本地均未同步）——演示两个槽位都比本地新时的提示策略
+  "skill:sk_price": {
+    key: "skill:sk_price",
+    draft: { slot: "draft", at: "11-26 10:15", source: "手动上传", device: "其他客户端", summary: "价格表批量调价 · 其他客户端手动备份", refKeys: [], eventId: "seed-draft-price", demo: true },
+    published: { slot: "published", at: "11-25 18:30", source: "提交审批", device: "Web端", summary: "价格表批量调价 · 企业分发成功自动备份", refKeys: [], eventId: "seed-pub-price", demo: true },
     ignoredEventIds: [],
   },
   // 智能体：企业分发成功备份有更新（审批通过回写，本地未同步）
@@ -109,14 +116,14 @@ const SEED: Record<string, ArtifactBackup> = {
   "agent:cloud-crm-helper": {
     key: "agent:cloud-crm-helper",
     draft: { slot: "draft", at: "11-26 11:20", source: "Web自动同步", device: "Web端", summary: "客户跟进助手 · Web 端新建", refKeys: ["skill:sk_credit"], eventId: "seed-new-agent", demo: true },
-    cloudNew: { name: "客户跟进助手", kind: "agent", at: "11-26 11:20", device: "Web端", demo: true },
+    cloudNew: { name: "客户跟进助手（云端新增）", kind: "agent", at: "11-26 11:20", device: "Web端", demo: true },
     ignoredEventIds: [],
   },
   // 组件：云端新增（Web 端新建，本设备没有该产物）
   "mcp:cloud_sal_signature": {
     key: "mcp:cloud_sal_signature",
     draft: { slot: "draft", at: "11-26 13:05", source: "Web自动同步", device: "Web端", summary: "订单电子签章卡片 · Web 端新建", refKeys: [], eventId: "seed-new-mcp", demo: true },
-    cloudNew: { name: "订单电子签章卡片", kind: "mcp", at: "11-26 13:05", device: "Web端", demo: true },
+    cloudNew: { name: "订单电子签章卡片（云端新增）", kind: "mcp", at: "11-26 13:05", device: "Web端", demo: true },
     ignoredEventIds: [],
   },
 }

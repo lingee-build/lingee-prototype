@@ -96,19 +96,17 @@ export function CloudBadge(props: { kind: ArtifactKind; id: string; onOpen: () =
   )
 }
 
-/** 卡片上「上次备份」轻提示：仅在本设备已同步过备份时出现；其他端的备份属于「云端有更新」范畴，由角标提示 */
+/** 卡片上「上次本地备份云端」轻提示：本设备同步过备份即展示，可与「云端有更新」角标同时出现；其他端写入的备份不在此展示 */
 export function LastBackupHint(props: { kind: ArtifactKind; id: string }) {
   const t = useT()
   const key = artifactKey(props.kind, props.id)
   const backup = useBackup(key)
-  const updatedSlot = useCloudBackup((s) => s.updatedSlotOf(key))
-  if (!backup || updatedSlot) return null
-  // 优先展示最近一次同步的槽（草稿或企业分发成功），而非只看草稿
+  if (!backup) return null
+  // 取本设备已同步的最近一次备份（草稿或企业分发成功）；其他端写入的事件不属于「本地备份」
   const record = [backup.draft, backup.published]
-    .filter((r): r is BackupRecord => !!r)
+    .filter((r): r is BackupRecord => !!r && r.eventId === backup.localSyncedEventId)
     .sort((a, b) => b.at.localeCompare(a.at))[0]
-  // 其他端写入 / 已忽略的更新不属于「上次备份」，不在此展示
-  if (!record || record.eventId !== backup.localSyncedEventId) return null
+  if (!record) return null
   return <span className="cloud-last-backup">{t("proto.cloud.lastBackup", { at: record.at })}</span>
 }
 

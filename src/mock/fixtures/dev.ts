@@ -146,8 +146,8 @@ export interface McpApp {
 const rawSkills: Skill[] = [
   { id: "sale-order-management-eval-demo", name: "sale-order-management-eval-demo", displayName: "销售订单管理（评测演示）", desc: "查询销售订单及其商品明细。", category: "供应链", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved" },
   { id: "sk_roll_dice", name: "roll-dice", displayName: "掷骰子", desc: "掷一颗六面骰；遇到含糊要求时先询问，确认后再掷。", category: "通用", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved" },
-  { id: "sk_delivery", name: "delivery-notice-query", displayName: "发货通知单查询", desc: "按单据编号、状态和通知日期组合筛选发货通知单，返回分页列表或物料行明细，查询为空时提示调整条件。", category: "供应链", projectId: "scm-skills", personalInstalled: true, enterpriseStatus: "published", inspect: "pass", entChanged: true, perChanged: false },
-  { id: "sk_stock", name: "realtime-stock-query", displayName: "即时库存查询", desc: "按物料、仓库、仓位查询即时库存与可用量，支持批号与辅助属性维度展开。", category: "供应链", projectId: "scm-skills", personalInstalled: true, enterpriseStatus: "submitted", everPublished: true, entChanged: true, componentRef: "kdcloud_scm_stock_table" },
+  { id: "sk_delivery", name: "delivery-notice-query", displayName: "发货通知单查询（草稿更新·Web同步）", desc: "按单据编号、状态和通知日期组合筛选发货通知单，返回分页列表或物料行明细，查询为空时提示调整条件。", category: "供应链", projectId: "scm-skills", personalInstalled: true, enterpriseStatus: "published", inspect: "pass", entChanged: true, perChanged: false },
+  { id: "sk_stock", name: "realtime-stock-query", displayName: "即时库存查询（草稿更新·Web同步）", desc: "按物料、仓库、仓位查询即时库存与可用量，支持批号与辅助属性维度展开。", category: "供应链", projectId: "scm-skills", personalInstalled: true, enterpriseStatus: "submitted", everPublished: true, entChanged: true, componentRef: "kdcloud_scm_stock_table" },
   { id: "sk_purchase", name: "purchase-order-push", displayName: "采购订单下推入库", desc: "校验采购订单可入库数量后下推生成采购入库单，超收时给出明确提示并阻止提交。", category: "供应链", projectId: "scm-skills", personalInstalled: false, enterpriseStatus: "rejected", reason: "缺少超收场景的处理说明，请补充后重新提交。", inspect: "fail", entChanged: true },
   { id: "sk_leave", name: "leave-request", displayName: "办理请假申请", desc: "通过对话收集假期类型、起止日期、事由与代理人，自动校验剩余假期天数，生成请假单草稿并在确认后提交。", category: "人力资源", projectId: "hr-assistant", personalInstalled: true, enterpriseStatus: "submitted", inspect: "fail", entChanged: false, perChanged: true, componentRef: "kdcloud_hr_leave_form" },
   // 撤回态演示：审核中撤回后、内容未再编辑（entChanged=false → 较撤回时版本无变化）
@@ -157,7 +157,7 @@ const rawSkills: Skill[] = [
   { id: "sk_expense", name: "expense-claim-submit", displayName: "费用报销提交", desc: "分步收集费用类型、金额、发生日期和票据附件，超过限额时提醒走额外审批流程。", category: "财务", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved", inspect: "fail" },
   { id: "sk_salary", name: "payslip-explain", displayName: "薪资条查询与解释", desc: "查询指定月份薪资条，并用通俗语言解释各项扣款与补贴的计算依据。", category: "人力资源", projectId: "hr-assistant", personalInstalled: true, enterpriseStatus: "submitted", everPublished: true },
   { id: "sk_supplier", name: "supplier-onboarding-check", displayName: "供应商准入核查", desc: "汇总供应商资质、历史交付与质量评分，输出准入建议和风险点清单。", category: "供应链", projectId: "scm-skills", personalInstalled: false, enterpriseStatus: "submitted" },
-  { id: "sk_price", name: "price-batch-adjust", displayName: "价格表批量调价", desc: "按物料分组或供应商批量调整采购价格表，支持按百分比或固定金额调价，调价前先给出影响范围预览。", category: "供应链", projectId: "scm-skills", personalInstalled: false, enterpriseStatus: "published" },
+  { id: "sk_price", name: "price-batch-adjust", displayName: "价格表批量调价（双槽均有更新）", desc: "按物料分组或供应商批量调整采购价格表，支持按百分比或固定金额调价，调价前先给出影响范围预览。", category: "供应链", projectId: "scm-skills", personalInstalled: false, enterpriseStatus: "published" },
   { id: "sk_ar", name: "ar-aging-analysis", displayName: "应收账龄分析", desc: "按客户与账期区间统计应收余额，标记逾期重点客户并给出催收优先级。", category: "财务", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved" },
   { id: "sk_credit", name: "customer-credit-check", displayName: "客户信用评估", desc: "结合历史回款、逾期次数与授信额度评估客户信用等级，给出是否放单的建议。", category: "财务", projectId: "workspace", personalInstalled: false, enterpriseStatus: "published", entChanged: true, inspect: "pass" },
   { id: "sk_invoice", name: "invoice-auto-recognize", displayName: "发票自动识别", desc: "识别增值税发票的关键字段并结构化输出，自动校验发票代码与号码一致性。", category: "财务", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved", inspect: "fail", componentRef: "kdcloud_deleted_invoice_card" },
@@ -210,7 +210,7 @@ export const agents: Agent[] = [
   },
   { id: "inventory-review", projectId: "scm-skills", name: "库存核对助手", desc: "查询可用库存并导出明细，供仓库人员逐项核对。", avatar: "/avatar-agent-1.png", status: "saved", domain: "supply-chain", createdAt: "2026-11-11T02:00:00Z", role: "按物料和仓库查询库存，并生成可核对的明细。", skills: [skillRef("sk_stock")], knowledge: [], changelog: { pending: [], versions: [] } },
   {
-    id: "scm-collab-assistant", projectId: "scm-skills", name: "供应链协同助手", desc: "覆盖采购、库存、发货全链路的问答与单据处理，能够跨单据追溯上下游关系。", avatar: "/preset-agent-avatar-1.png",
+    id: "scm-collab-assistant", projectId: "scm-skills", name: "供应链协同助手（企业分发备份更新）", desc: "覆盖采购、库存、发货全链路的问答与单据处理，能够跨单据追溯上下游关系。", avatar: "/preset-agent-avatar-1.png",
     status: "published", backendStatus: "published", domain: "supply-chain", createdAt: "2026-03-02T02:00:00Z", defaultModelLevel: "expert",
     role: role("供应链协同助手", "负责解答采购、库存、发货相关问题，并协助处理单据。", ["先确认用户关心的单据类型与组织范围", "查询结果用表格呈现，超过 20 行时先给汇总", "发现上下游数量不一致时主动提示"]),
     skills: [skillRef("sk_delivery"), skillRef("sk_stock")], knowledge: [catalog("kc_scm", "供应链制度", "供应链制度")],
@@ -327,13 +327,13 @@ export const mcpApps: McpApp[] = [
     }),
   },
   {
-    appCode: "kdcloud_scm_stock_table", appName: "库存明细表格", appDescription: "可排序、可筛选的即时库存表格组件，支持按仓库分组折叠。", projectId: "scm-skills",
+    appCode: "kdcloud_scm_stock_table", appName: "库存明细表格（其他端已删除）", appDescription: "可排序、可筛选的即时库存表格组件，支持按仓库分组折叠。", projectId: "scm-skills",
     mcpStatus: "PENDING_REVIEW", buildStatus: "success", tested: true, packageKind: "source", version: "1.0.1",
     artifacts: [
       { version: "1.0.0", createdAt: "2026-09-01T03:00:00Z", changeDesc: "首次构建" },
       { version: "1.0.1", createdAt: "2026-09-26T08:45:00Z", changeDesc: "用户手动打包" },
     ],
-    info: info("kdcloud_scm_stock_table", "库存明细表格", "即时库存表格", {
+    info: info("kdcloud_scm_stock_table", "库存明细表格（其他端已删除）", "即时库存表格", {
       version: "1.0.1",
       mcpConnector: [{ type: "MCP", mcpInstanceId: "scm-inventory-service", relateTools: [{ name: "realtime_stock_query" }] }],
     }),

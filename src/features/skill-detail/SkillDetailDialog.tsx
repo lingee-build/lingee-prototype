@@ -9,7 +9,6 @@ import { useSync } from "@/stores/sync"
 import type { Skill } from "@/mock/fixtures/dev"
 import { skillDetailOf } from "@/mock/fixtures/skill-detail"
 import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
-import { channelStatusOf, localChangedOf } from "@/features/skill-publish-scope/channel-status"
 import { CheckTab } from "./CheckTab"
 import { summarize, validationOf, type ValidationRule } from "./validation"
 import { OverviewTab } from "./OverviewTab"
@@ -109,26 +108,6 @@ export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab;
                         {t(`kcode.skillDev.enterpriseStatus.${skill.enterpriseStatus}`)}
                       </Tag>
                     ))}
-                  {localChangedOf(skill) && (
-                    /* 云标记 hover：两通道状态行（描述性措辞，见需求项 3）——本地与云端有差异才亮云，差异细节 hover 看 */
-                    <Tooltip
-                      value={
-                        <div className="flex flex-col">
-                          {(["enterprise", "personal"] as const).map((route) => (
-                            <span key={route}>
-                              {channelStatusOf(skill, route).text}
-                            </span>
-                          ))}
-                        </div>
-                      }
-                      placement="top"
-                      gutter={4}
-                    >
-                      <span className="flex items-center gap-1 whitespace-nowrap shrink-0">
-                        <Icon name="cloud" size="small" className="size-4 text-[var(--primary-600)]" />
-                      </span>
-                    </Tooltip>
-                  )}
                 </div>
                 <span className="text-[14px] text-[var(--text-tile-desc)] font-medium leading-[22px] truncate" title={skill.name}>
                   {skill.name}

@@ -380,7 +380,7 @@ export const conversations: Record<string, Message[]> = {
         ["mcp", "生成业务组件", undefined, "表格组件已生成"],
       ],
       reply: `库存明细表格组件已生成，可排序、可筛选，支持按仓库分组折叠。`,
-      card: mcpCard("kdcloud_scm_stock_table", "库存明细表格"),
+      card: mcpCard("kdcloud_scm_stock_table", "库存明细表格（其他端已删除）"),
     },
     {
       ask: "再帮我调整价格表批量调价技能的描述文案。",
@@ -389,7 +389,7 @@ export const conversations: Record<string, Message[]> = {
         ["edit", "price-batch-adjust/SKILL.md", "+3 -1", "调整描述文案"],
       ],
       reply: `**价格表批量调价** 的描述已更新。可以点下方卡片的「备份到云端」把当前内容存为云端草稿。`,
-      card: skillCard("sk_price", "价格表批量调价"),
+      card: skillCard("sk_price", "价格表批量调价（双槽均有更新）"),
     },
     {
       ask: "端云协同：技能改完后怎么备份到云端，换台设备继续做？",
@@ -409,7 +409,7 @@ export const conversations: Record<string, Message[]> = {
 5. **悬浮提示**：鼠标悬浮「备份到云端」可看到上次手动备份时间。
 
 > 注意本会话有三轮对话，但只有**最后一张产物卡片**显示「云端有更新」和「备份到云端」；上面两张历史卡片不会亮提示。草稿备份不标识审批状态；只有审批通过的产物才写入「企业分发成功备份」槽。`,
-      card: skillCard("sk_delivery", "发货通知单查询"),
+      card: skillCard("sk_delivery", "发货通知单查询（草稿更新·Web同步）"),
     },
   ]),
 
@@ -433,14 +433,14 @@ export const conversations: Record<string, Message[]> = {
 
 ## 本次需求功能点
 
-1. **卡片角标**：最后一张卡片显示「云端有更新」，展示来源与最近同步时间；不自动改本地内容。
+1. **卡片角标**：最后一张卡片显示「云端有更新」，悬浮可看更新的槽位与备份时间；不自动改本地内容。
 2. **忽略**：详情顶部提示条可「忽略」；同一事件不再提示，出现新版本才重新提醒。
 3. **覆盖本地**：详情顶部提示条直接给「覆盖本地」，二次确认后执行；从草稿槽覆盖不改本地审批状态，从企业分发成功备份覆盖会把本地设为已发布。
 4. **关联产物**：覆盖时默认勾选「同时覆盖关联产物」，按槽位对称下载对应备份。
 5. **差异汇总**：产物页顶部汇总「N 项有更新 · M 项在其他端已删除 · K 项来自云端新增」，支持「全部应用 / 全部忽略」。
 
 > 本会话两轮对话，只有最后一张卡片亮「云端有更新」。右下角可切换「客户端 / Web」端，产物页可开关「演示模拟数据」。`,
-      card: skillCard("sk_stock", "即时库存查询"),
+      card: skillCard("sk_stock", "即时库存查询（草稿更新·Web同步）"),
     },
   ]),
 
@@ -471,7 +471,7 @@ export const conversations: Record<string, Message[]> = {
 6. **不考虑多人并发**：同一账号多设备以事件版本判断更新，忽略按事件版本记忆。
 
 > 本会话两轮对话，最后一张卡片（供应链协同助手）亮「云端有更新」——那是审批通过回写的备份。每个产物云端最多两份备份：草稿备份、企业分发成功备份。删除产物会同时删除这两份槽，但不级联删除引用产物。`,
-      card: agentCard("scm-collab-assistant", "供应链协同助手"),
+      card: agentCard("scm-collab-assistant", "供应链协同助手（企业分发备份更新）"),
     },
   ]),
 }
