@@ -14,7 +14,7 @@ import { persist } from "zustand/middleware"
 export type ArtifactKind = "skill" | "agent" | "mcp"
 export type BackupSlot = "draft" | "published"
 export type DeviceName = "其他客户端" | "Web端"
-export type BackupSource = "手动上传" | "企业分发提交" | "个人自用提交" | "Web自动同步" | "审批通过"
+export type BackupSource = "手动上传" | "企业分发提交" | "个人自用提交" | "Web自动同步" | "提交审批"
 
 export interface BackupRecord {
   slot: BackupSlot
@@ -78,7 +78,7 @@ const SEED: Record<string, ArtifactBackup> = {
   "skill:sk_delivery": {
     key: "skill:sk_delivery",
     draft: { slot: "draft", at: "11-26 15:40", source: "Web自动同步", device: "Web端", summary: "发货通知单查询 · Web 端最新修改", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-draft-delivery", demo: true },
-    published: { slot: "published", at: "11-24 16:20", source: "审批通过", device: "Web端", summary: "发货通知单查询 · 已发布版本", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-pub-delivery", demo: true },
+    published: { slot: "published", at: "11-24 16:20", source: "提交审批", device: "Web端", summary: "发货通知单查询 · 企业分发成功自动备份", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-pub-delivery", demo: true },
     localSyncedEventId: "seed-pub-delivery",
     ignoredEventIds: [],
   },
@@ -86,7 +86,7 @@ const SEED: Record<string, ArtifactBackup> = {
   "skill:sk_stock": {
     key: "skill:sk_stock",
     draft: { slot: "draft", at: "11-26 16:10", source: "Web自动同步", device: "Web端", summary: "即时库存查询 · Web 端最新修改", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-draft-stock-skill", demo: true },
-    published: { slot: "published", at: "11-22 09:00", source: "审批通过", device: "Web端", summary: "即时库存查询 · 已发布版本", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-pub-stock-skill", demo: true },
+    published: { slot: "published", at: "11-22 09:00", source: "提交审批", device: "Web端", summary: "即时库存查询 · 企业分发成功自动备份", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-pub-stock-skill", demo: true },
     localSyncedEventId: "seed-pub-stock-skill",
     ignoredEventIds: [],
   },
@@ -94,7 +94,7 @@ const SEED: Record<string, ArtifactBackup> = {
   "agent:scm-collab-assistant": {
     key: "agent:scm-collab-assistant",
     draft: { slot: "draft", at: "11-25 10:02", source: "企业分发提交", device: "其他客户端", summary: "供应链协同助手 · 提交时自动备份", refKeys: ["skill:sk_stock", "skill:sk_delivery"], eventId: "seed-draft-agent", demo: true },
-    published: { slot: "published", at: "11-26 14:10", source: "审批通过", device: "Web端", summary: "供应链协同助手 · 已发布版本", refKeys: ["skill:sk_stock", "skill:sk_delivery"], eventId: "seed-pub-agent", demo: true },
+    published: { slot: "published", at: "11-26 14:10", source: "提交审批", device: "Web端", summary: "供应链协同助手 · 企业分发成功自动备份", refKeys: ["skill:sk_stock", "skill:sk_delivery"], eventId: "seed-pub-agent", demo: true },
     localSyncedEventId: "seed-draft-agent",
     ignoredEventIds: [],
   },
@@ -203,7 +203,7 @@ export const useCloudBackup = create<CloudBackupState>()(
       writePublished: (key, input) => {
         const device: DeviceName = input.device ?? "Web端"
         const record: BackupRecord = {
-          slot: "published", at: stamp(), source: "审批通过", device,
+          slot: "published", at: stamp(), source: "提交审批", device,
           summary: input.summary, refKeys: input.refKeys ?? [], eventId: nextEventId(),
         }
         set((state) => {
@@ -265,16 +265,29 @@ export const useCloudBackup = create<CloudBackupState>()(
         return undefined
       },
     }),
-    { name: "proto-cloud-backup", version: 1, partialize: (state) => ({ backups: state.backups, demoData: state.demoData }),
+    { name: "proto-cloud-backup", version: 2, partialize: (state) => ({ backups: state.backups, demoData: state.demoData }),
       migrate: (persisted) => {
-        // v0 的问题：localStorage 里存的是旧版种子（缺 demo 标记、缺新增演示场景），且整体替换 SEED。
-        // 迁移时用 SEED 补齐缺失的 key，并按 eventId 前缀补 demo 标记，保证「演示模拟数据」开关对新老数据都生效。
+        // v1 的问题：localStorage 里存的是旧版种子（缺 demo 标记、缺新增演示场景），且整体替换 SEED。
+        // v2：种子文案更新（提交审批 / 企业分发成功自动备份）。迁移时演示种子记录（seed- 事件）以最新 SEED 为准，
+        // 用户真实操作产生的备份记录（非 seed- 事件）原样保留，保证「演示模拟数据」开关与最新演示文案都生效。
         const state = (persisted ?? {}) as Partial<Pick<CloudBackupState, "backups" | "demoData">>
-        const backups: Record<string, ArtifactBackup> = { ...structuredClone(SEED), ...(state.backups ?? {}) }
-        for (const b of Object.values(backups)) {
-          if (b.draft?.eventId?.startsWith("seed-")) b.draft.demo = true
-          if (b.published?.eventId?.startsWith("seed-")) b.published.demo = true
-          if (b.deleteEvent?.eventId?.startsWith("seed-")) b.deleteEvent.demo = true
+        const seed = structuredClone(SEED)
+        const backups: Record<string, ArtifactBackup> = { ...seed }
+        const isSeedEvent = (id?: string) => !!id && id.startsWith("seed-")
+        for (const [key, b] of Object.entries(state.backups ?? {})) {
+          const base = seed[key] ?? { key, ignoredEventIds: [] as string[] }
+          const draft = b.draft && !isSeedEvent(b.draft.eventId) ? b.draft : base.draft
+          const published = b.published && !isSeedEvent(b.published.eventId) ? b.published : base.published
+          const keptReal = (b.draft && !isSeedEvent(b.draft.eventId)) || (b.published && !isSeedEvent(b.published.eventId))
+          backups[key] = {
+            ...base,
+            draft,
+            published,
+            deleteEvent: b.deleteEvent && !isSeedEvent(b.deleteEvent.eventId) ? b.deleteEvent : base.deleteEvent,
+            cloudNew: b.cloudNew?.demo ? base.cloudNew : (b.cloudNew ?? base.cloudNew),
+            localSyncedEventId: keptReal ? b.localSyncedEventId : base.localSyncedEventId,
+            ignoredEventIds: b.ignoredEventIds ?? base.ignoredEventIds,
+          }
         }
         return { backups, demoData: state.demoData ?? true }
       } },

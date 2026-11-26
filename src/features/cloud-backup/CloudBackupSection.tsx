@@ -39,9 +39,8 @@ const nameOfKey = (key: string) => {
   return devStore.mcpApps.find((x) => x.appCode === id)?.appName ?? id
 }
 
-/** 来源文案：Web 自动同步本身已含端信息，不再重复拼「Web端」 */
-const sourceText = (record: BackupRecord) =>
-  record.source === "Web自动同步" ? "Web 自动同步" : `${record.source} · ${record.device}`
+/** 操作文案：Web 自动同步已由「来源 Web端」表达端信息，简写为「自动同步」避免重复 */
+const opText = (record: BackupRecord) => (record.source === "Web自动同步" ? "自动同步" : record.source)
 
 /** 订阅单个产物的备份（按演示开关过滤），用 useMemo 保证 selector 返回稳定值 */
 function useBackup(key: string) {
@@ -87,7 +86,7 @@ export function CloudBadge(props: { kind: ArtifactKind; id: string; onOpen: () =
   return (
     <span className="cloud-badge" onClick={stop}>
       <Icon name="cloud-upload" size="small" className="size-3.5" />
-      <Tooltip value={t("proto.cloud.updatedFrom", { slot: t(`proto.cloud.${updated.slot}`), at: updated.at, device: updated.device })} placement="top" gutter={4}>
+      <Tooltip value={t("proto.cloud.updatedFrom", { slot: t(`proto.cloud.${updated.slot}`), at: updated.at })} placement="top" gutter={4}>
         <button type="button" className="cloud-badge-main" onClick={(e) => { stop(e); props.onOpen() }}>{t("proto.cloud.updateBadge")}</button>
       </Tooltip>
       {!props.compact && (
@@ -97,7 +96,7 @@ export function CloudBadge(props: { kind: ArtifactKind; id: string; onOpen: () =
   )
 }
 
-/** 卡片上「上次备份」轻提示：本地比云端新或未备份过时出现 */
+/** 卡片上「上次备份」轻提示：仅在本设备已同步过备份时出现；其他端的备份属于「云端有更新」范畴，由角标提示 */
 export function LastBackupHint(props: { kind: ArtifactKind; id: string }) {
   const t = useT()
   const key = artifactKey(props.kind, props.id)
@@ -108,8 +107,9 @@ export function LastBackupHint(props: { kind: ArtifactKind; id: string }) {
   const record = [backup.draft, backup.published]
     .filter((r): r is BackupRecord => !!r)
     .sort((a, b) => b.at.localeCompare(a.at))[0]
-  if (!record) return null
-  return <span className="cloud-last-backup">{t("proto.cloud.lastBackup", { at: record.at, source: sourceText(record) })}</span>
+  // 其他端写入 / 已忽略的更新不属于「上次备份」，不在此展示
+  if (!record || record.eventId !== backup.localSyncedEventId) return null
+  return <span className="cloud-last-backup">{t("proto.cloud.lastBackup", { at: record.at })}</span>
 }
 
 /** 详情顶部的云端更新提示条：与现有「提交差异」提示并存；操作为「忽略 / 覆盖本地」 */
@@ -145,7 +145,7 @@ export function CloudUpdateAlert(props: { kind: ArtifactKind; id: string; onAppl
     <div className="cloud-alert" onClick={(e) => apply(e)}>
       <Icon name="cloud-upload" size="small" className="size-5 shrink-0 text-[var(--primary-600)]" />
       <span className="flex-1 text-[14px] leading-[22px] text-[var(--gray-800)]">
-        {t("proto.cloud.updatedFrom", { slot: t(`proto.cloud.${updated.slot}`), at: updated.at, device: updated.device })}
+        {t("proto.cloud.updatedFrom", { slot: t(`proto.cloud.${updated.slot}`), at: updated.at })}
       </span>
       <button type="button" className="cloud-alert-ignore" onClick={(e) => { e.stopPropagation(); ignoreEvent(key, updated.eventId) }}>{t("proto.cloud.ignore")}</button>
       <button type="button" className="cloud-alert-action" onClick={(e) => apply(e)}>{t("proto.cloud.apply")}</button>
@@ -157,7 +157,7 @@ export function CloudUpdateAlert(props: { kind: ArtifactKind; id: string; onAppl
  * 会话最后一张产物卡片上的备份按钮：
  * - 未备份 / 云端有更新 → 「备份到云端」（可点）
  * - 已备份且无更新 → 「已备份到云端」（静态）
- * - 悬浮展示上次备份云端草稿时间
+ * - 悬浮展示上次手动备份时间
  */
 export function CloudBackupCardButton(props: { kind: ArtifactKind; id: string }) {
   const t = useT()
@@ -193,7 +193,6 @@ export function CloudBackupCardButton(props: { kind: ArtifactKind; id: string })
 function SlotRow(props: {
   record?: BackupRecord
   slot: BackupSlot
-  artifactName: string
   onApply: (slot: BackupSlot, record: BackupRecord) => void
   isUpdated: boolean
 }) {
@@ -219,15 +218,9 @@ function SlotRow(props: {
             <Icon name={slot === "draft" ? "cloud" : "shield-check"} size="small" className={cx("size-4", slot === "published" ? "text-[var(--success-600)]" : "text-[var(--primary-600)]")} />
             <span className="text-[13px] font-medium text-text-strong">{label}</span>
             {props.isUpdated && <Tag type="primary" size="large">{t("proto.cloud.updateBadge")}</Tag>}
-            {slot === "published" && <Tag type="success" size="large">已发布</Tag>}
           </div>
           <div className="mt-1.5 text-[12px] leading-[18px] text-text-base">{record.summary}</div>
-          <div className="mt-1 text-[12px] text-text-weak">{t("proto.cloud.from", { source: sourceText(record) })} · {record.at}</div>
-          {record.refKeys.length > 0 && (
-            <div className="mt-1 text-[12px] text-text-weak">
-              {t("proto.cloud.refs")}：{record.refKeys.map(nameOfKey).join("、")}
-            </div>
-          )}
+          <div className="mt-1 text-[12px] text-text-weak">{t("proto.cloud.from", { device: record.device, op: opText(record) })} · {record.at}</div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <BrandButton variant="secondary" size="small" onClick={() => props.onApply(slot, record)}>{t("proto.cloud.apply")}</BrandButton>
@@ -291,8 +284,8 @@ export function CloudBackupSection(props: {
           }}>+ {t("proto.cloud.mockRemoteDelete")}</button>
         </div>
       </div>
-      <SlotRow record={backup?.draft} slot="draft" artifactName={name} onApply={doApply} isUpdated={updatedSlot === "draft"} />
-      <SlotRow record={backup?.published} slot="published" artifactName={name} onApply={doApply} isUpdated={updatedSlot === "published"} />
+      <SlotRow record={backup?.draft} slot="draft" onApply={doApply} isUpdated={updatedSlot === "draft"} />
+      <SlotRow record={backup?.published} slot="published" onApply={doApply} isUpdated={updatedSlot === "published"} />
 
       {refKeys.length > 0 && (
         <label className="cloud-refs-toggle">
@@ -395,5 +388,5 @@ export function writeDraftOnSubmit(kind: ArtifactKind, artifact: Artifact, sourc
 export function writePublishedOnApprove(kind: ArtifactKind, artifact: Artifact) {
   const key = artifactKey(kind, idOf(kind, artifact))
   const name = kind === "skill" ? (artifact as Skill).displayName : kind === "agent" ? (artifact as Agent).name : (artifact as McpApp).appName
-  useCloudBackup.getState().writePublished(key, { device: "Web端", summary: `${name} · 已发布版本`, refKeys: refKeysOf(kind, artifact) })
+  useCloudBackup.getState().writePublished(key, { device: "Web端", summary: `${name} · 企业分发成功自动备份`, refKeys: refKeysOf(kind, artifact) })
 }
