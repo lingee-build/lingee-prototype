@@ -139,7 +139,7 @@ export function SkillSubmitPathDialog(props: { skill: Skill; onConfirm: (route: 
             {hasRefs && (
               <label className="mt-2 flex cursor-pointer items-center gap-2 text-[13px] text-text-base">
                 <input type="checkbox" checked={withRefs} onChange={(e) => setWithRefs(e.target.checked)} />
-                {t("proto.cloud.submitWithRefs", { count: 1 })}
+                {t("proto.cloud.submitWithRefs")}
               </label>
             )}
           </div>

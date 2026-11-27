@@ -62,7 +62,7 @@ export function AgentSubmitPathDialog(props: { agent: Agent; enterpriseDisabledR
             {refCount > 0 && (
               <label className="mt-2 flex cursor-pointer items-center gap-2 text-[13px] text-text-base">
                 <input type="checkbox" checked={withRefs} onChange={(e) => setWithRefs(e.target.checked)} />
-                {t("proto.cloud.submitWithRefs", { count: refCount })}
+                {t("proto.cloud.submitWithRefs")}
               </label>
             )}
           </div>

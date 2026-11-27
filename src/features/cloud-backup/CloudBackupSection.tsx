@@ -261,7 +261,13 @@ export function CloudBackupSection(props: {
   const updatedSlot = store.updatedSlotOf(key)
   const [applyRefs, setApplyRefs] = useState(true)
   const name = props.kind === "skill" ? (props.artifact as Skill).displayName : props.kind === "agent" ? (props.artifact as Agent).name : (props.artifact as McpApp).appName
-  const refKeys = useMemo(() => refKeysOf(props.kind, props.artifact), [props.kind, props.artifact])
+  // 引用产物范围 = 本地引用 ∪ 云端备份中记录的引用（云端记录的引用产物即使本地没有也能一同备份/覆盖）
+  const refKeys = useMemo(() => {
+    const b = store.backups[key]
+    const local = refKeysOf(props.kind, props.artifact)
+    const cloud = [...(b?.draft?.refKeys ?? []), ...(b?.published?.refKeys ?? [])]
+    return [...new Set([...local, ...cloud])]
+  }, [props.kind, props.artifact, store.backups, key])
 
   // 演示开关关闭：本次需求相关内容全部不展示（页签由调用方一并隐藏）
   if (!visible) return null
@@ -305,8 +311,7 @@ export function CloudBackupSection(props: {
       {refKeys.length > 0 && (
         <label className="cloud-refs-toggle">
           <input type="checkbox" checked={applyRefs} onChange={(e) => setApplyRefs(e.target.checked)} />
-          <span>{t("proto.cloud.applyWithRefs", { count: refKeys.length })}</span>
-          <span className="text-text-weak">（{refKeys.map(nameOfKey).join("、")}）</span>
+          <span>{t("proto.cloud.applyWithRefs")}</span>
         </label>
       )}
 
@@ -340,7 +345,13 @@ export function UploadToCloudDialog(props: {
   const key = artifactKey(props.kind, idOf(props.kind, props.artifact))
   const store = useCloudBackup()
   const draft = store.backups[key]?.draft
-  const refKeys = useMemo(() => refKeysOf(props.kind, props.artifact), [props.kind, props.artifact])
+  // 引用产物范围 = 本地引用 ∪ 云端备份中记录的引用（云端记录的引用产物即使本地没有也能一同备份）
+  const refKeys = useMemo(() => {
+    const b = store.backups[key]
+    const local = refKeysOf(props.kind, props.artifact)
+    const cloud = [...(b?.draft?.refKeys ?? []), ...(b?.published?.refKeys ?? [])]
+    return [...new Set([...local, ...cloud])]
+  }, [props.kind, props.artifact, store.backups, key])
   const [withRefs, setWithRefs] = useState(true)
   const name = props.kind === "skill" ? (props.artifact as Skill).displayName : props.kind === "agent" ? (props.artifact as Agent).name : (props.artifact as McpApp).appName
   const currentDevice = useCloudBackupMode.getState().device
@@ -361,13 +372,11 @@ export function UploadToCloudDialog(props: {
 
   return (
     <div className="cloud-upload-dialog">
-      <div className="text-[14px] leading-[22px] text-text-base">{t("proto.cloud.uploadDesc")}</div>
-      {draft && <div className="cloud-notice mt-3"><Icon name="info-fill" size="small" className="size-4" />{t("proto.cloud.uploadHasDraft", { at: draft.at })}</div>}
+      {draft && <div className="cloud-notice mt-3"><Icon name="info-fill" size="small" className="size-4" />{t("proto.cloud.uploadHasDraft", { at: draft.at, device: draft.device, op: opText(draft) })}</div>}
       {refKeys.length > 0 && (
         <label className="cloud-refs-toggle mt-4">
           <input type="checkbox" checked={withRefs} onChange={(e) => setWithRefs(e.target.checked)} />
-          <span>{t("proto.cloud.uploadWithRefs", { count: refKeys.length })}</span>
-          <span className="text-text-weak">（{refKeys.map(nameOfKey).join("、")}）</span>
+          <span>{t("proto.cloud.uploadWithRefs")}</span>
         </label>
       )}
       <div className="mt-5 flex justify-end gap-3">
@@ -391,7 +400,9 @@ export const useCloudBackupMode = create<CloudModeState>()((set) => ({
 export function writeDraftOnSubmit(kind: ArtifactKind, artifact: Artifact, source: BackupSource, withRefs: boolean): BackupRecord {
   const key = artifactKey(kind, idOf(kind, artifact))
   const name = kind === "skill" ? (artifact as Skill).displayName : kind === "agent" ? (artifact as Agent).name : (artifact as McpApp).appName
-  const refKeys = refKeysOf(kind, artifact)
+  // 引用产物范围 = 本地引用 ∪ 云端备份中记录的引用
+  const b = useCloudBackup.getState().backups[key]
+  const refKeys = [...new Set([...refKeysOf(kind, artifact), ...(b?.draft?.refKeys ?? []), ...(b?.published?.refKeys ?? [])])]
   const mode = useCloudBackupMode.getState()
   const store = useCloudBackup.getState()
   const record = store.writeDraft(key, { source, device: mode.device, summary: `${name} · ${source}`, refKeys: withRefs ? refKeys : [] })
