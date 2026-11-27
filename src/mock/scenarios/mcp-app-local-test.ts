@@ -16,7 +16,8 @@ import { uid } from "../latency"
  * - sandboxUnavailable / capacityFull / contentUpdated 可能出现在直测会话中
  * - notBuilt 系统自动触发构建，不展示错误卡片
  * - notFound 在直测路径不可能发生（不存在的组件没有按钮可点）
- * - remoteOnly 在入口已拦截（已发布但本地无工程），不会进入会话
+ * - 远端已发布组件（本地无工程）不在本地组件列表，没有卡片按钮、不进直测会话；
+ *   它在测试会话的渲染经技能引用或会话内直接要求打开触发（见 skill-component-test.ts）
  */
 
 /** 从 session.localTest.objectId 解析出 appCode */

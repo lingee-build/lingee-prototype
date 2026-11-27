@@ -171,6 +171,7 @@ const rawSkills: Skill[] = [
   { id: "sk_ar", name: "ar-aging-analysis", displayName: "应收账龄分析", desc: "按客户与账期区间统计应收余额，标记逾期重点客户并给出催收优先级。", category: "财务", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved" },
   { id: "sk_credit", name: "customer-credit-check", displayName: "客户信用评估", desc: "结合历史回款、逾期次数与授信额度评估客户信用等级，给出是否放单的建议。", category: "财务", projectId: "workspace", personalInstalled: false, enterpriseStatus: "published", entChanged: true, inspect: "pass" },
   { id: "sk_invoice", name: "invoice-auto-recognize", displayName: "发票自动识别", desc: "识别增值税发票的关键字段并结构化输出，自动校验发票代码与号码一致性。", category: "财务", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved", inspect: "fail", componentRef: "kdcloud_deleted_invoice_card" },
+  { id: "sk_remote_demo", name: "remote-place-search", displayName: "周边门店搜索", desc: "按当前位置与关键字搜索周边门店，结果渲染到门店搜索结果组件中。", category: "商业", projectId: "workspace", personalInstalled: false, enterpriseStatus: "submitted", componentRef: "kdcloud_remote_demo" },
   // 智能体个人安装演示：「销售周报专家」关联的三个技能
   { id: "sk_sales_order_query", name: "sales-order-query", displayName: "销售订单查询", desc: "按客户、销售员和日期区间查询销售订单及执行进度，返回订单明细。", category: "供应链", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved", inspect: "pass" },
   { id: "sk_sales_stats", name: "sales-data-stats", displayName: "销售数据统计", desc: "按周汇总销售额、订单量、回款额，并与上周、去年同期做对比。", category: "供应链", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved", inspect: "pass" },
@@ -373,10 +374,13 @@ export const mcpApps: McpApp[] = [
   },
   // —— 本地测试错误态演示组件 ——
   {
-    appCode: "kdcloud_err_remote", appName: "远端组件演示", appDescription: "已发布到远端但本地无构建产物的组件，本地测试时展示「组件在远端」错误态。", projectId: "workspace",
-    mcpStatus: "PUBLISHED", buildStatus: null, tested: false, packageKind: "source", version: "1.0.0",
-    artifacts: [{ version: "1.0.0", createdAt: "2026-11-20T03:00:00Z", changeDesc: "首次构建" }],
-    info: info("kdcloud_err_remote", "远端组件演示", "触发 remoteOnly 错误态", { domain: "demo" }),
+    appCode: "kdcloud_remote_demo", appName: "周边门店搜索组件", appDescription: "已发布到租户、本地无工程的远端组件；会话中按本地优先解析落到租户已发布版本渲染（静态资源从沙箱环境拉）。", projectId: "workspace",
+    mcpStatus: "PUBLISHED", buildStatus: null, tested: false, packageKind: "dist", version: "1.0.2",
+    artifacts: [
+      { version: "1.0.0", createdAt: "2026-11-01T03:00:00Z", changeDesc: "首次发布" },
+      { version: "1.0.2", createdAt: "2026-11-20T03:00:00Z", changeDesc: "门店卡片样式调整" },
+    ],
+    info: info("kdcloud_remote_demo", "周边门店搜索组件", "门店搜索结果组件（远端已发布）", { domain: "demo" }),
   },
   {
     appCode: "kdcloud_err_sandbox", appName: "沙箱异常演示", appDescription: "触发服务启动失败错误态的演示组件。", projectId: "workspace",

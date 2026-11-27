@@ -8,6 +8,7 @@ import { agentCreateScenario } from "./agent-create"
 import { mcpAppCreateScenario } from "./mcp-app-create"
 import { mcpAppLocalTestScenario, isMcpAppLocalTest } from "./mcp-app-local-test"
 import { mcpAppRegularAccessScenario } from "./mcp-app-regular-access"
+import { matchSkillComponentUsage, skillComponentUsageScenario } from "./skill-component-usage"
 import { skillComponentTestScenario, isSkillComponentTest } from "./skill-component-test"
 import { skillCreateScenario } from "./skill-create"
 import { workflowCreateScenario } from "./workflow-create"
@@ -28,6 +29,14 @@ export function pickScenario(ctx: ScenarioContext): Scenario {
   if (ctx.sessionId && isMcpAppLocalTest(ctx.sessionId)) {
     const scenario = mcpAppLocalTestScenario(ctx.sessionId, ctx.prompt)
     if (scenario) return scenario
+  }
+  // 普通会话中通过技能使用业务组件：匹配引用了组件的技能的使用意图（PRD 功能点 4 / 场景 8）
+  if (ctx.sessionId) {
+    const usageSkill = matchSkillComponentUsage(ctx.prompt)
+    if (usageSkill) {
+      const scenario = skillComponentUsageScenario(ctx.sessionId, usageSkill)
+      if (scenario) return scenario
+    }
   }
   // 普通会话中访问业务组件：检测组件名并路由到沙箱预览场景
   if (ctx.sessionId) {

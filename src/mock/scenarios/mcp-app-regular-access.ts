@@ -6,9 +6,10 @@ import { devStore } from "../dev-store"
  * 普通会话（非本地测试会话）中访问业务组件的 mock 场景。
  *
  * 用户在普通会话中说「打开XX组件」「预览XX组件」「看一下XX组件」等时：
- * - 有本地工程（无论是否关联工具）→ 统一推产物卡片 + 打开抽屉
- * - 已发布但本地无工程（remoteOnly）→ 会话文字提醒，不推卡片
- * - 输入了不存在的组件名 → 会话文字提醒，不推卡片
+ * - 有本地工程且属当前会话项目（无论是否关联工具）→ 统一推产物卡片 + 打开抽屉
+ * - 跨项目工程不在本会话所在项目：打不开，提示工程不在本会话（按现状处理）
+ * - 已发布但本地无工程（remoteOnly）→ 提示不支持直调，需要引用它的技能作访问入口
+ * - 输入了不存在的组件名 → 提示组件未找到，不推卡片
  *
  * 关键产品逻辑：
  * - 普通会话不关心构建状态，直接推卡片+抽屉
@@ -69,22 +70,35 @@ export function mcpAppRegularAccessScenario(sessionId: string, prompt: string): 
     return undefined
   }
 
-  // 已发布但本地无工程：纯文字提醒，不推卡片
-  const isRemoteOnly = app.mcpStatus === "PUBLISHED" && !app.buildStatus
-  if (isRemoteOnly) {
+  // 代码现状：本地组件目录按会话所在项目查找，跨项目工程不在本会话所在项目 → 打不开，告知不在本会话工程
+  const isCrossProject = !!session?.projectId && session.projectId !== app.projectId
+  if (isCrossProject) {
     return {
-      todos: ["解析组件请求", "查找组件资源"],
+      todos: ["解析组件请求", "说明不可用"],
       steps: [
-        { todo: 0, reasoning: `正在解析组件请求…查找「${app.appName}」…组件已发布，但本机没有工程源码。` },
+        { todo: 0, reasoning: `正在解析组件请求…查找「${app.appName}」…组件工程位于其他项目目录 ${app.projectId}，不在本会话所在项目，直接打开不可用。` },
         {
           todo: 1,
-          text: `组件「${app.appName}」已发布，但本机没有工程源码，暂不支持渲染打开。`,
+          text: `组件「${app.appName}」的工程不在本会话所在项目（位于 ${app.projectId}），普通会话直接打开不可用。如需使用，可切换到该组件所在项目的会话打开，或通过引用它的技能在会话内使用。`,
         },
       ],
     }
   }
 
-  // 有本地工程的组件：统一推产物卡片 + 打开抽屉（不区分构建状态、不区分有无关联工具）
+  // 已发布但本地无工程：提示不支持直调，需要引用它的技能作访问入口
+  const isRemoteOnly = app.mcpStatus === "PUBLISHED" && !app.buildStatus
+  if (isRemoteOnly) {
+    return {
+      todos: ["解析组件请求", "查找组件资源"],
+      steps: [
+        { todo: 0, reasoning: `正在解析组件请求…经 search_tool 查询「${app.appName}」…组件已发布（租户级），本机无工程源码。` },
+        {
+          todo: 1,
+          text: `「${app.appName}」是本地无工程的业务组件，平台级及租户级业务组件均不支持直调，需要通过组件的访问入口——引用它的技能来使用。`,
+        },
+      ],
+    }
+  }
   return {
     todos: ["解析组件请求", "渲染组件"],
     steps: [
