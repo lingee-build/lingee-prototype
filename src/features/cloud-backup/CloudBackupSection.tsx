@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx"
 import type { Skill, Agent, McpApp } from "@/mock/fixtures/dev"
 import { devStore } from "@/mock/dev-store"
 import {
-  artifactKey, useCloudBackup, deletePending, type ArtifactKind, type BackupSlot, type BackupRecord,
+  artifactKey, useCloudBackup, deletePending, type ArtifactKind, type ArtifactBackup, type BackupSlot, type BackupRecord,
   type BackupSource, type DeviceName,
 } from "@/stores/cloud-backup"
 import "./cloud-backup.css"
@@ -101,17 +101,22 @@ export function CloudBadge(props: { kind: ArtifactKind; id: string; onOpen: () =
   )
 }
 
+/** 本设备最近一次同步的备份记录（草稿/企业分发成功取时间最近者）；卡片提示与备份按钮悬浮共用，保证两处时间一致 */
+function lastSyncedRecord(backup?: ArtifactBackup): BackupRecord | undefined {
+  if (!backup) return undefined
+  return [backup.draft, backup.published]
+    .filter((r): r is BackupRecord => !!r && r.eventId === backup.localSyncedEventId)
+    .sort((a, b) => b.at.localeCompare(a.at))[0]
+}
+
 /** 卡片上「上次本地备份云端」轻提示：本设备同步过备份即展示，可与「云端有更新」角标同时出现；其他端写入的备份不在此展示 */
 export function LastBackupHint(props: { kind: ArtifactKind; id: string }) {
   const t = useT()
   const visible = useCloudDemoVisible()
   const key = artifactKey(props.kind, props.id)
   const backup = useBackup(key)
-  if (!visible || !backup) return null
-  // 取本设备已同步的最近一次备份（草稿或企业分发成功）；其他端写入的事件不属于「本地备份」
-  const record = [backup.draft, backup.published]
-    .filter((r): r is BackupRecord => !!r && r.eventId === backup.localSyncedEventId)
-    .sort((a, b) => b.at.localeCompare(a.at))[0]
+  if (!visible) return null
+  const record = lastSyncedRecord(backup)
   if (!record) return null
   return <span className="cloud-last-backup">{t("proto.cloud.lastBackup", { at: record.at })}</span>
 }
@@ -162,7 +167,7 @@ export function CloudUpdateAlert(props: { kind: ArtifactKind; id: string; onAppl
  * 会话最后一张产物卡片上的备份按钮（同一产物在任何会话末尾的按钮状态一致，由产物级备份状态驱动）：
  * - 云端草稿不是本地最新备份 → 「备份到云端」（可点）
  * - 已备份到云端草稿 → 「已备份云端草稿」（静态；企业分发成功备份槽的更新由角标另行提示）
- * - 悬浮展示上次手动备份时间
+ * - 悬浮展示上次本地备份云端时间（与卡片底部提示同一数据源、同一文案，避免两个时间让用户困惑）
  */
 export function CloudBackupCardButton(props: { kind: ArtifactKind; id: string }) {
   const t = useT()
@@ -171,8 +176,9 @@ export function CloudBackupCardButton(props: { kind: ArtifactKind; id: string })
   const backup = useBackup(key)
   const draft = backup?.draft
   const synced = !!draft && draft.eventId === backup?.localSyncedEventId
-  const tip = draft
-    ? t("proto.cloud.backupTipAt", { at: draft.at })
+  const record = lastSyncedRecord(backup)
+  const tip = record
+    ? t("proto.cloud.lastBackup", { at: record.at })
     : t("proto.cloud.backupTipNone")
 
   if (!visible) return null

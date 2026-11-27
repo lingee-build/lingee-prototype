@@ -100,11 +100,27 @@ export function CloudDiffSummary(props: { kind: ArtifactKind }) {
   if (!demoData) return null
   if (updates.length === 0 && deletes.length === 0 && news.length === 0) return null
   const count = updates.length + deletes.length + news.length
-  const desc = [
-    updates.length > 0 && t("proto.cloud.summaryUpd", { n: updates.length }),
-    deletes.length > 0 && t("proto.cloud.summaryDel", { n: deletes.length }),
-    news.length > 0 && t("proto.cloud.summaryNew", { n: news.length }),
-  ].filter(Boolean).join(" · ")
+
+  // 按「来源端 + 动作」分组，逐条列出：如「有 1 条来源于 Web端 的更新」
+  const groups = useMemo(() => {
+    const deviceOf = (item: DiffItem): string => {
+      if (item.type === "new") return item.backup.cloudNew?.device ?? "Web端"
+      if (item.type === "delete") return item.backup.deleteEvent?.device ?? "Web端"
+      const slot = updatedSlotOfBackup(item.backup)
+      return (slot && item.backup[slot]?.device) || "Web端"
+    }
+    const map = new Map<string, { type: DiffItem["type"]; device: string; n: number }>()
+    for (const item of [...updates, ...deletes, ...news]) {
+      const device = deviceOf(item)
+      const k = `${item.type}|${device}`
+      const g = map.get(k) ?? { type: item.type, device, n: 0 }
+      g.n += 1
+      map.set(k, g)
+    }
+    const order: Record<DiffItem["type"], number> = { update: 0, delete: 1, new: 2 }
+    return [...map.values()].sort((a, b) => order[a.type] - order[b.type] || b.n - a.n)
+  }, [updates, deletes, news])
+  const actionKey = (type: DiffItem["type"]) => type === "update" ? "proto.cloud.action.upd" : type === "delete" ? "proto.cloud.action.del" : "proto.cloud.action.new"
 
   const addToLocal = (key: string) => {
     addToLocalStore(key)
@@ -153,7 +169,11 @@ export function CloudDiffSummary(props: { kind: ArtifactKind }) {
       <Icon name="cloud-upload" size="small" className="size-4 shrink-0 text-[var(--primary-600)]" />
       <div className="min-w-0 flex-1">
         <div className="text-[13px] font-medium text-text-strong">{t("proto.cloud.summaryTitle")}</div>
-        <div className="truncate text-[12px] text-text-weak">{desc}</div>
+        <div className="text-[12px] text-text-weak leading-[18px]">
+          {groups.map((g, i) => (
+            <div key={i}>{t("proto.cloud.summaryLine", { n: g.n, device: g.device, action: t(actionKey(g.type)) })}</div>
+          ))}
+        </div>
       </div>
       {news.length > 0 && news.length === count && (
         <BrandButton variant="secondary" size="small" onClick={() => news.forEach((item) => addToLocal(item.key))}>{t("proto.cloud.addToLocal")}</BrandButton>
