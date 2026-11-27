@@ -112,7 +112,24 @@
   font-size: 12px;
 }
 
-.cloud-upload-dialog { padding: 2px 0; }
+/* 上传到云端弹窗：经 DialogHost(Radix Portal) 渲染，补齐卡片定位与外观，避免被排到文档流底部 */
+.cloud-upload-dialog {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 60;
+  width: min(460px, calc(100vw - 48px));
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--surface-raised-stronger-non-alpha);
+  background-clip: padding-box;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 13.141px 29.201px 0 rgba(0, 0, 0, 0.14),
+    0 6.38px 14.177px 0 rgba(0, 0, 0, 0.1),
+    0 3.127px 6.95px 0 rgba(0, 0, 0, 0.08);
+}
 
 /* 产物页顶部：演示模拟数据开关 */
 .cloud-demo-switch {
