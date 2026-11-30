@@ -1,13 +1,13 @@
 import type { IconName } from "@/ui"
 
-export type DevMode = "skill" | "agent" | "workflow" | "app" | "collab" | "mcpapp" | "expert" | "plugins"
+export type DevMode = "skill" | "agent" | "workflow" | "app" | "collab" | "mcpapp" | "expert" | "plugins" | "tools"
 
 /** 「产物」下的类型页签（默认顺序）。原来各自独立的开发菜单，菜单整合后统一收进「产物」 */
 export type ArtifactMode = "skill" | "agent" | "workflow" | "app" | "mcpapp"
 export const ARTIFACT_TABS: Array<{ id: ArtifactMode; labelKey: string }> = [
   { id: "skill", labelKey: "proto.artifact.skill" },
   { id: "agent", labelKey: "proto.artifact.agent" },
-  { id: "workflow", labelKey: "proto.artifact.workflow" },
+  // 工作流页签暂时隐藏（路由与页面保留）
   { id: "app", labelKey: "proto.artifact.app" },
   { id: "mcpapp", labelKey: "proto.artifact.mcpapp" },
 ]
@@ -34,7 +34,7 @@ export function saveArtifactOrder(order: ArtifactMode[]) {
 }
 
 /** 左侧开发菜单（菜单方案二）：新任务 · 协作 · 产物，分隔线下是插件中心 */
-export const NAV_ITEMS: Array<{ id: "collab" | "artifacts"; icon: IconName; labelKey: string }> = [
+export const NAV_ITEMS: Array<{ id: "collab" | "artifacts"; icon: IconName; labelKey: string; label?: string }> = [
   { id: "collab", icon: "git-pr", labelKey: "proto.nav.collab" },
   { id: "artifacts", icon: "artifact-stack", labelKey: "proto.nav.artifacts" },
 ]

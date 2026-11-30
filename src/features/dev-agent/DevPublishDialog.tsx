@@ -1,0 +1,214 @@
+import { useEffect, useState } from "react"
+import { BrandButton, Dialog, Icon, Input, useDialog } from "@/ui"
+import { cx } from "@/lib/cx"
+import type { Agent } from "@/mock/fixtures/dev"
+import { currentDisplayName } from "@/stores/auth"
+import { currentScope, liveVersion, isAdmin, memberSpaces, recordStatus, SCOPE_LABEL, useDevAgents, type PublishScope } from "@/stores/dev-agents"
+import { DEV_TOOLS, devToolName, spaceName } from "./catalog"
+import { publicUrl } from "@/lib/public-url"
+import { TeamAvatar } from "./AgentPicker"
+import { useAgentLookup } from "./use-dev-agent"
+
+interface Check {
+  name: string
+  desc: string
+  ok: boolean
+  issues: string[]
+}
+/** 发布前自动检测（模拟）：智能体规范、必要依赖、安全检测、开发工具授权 */
+export function runChecks(agent: Agent): Check[] {
+  const spec: string[] = []
+  if (!agent.name.trim()) spec.push("名称为空")
+  if (!agent.desc.trim()) spec.push("描述为空")
+  if (agent.purpose === "devTeam") {
+    if (!agent.team?.steps.length) spec.push("至少需要 1 名成员")
+    if (agent.team && !agent.team.steps.some((x) => x.agentId === agent.team!.captain)) spec.push("未指定组长")
+    if (agent.team?.steps.some((x) => !x.duty.trim())) spec.push("有成员未填写分工")
+  } else {
+    if (!agent.role.trim()) spec.push("未配置提示词")
+    if (!(agent.devTools ?? []).length) spec.push("未启用任何开发工具")
+    spec.push(...(agent.devDeps ?? []).filter((d) => d.issue).map((d) => `依赖${d.kind}「${d.name}」：${d.issue}`))
+  }
+  return [
+    { name: "规范检测", desc: agent.purpose === "devTeam" ? "团队信息、成员与分工、开发流程" : "基础信息、提示词、开发工具与依赖", ok: !spec.length, issues: spec },
+    { name: "安全检测", desc: "敏感信息、越权调用、高危指令", ok: true, issues: [] },
+  ]
+}
+const SCOPE_DESC: Record<PublishScope, string> = {
+  personal: "仅本人可用，立即生效",
+  team: "检测通过即发布，空间管理员按需添加，成员自行安装",
+  tenant: "Console 审核通过后租户全员可见，按需安装",
+}
+const SCOPE_ICON: Record<PublishScope, "user" | "multi-user" | "building"> = { personal: "user", team: "multi-user", tenant: "building" }
+
+const STEPS = ["确认内容", "检测", "提交"]
+function Stepper(props: { step: number }) {
+  return (
+    <div className="flex items-center gap-3 rounded-[12px] bg-[var(--neutral-50)] px-4 py-2.5" data-testid="publish-steps">
+      {STEPS.map((label, i) => {
+        const n = i + 1
+        const active = n === props.step
+        const done = n < props.step
+        return (
+          <div key={label} className={cx("flex items-center gap-3", i < STEPS.length - 1 && "flex-1")}>
+            <span className="flex items-center gap-2">
+              <span className={cx("flex size-6 items-center justify-center rounded-full text-[12px] font-medium", active || done ? "bg-[#495DFF]" : "border border-[var(--border-weak-base)] bg-[var(--white-100,#fff)] text-text-weak")} style={active || done ? { color: "#fff" } : undefined}>
+                {done ? <Icon name="check-small" size="small" style={{ color: "#fff" }} /> : n}
+              </span>
+              <span className={cx("whitespace-nowrap text-[13px]", active ? "font-medium text-text-strong" : done ? "text-text-base" : "text-text-weak")}>{label}</span>
+            </span>
+            {i < STEPS.length - 1 && <span className={cx("h-px flex-1", done ? "bg-[#495DFF]" : "bg-[var(--border-weak-base)]")} />}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * 开发智能体 / 团队发布：① 确认内容与发布范围 → ② 检测（规范、安全）→ ③ 提交结果。
+ * 每次选择一个发布范围，之后可再向其他范围发布。
+ */
+export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishScope; initialSpace?: string; onFix?: () => void; onDone?: () => void }) {
+  const dialog = useDialog()
+  const { agent } = props
+  const store = useDevAgents()
+  const { lookup } = useAgentLookup()
+  const spaces = memberSpaces(store.role)
+  const isTeam = agent.purpose === "devTeam"
+  const [step, setStep] = useState(1)
+  const [scope, setScope] = useState<PublishScope>(currentScope(store.records, agent.id) === "tenant" || props.initialScope === "tenant" ? "tenant" : "team")
+  const [space, setSpace] = useState(props.initialSpace ?? spaces[0]?.id ?? "")
+  const [note, setNote] = useState("")
+  const [shown, setShown] = useState(0)
+  const [result, setResult] = useState<"active" | "pending">()
+  const all = runChecks(agent)
+  const checking = step === 2 && shown < all.length
+  const failed = step === 2 && !checking && all.some((c) => !c.ok)
+  useEffect(() => {
+    if (step !== 2) return
+    setShown(0)
+    const timers = all.map((_, i) => setTimeout(() => setShown(i + 1), 500 * (i + 1)))
+    return () => timers.forEach(clearTimeout)
+  }, [step])
+  const version = store.nextVersion(agent.id)
+  const record = store.records.find((r) => r.agentId === agent.id && r.scope === scope)
+  const status = record && recordStatus(record)
+  const direct = scope === "team"
+  const cur = currentScope(store.records, agent.id)
+  const tenantPending = store.records.some((r) => r.agentId === agent.id && r.scope === "tenant" && r.pending?.state === "reviewing")
+  const SPACE_DESC = "无需审核，不进入智能体市场；空间管理员将其添加到空间后，空间成员才能安装"
+  const TENANT_DESC = "需管理员在 Console 审核，通过后上架智能体市场，租户内成员均可安装"
+  // 两种范围固定展示：当前范围标「当前」；已是租户级时空间共享置灰（租户级已包含空间共享）
+  const options: Array<{ value: PublishScope; label: string; desc: string; disabled?: boolean }> = [
+    { value: "team", label: "空间共享", desc: SPACE_DESC, disabled: cur === "tenant" },
+    { value: "tenant", label: "租户内共享", desc: TENANT_DESC },
+  ]
+  const blockReason =
+    tenantPending ? "租户内共享审核中"
+      : status === "pending" ? "审核中"
+      : status === "active" && record!.activeVersion === version ? "没有新的修改"
+      : undefined
+  const submit = () => {
+    setResult(store.publish({ agentId: agent.id, scope, spaceId: undefined, note, submitter: currentDisplayName() || "张乐", snapshot: { name: agent.name, desc: agent.desc, devTools: agent.devTools ?? [] } }))
+    setStep(3)
+    props.onDone?.()
+  }
+  const where = scope === "team" ? "空间共享" : "租户内共享"
+  const items = isTeam
+    ? (agent.team?.steps ?? []).map((x) => { const a = lookup(x.agentId); return { key: x.agentId, icon: a ? <img src={publicUrl(a.avatar)} alt="" className="size-9 rounded-full" /> : null, name: a?.name ?? x.agentId, desc: x.duty, tag: agent.team?.captain === x.agentId ? "组长" : undefined } })
+    : (agent.devTools ?? []).map((id) => ({ key: id, icon: <span className="flex size-9 items-center justify-center rounded-[10px] bg-[rgba(73,93,255,0.08)] text-[15px] text-[#495DFF]">{devToolName(id).slice(0, 1)}</span>, name: devToolName(id), desc: DEV_TOOLS.find((t) => t.id === id)?.desc ?? "", tag: undefined }))
+  return (
+    <Dialog title={`发布${isTeam ? "开发智能体团队" : "开发智能体"}`} fit className="w-[640px] !max-w-[92vw] !rounded-[24px] overflow-hidden">
+      <div className="flex max-h-[80vh] flex-col gap-5 overflow-y-auto px-6 pb-6" data-testid="dev-publish-dialog">
+        <Stepper step={step} />
+        {step === 1 && (
+          <>
+            <div className="flex items-center gap-3">
+              {isTeam ? <TeamAvatar members={(agent.team?.steps ?? []).map((x) => x.agentId)} size={44} /> : <img src={publicUrl(agent.avatar)} alt="" className="size-11 rounded-full" />}
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="flex items-center gap-2 text-[16px] font-semibold text-text-strong">{agent.name}<span className="rounded-[4px] bg-[var(--neutral-50)] px-1.5 text-[12px] font-normal leading-[20px] text-text-weak">v{version}</span></span>
+                <span className="truncate text-[13px] text-text-weak">{agent.desc}</span>
+              </div>
+            </div>
+            {isTeam && <div className="flex flex-col gap-2">
+              <span className="text-[14px] font-medium text-text-strong">团队成员（{items.length}）</span>
+              <div className="flex flex-col rounded-[16px] border border-[var(--border-weak-base)]">
+                {items.map((it, k) => (
+                  <div key={it.key} className={cx("flex items-center gap-3 px-5 py-3", k > 0 && "border-t border-[var(--border-weak-base)]")}>
+                    {it.icon}
+                    <div className="flex min-w-0 flex-col">
+                      <span className="flex items-center gap-2 text-[14px] font-medium text-text-strong">{it.name}{it.tag && <span className="rounded-[4px] bg-[rgba(73,93,255,0.08)] px-1.5 text-[11px] font-normal text-[#495DFF]">{it.tag}</span>}</span>
+                      <span className="truncate text-[12px] text-text-weak">{it.desc}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>}
+            <div className="flex flex-col gap-2">
+              <span className="text-[14px] font-medium text-text-strong">发布范围</span>
+              <div className="flex flex-col gap-2" role="radiogroup">
+                {options.map((o) => {
+                  const on = scope === o.value
+                  return (
+                    <button key={o.value} type="button" role="radio" aria-checked={on} disabled={o.disabled} onClick={() => setScope(o.value)}
+                      className={cx("flex cursor-pointer items-start gap-3 rounded-[12px] border px-4 py-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+                        on ? "border-[#495DFF] bg-[rgba(73,93,255,0.04)]" : "border-[var(--border-weak-base)] bg-transparent hover:border-[var(--border-base,#c9cdd4)]")}>
+                      <span className={cx("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border", on ? "border-[#495DFF]" : "border-[var(--border-base,#c9cdd4)]")}>
+                        {on && <span className="size-2 rounded-full bg-[#495DFF]" />}
+                      </span>
+                      <span className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="flex items-center gap-2 text-[14px] font-medium text-text-strong">{o.label}
+                          {cur === o.value && <span className="rounded-[4px] bg-[var(--green-50,#e8f7ee)] px-1.5 text-[11px] font-normal leading-[18px] text-[var(--green-600,#1a9b4b)]">已发布 v{liveVersion(store.records, agent.id)}</span>}
+                        </span>
+                        <span className="text-[12px] leading-[18px] text-text-weak">{o.desc}</span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              {blockReason && <span className="flex items-center gap-2 text-[12px] text-[var(--orange-600)]">{blockReason}
+                {tenantPending && <BrandButton variant="text" size="small" onClick={() => { const r = store.records.find((x) => x.agentId === agent.id && x.scope === "tenant"); if (r) store.withdraw(r.id) }}>撤回审核</BrandButton>}
+              </span>}
+            </div>
+          </>
+        )}
+        {step === 2 && (
+          <div className="flex flex-col gap-3" data-testid="publish-checks">
+            {all.map((c, i) => {
+              const done = i < shown
+              return (
+                <div key={c.name} className="rounded-[12px] border border-[var(--border-weak-base)] px-4 py-3">
+                  <div className="flex items-center gap-2 text-[14px]">
+                    {done ? <Icon name={c.ok ? "circle-check-16" : "circle-error-16"} size="small" className={c.ok ? "text-[var(--green-600,#1a9b4b)]" : "text-[var(--red-600,#d93026)]"} /> : <Icon name="loading" size="small" className="animate-spin" />}
+                    <span className="font-medium text-text-strong">{c.name}</span>
+                    <span className={cx("ml-auto text-[13px]", done && !c.ok ? "text-[var(--red-600,#d93026)]" : "text-text-weak")}>{!done ? "检测中…" : c.ok ? "通过" : `${c.issues.length} 项问题`}</span>
+                  </div>
+                  {done && c.issues.map((issue) => <div key={issue} className="mt-1.5 pl-6 text-[12px] text-[var(--red-600,#d93026)]">{issue}</div>)}
+                </div>
+              )
+            })}
+          </div>
+        )}
+        {step === 3 && (
+          <div className="flex flex-col items-center gap-3 py-8 text-center" data-testid="publish-result">
+            <Icon name="circle-check" className="size-12 text-[var(--green-600,#1a9b4b)]" />
+            <span className="text-[18px] font-medium text-text-strong">{result === "active" ? "发布成功" : "已提交审核"}</span>
+                      </div>
+        )}
+        <div className="flex justify-end gap-3">
+          {step === 1 && <>
+            <BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>取消</BrandButton>
+            <BrandButton variant="primary" size="normal" disabled={!!blockReason} onClick={() => setStep(2)}>下一步</BrandButton>
+          </>}
+          {step === 2 && <>
+            <BrandButton variant="auxiliary" size="normal" disabled={checking} onClick={() => setStep(1)}>上一步</BrandButton>
+            {failed && props.onFix && <BrandButton variant="secondary" size="normal" onClick={props.onFix}>去修复</BrandButton>}
+            <BrandButton variant="primary" size="normal" disabled={checking || failed} onClick={submit}>{direct ? "发布" : "提交审核"}</BrandButton>
+          </>}
+          {step === 3 && <BrandButton variant="primary" size="normal" onClick={dialog.close}>完成</BrandButton>}
+        </div>
+      </div>
+    </Dialog>
+  )
+}

@@ -3,7 +3,7 @@ import { SessionPromptDock } from "./composer/SessionPromptDock"
 import { useEvaluation } from "@/services/evaluation"
 import { evaluationRepairTarget, useEvaluationRepairs } from "@/services/evaluation-repair"
 import { useNavigate } from "react-router"
-import { RenderCard, Button, showToast } from "@/ui"
+import { RenderCard, Button, Icon, showToast } from "@/ui"
 import { EvaluationSession } from "@/features/evaluation/EvaluationSession"
 import { saveEvaluationConversation, useEvaluationConversations } from "@/services/evaluation-conversations"
 import { procurementPrompt } from "@/services/procurement"
@@ -12,6 +12,8 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Navigate, useParams, useSearchParams } from "react-router"
 import { cx } from "@/lib/cx"
 import { useT } from "@/i18n"
+import { SOURCE_LABEL, useDevAgents } from "@/stores/dev-agents"
+import { spaceName } from "@/features/dev-agent/catalog"
 import { PromptInput } from "@/features/prompt-input/PromptInput"
 import { PageActions } from "@/features/side-panel/PageActions"
 import { PreviewPanel } from "@/features/side-panel/PreviewPanel"
@@ -50,9 +52,11 @@ export function Component() {
   const { projectId = "", sessionId } = useParams()
   const repairItems = useEvaluationRepairs(s => s.items)
   const repairTarget = sessionId ? evaluationRepairTarget(sessionId) : undefined
+  const boundAgent = useDevAgents((s) => (sessionId ? s.sessionAgents[sessionId] : undefined))
   const repairRun = useEvaluation(s => repairTarget ? s.runs[`${repairTarget.objectType}:${repairTarget.objectId}`]?.find(r => r.id === repairTarget.runId) : undefined)
   const [search] = useSearchParams()
   const returnParam = search.get("returnTo")
+  const editAgent = search.get("agent")
   const validReturn = repairTarget && returnParam?.startsWith(`/dev/${repairTarget.objectType}/${encodeURIComponent(repairTarget.objectId)}/evaluation?`) ? returnParam : undefined
   const returnUrl = validReturn || (sessionId ? repairLinks[sessionId] : undefined)
   const openRepairReport = () => {
@@ -193,11 +197,19 @@ export function Component() {
             {session ? (
               loaded ? (
                 <MessageTimeline session={session} messages={timeline ?? loaded}
+                  titlePrefix={editAgent ? (
+                    <button type="button" aria-label="返回" data-testid="edit-back" onClick={() => navigate("/dev/agent", { state: { purpose: devStore.agents.find((a) => a.id === editAgent)?.purpose ?? "business" } })}
+                      className="mr-1.5 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent hover:bg-surface-base-hover">
+                      <Icon name="chevron-left" size="small" />
+                    </button>
+                  ) : undefined}
                   onEvaluate={session.localTest ? id => void openEvaluationFromTest(id) : undefined}
                   titleActions={repairTarget ? <div className={previewOpen ? "" : "pr-28"}><Button variant="ghost" className="eval-session-action" icon="arrow-left" onClick={() => returnUrl && navigate(returnUrl)}>返回评测</Button></div> : undefined}
                   titleDescription={repairTarget ? <div className="eval-repair-reference">
                     <span>本次修复依据：{repairRun ? <button type="button" className="text-text-brand hover:underline cursor-pointer" onClick={openRepairReport} aria-label={`查看报告 ${repairRun.code}`}>{repairRun.code}</button> : "报告不可用"}</span>
                     {(repairItems[sessionId!]?.runIds || []).filter(id => id !== repairTarget.runId).length > 0 && <span>此前依据：{(repairItems[sessionId!]?.runIds || []).filter(id => id !== repairTarget.runId).map(id => useEvaluation.getState().runs[`${repairTarget.objectType}:${repairTarget.objectId}`]?.find(r => r.id === id)?.code || "报告不可用").join("、")}</span>}
+                  </div> : boundAgent ? <div className="eval-repair-reference" data-testid="session-dev-agent">
+                    <span>{boundAgent.source === "agentTeam" ? `开发智能体团队：${boundAgent.name}` : boundAgent.source === "system" ? `智能体：${boundAgent.name}` : `开发智能体：${boundAgent.name} · v${boundAgent.version} · ${SOURCE_LABEL[boundAgent.source]}`}{boundAgent.source === "team" ? `（${spaceName(boundAgent.spaceId)}）` : ""}</span>
                   </div> : undefined}
                 />
               ) : (

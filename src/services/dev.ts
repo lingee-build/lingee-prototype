@@ -4,6 +4,7 @@ import { devStore as store } from "@/mock/dev-store"
 import type { Agent, AgentChangeRecord, McpApp, Skill } from "@/mock/fixtures/dev"
 import { knowledgeDocs, knowledgeTree } from "@/mock/fixtures/knowledge"
 import { latency } from "@/mock/latency"
+import { useDevAgents } from "@/stores/dev-agents"
 
 /** 三个开发页的数据服务（mock）。增删改都落在内存里，刷新页面恢复初始数据 */
 export const skillService = {
@@ -32,11 +33,24 @@ export const agentService = {
   },
   patch(id: string, patch: Partial<Agent>) {
     store.agents = store.agents.map((x) => (x.id === id ? { ...x, ...patch } : x))
+    if (store.agents.find((x) => x.id === id)?.purpose === "dev") useDevAgents.getState().bumpDraft(id)
     return latency(true)
+  },
+  /** 新建智能体草稿（开发智能体走表单创建；业务智能体仍走自然语言会话创建） */
+  create(input: Pick<Agent, "name" | "desc" | "purpose" | "role"> & Partial<Agent>) {
+    const agent: Agent = {
+      id: `agent-${Date.now().toString(36)}`, projectId: "workspace", avatar: "/avatar-agent-1.png", status: "saved", domain: "dev",
+      createdAt: new Date().toISOString(), skills: [], knowledge: [],
+      changelog: { pending: [{ createdAt: new Date().toISOString(), operator: currentDisplayName(), summary: "创建智能体" }], versions: [] },
+      ...input,
+    }
+    store.agents = [agent, ...store.agents]
+    return latency(agent, 300)
   },
   /** 保存配置面板的改动：本地标成「已编辑未提交」，并把改动摘要记进待发布列表 */
   save(id: string, patch: Partial<Agent>, changes: string[]) {
     const now = new Date().toISOString()
+    if (store.agents.find((x) => x.id === id)?.purpose === "dev") useDevAgents.getState().bumpDraft(id)
     const records: AgentChangeRecord[] = changes.map((summary) => ({ createdAt: now, operator: currentDisplayName(), summary }))
     store.agents = store.agents.map((x) =>
       x.id === id

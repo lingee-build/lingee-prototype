@@ -9,6 +9,8 @@ export interface DevPageLayoutProps {
   onAdd?: () => void
   /** 「新建」按钮变体：技能页用蓝色描边（secondary），其余默认实心（primary） */
   addVariant?: "primary" | "secondary"
+  /** 渲染在搜索框左侧的筛选区 */
+  filter?: ReactNode
   /** 渲染在「新建」按钮左侧的自定义操作区 */
   addBeforeAction?: ReactNode
   tabs: Array<{ value: string; label: string }>
@@ -73,6 +75,7 @@ export function DevPageLayout(props: DevPageLayoutProps) {
                     </button>
                   </Tooltip>
                 )}
+                {props.filter}
                 <div className="flex items-center">
                   <Search
                     value={props.searchValue}

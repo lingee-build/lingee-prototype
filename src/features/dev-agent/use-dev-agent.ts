@@ -1,0 +1,112 @@
+import { useQuery } from "@tanstack/react-query"
+import { useNavigate } from "react-router"
+import { agentService } from "@/services"
+import { devStore } from "@/mock/dev-store"
+import type { Agent } from "@/mock/fixtures/dev"
+import { useSync } from "@/stores/sync"
+import { availableAgents, memberSpaces, recordStatus, useDevAgents, type AgentSource, type AvailableAgent, type PublishRecord } from "@/stores/dev-agents"
+import { DEV_TEAMS, EXTERNAL_AGENTS, SYSTEM_AGENTS } from "./catalog"
+
+export interface AgentInfo {
+  id: string
+  name: string
+  desc: string
+  avatar: string
+  owner: string
+  devTools: string[]
+  mine: boolean
+}
+
+const infoOf = (agents: Agent[], id: string): AgentInfo | undefined => {
+  const own = agents.find((x) => x.id === id)
+  if (own) return { id, name: own.name, desc: own.desc, avatar: own.avatar, owner: "我", devTools: own.devTools ?? [], mine: true }
+  const ext = EXTERNAL_AGENTS.find((x) => x.id === id)
+  return ext && { id, name: ext.name, desc: ext.desc, avatar: ext.avatar, owner: ext.owner, devTools: ext.devTools, mine: false }
+}
+
+/** 统一查询智能体基础信息：本人资产来自 mock 资产库，其余来自演示目录 */
+export function useAgentLookup() {
+  const { data = [] } = useQuery({ queryKey: ["agents"], queryFn: agentService.list, staleTime: 0 })
+  const mine = new Set(data.filter((x) => x.purpose === "dev").map((x) => x.id))
+  return { lookup: (id: string) => infoOf(data, id), mine, agents: data }
+}
+
+/** 同步读取（供会话控制器等非组件代码使用） */
+export const lookupAgentSync = (id: string) => SYSTEM_AGENTS.find((x) => x.id === id) ?? infoOf(devStore.agents, id) ?? DEV_TEAMS.find((t) => t.id === id)
+export const mineSync = () => new Set(devStore.agents.filter((x) => x.purpose === "dev").map((x) => x.id))
+
+/** 开发智能体卡片上的汇总状态：有待审显示待审核，其次驳回，其次已生效，都没有为已保存 */
+export function devTileStatus(records: PublishRecord[], agentId: string): "saved" | "submitted" | "published" | "rejected" {
+  const list = records.filter((r) => r.agentId === agentId).map(recordStatus)
+  if (list.includes("pending")) return "submitted"
+  if (list.includes("rejected")) return "rejected"
+  if (list.includes("active")) return "published"
+  return "saved"
+}
+
+/** 进入 Build 新会话，并预选开发智能体（可同时切换开发空间） */
+export function useStartDevSession() {
+  const navigate = useNavigate()
+  return (agentId?: string, source?: AgentSource, space?: string) => {
+    const store = useDevAgents.getState()
+    if (space !== undefined) store.setSpace(space)
+    store.pick(agentId && source ? { agentId, source } : undefined)
+    const projectId = useSync.getState().projects[0]?.id
+    navigate(projectId ? `/p/${projectId}/session` : "/")
+  }
+}
+
+/** 开启新会话前再次校验：撤销 / 失去授权 / 切换空间后不能再用 */
+export function resolvePicked() {
+  const s = useDevAgents.getState()
+  if (!s.picked) return { ok: true as const }
+  if (s.picked.source === "system") return { ok: true as const, hit: { agentId: s.picked.agentId, source: "system" as AgentSource, version: "内置" } }
+  if (s.picked.source === "agentTeam")
+    return addedTeamIds(s, devStore.agents).includes(s.picked.agentId) ? { ok: true as const, hit: { agentId: s.picked.agentId, source: "agentTeam" as AgentSource, version: s.installs.find((i) => i.agentId === s.picked!.agentId)?.version ?? "草稿" } } : { ok: false as const }
+  const hit = availableAgents(s, mineSync()).find((x) => x.agentId === s.picked!.agentId)
+  return hit ? { ok: true as const, hit } : { ok: false as const }
+}
+
+export type AddedAgent = AvailableAgent & { spaceId: string }
+/** 「我添加的」开发智能体：我创建的 + 我安装的 */
+export function addedAgents(s: Parameters<typeof availableAgents>[0] & { hiddenAdded?: string[] }, mine: Set<string>): AddedAgent[] {
+  return availableAgents(s, mine).map((a) => ({ ...a, spaceId: "personal" })).filter((a) => a.source === "installed" || !s.hiddenAdded?.includes(a.agentId))
+}
+export interface TeamInfo {
+  id: string
+  name: string
+  desc: string
+  badge: string
+  members: string[]
+  tags: string[]
+  captain?: string
+  mine: boolean
+}
+/** 全部开发智能体团队：我创建的（开发成果中的团队资产）+ 他人发布的（演示目录） */
+export function teamsOf(agents: Agent[]): TeamInfo[] {
+  const own = agents.filter((a) => a.purpose === "devTeam" && a.team).map((a) => ({
+    id: a.id, name: a.name, desc: a.desc, badge: "我创建的", members: a.team!.steps.map((x) => x.agentId), tags: ["流水线", `${a.team!.steps.length} 个阶段`], captain: a.team!.captain, mine: true,
+  }))
+  return [...own, ...DEV_TEAMS.map((t) => ({ ...t, badge: t.badge ?? "企业自建", mine: false }))]
+}
+/** 我添加的团队：我创建的（开发完成即可用）+ 我安装的 */
+export function addedTeamIds(s: { records: PublishRecord[]; installs: Array<{ agentId: string }>; hiddenAdded: string[] }, agents: Agent[]) {
+  const own = agents.filter((a) => a.purpose === "devTeam" && !s.hiddenAdded.includes(a.id)).map((a) => a.id)
+  return [...own, ...s.installs.filter((i) => i.agentId.startsWith("team:") || agents.some((a) => a.id === i.agentId && a.purpose === "devTeam")).map((i) => i.agentId).filter((id) => !own.includes(id))]
+}
+
+/** 资产状态：草稿（从未发布）/ 已发布 / 有更新（发布后草稿又改过） */
+export type AssetStatus = "draft" | "published" | "updated"
+export const ASSET_STATUS_LABEL: Record<AssetStatus, string> = { draft: "草稿", published: "已发布", updated: "有更新" }
+export function assetStatus(s: { records: PublishRecord[]; versions: Record<string, Array<{ version: string; rev: number }>>; draftRev: Record<string, number> }, id: string): AssetStatus {
+  const live = s.records.some((r) => r.agentId === id && r.scope !== "personal" && r.activeVersion && !r.revoked)
+  if (!live) return "draft"
+  const vs = s.versions[id] ?? []
+  const last = vs[vs.length - 1]
+  return last && last.rev !== (s.draftRev[id] ?? 0) ? "updated" : "published"
+}
+/** 租户级发布范围的状态：待审核 / 已驳回（已生效不单独提示） */
+export function tenantFlag(records: PublishRecord[], id: string): "pending" | "rejected" | undefined {
+  const r = records.find((x) => x.agentId === id && x.scope === "tenant")
+  return r?.pending?.state === "reviewing" ? "pending" : r?.pending?.state === "rejected" ? "rejected" : undefined
+}

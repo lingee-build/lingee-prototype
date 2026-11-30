@@ -2,7 +2,7 @@ import { useLocation, useNavigate, useParams } from "react-router"
 import { Icon, type IconName } from "@/ui"
 import { cx } from "@/lib/cx"
 import { useT } from "@/i18n"
-import { NAV_ITEMS, PLUGIN_NAV, TOP_TABS, isArtifactMode, loadArtifactOrder, type TopTab } from "./nav-config"
+import { NAV_ITEMS, TOP_TABS, isArtifactMode, loadArtifactOrder, type TopTab } from "./nav-config"
 
 function NavButton(props: { icon: IconName; label: string; active: boolean; onClick: () => void }) {
   return (
@@ -42,7 +42,7 @@ export function NavSection(props: { onNewTask: () => void }) {
     if (id === "work") navigate("/work/agent")
     else if (id === "dev" && activeTab !== "dev") navigate("/")
   }
-  const newTaskActive = !params.mode && !params.sessionId
+  const newTaskActive = !params.mode && !params.sessionId && !location.pathname.startsWith("/dev/") && !location.pathname.startsWith("/discover")
 
   return (
     <div className="px-2 mt-13 pb-0 shrink-0">
@@ -82,19 +82,14 @@ export function NavSection(props: { onNewTask: () => void }) {
           <NavButton
             key={item.id}
             icon={item.icon}
-            label={t(item.labelKey)}
-            active={item.id === "artifacts" ? isArtifactMode(params.mode) : params.mode === item.id}
+            label={item.label ?? t(item.labelKey)}
+            active={item.id === "artifacts" ? isArtifactMode(params.mode) : params.mode === item.id || location.pathname.startsWith(`/dev/${item.id}/`)}
             // 产物：进入用户排在第一位的类型页签
             onClick={() => navigate(`/dev/${item.id === "artifacts" ? loadArtifactOrder()[0] : item.id}`)}
           />
         ))}
-        <div className="mx-2.5 my-2 h-px bg-border-weak-base" role="separator" />
-        <NavButton
-          icon={PLUGIN_NAV.icon}
-          label={t(PLUGIN_NAV.labelKey)}
-          active={params.mode === PLUGIN_NAV.id}
-          onClick={() => navigate(`/dev/${PLUGIN_NAV.id}`)}
-        />
+        {/* 插件中心已并入公共侧边栏「发现」 */}
+
       </div>
       )}
     </div>

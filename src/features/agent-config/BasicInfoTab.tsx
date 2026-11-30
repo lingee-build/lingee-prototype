@@ -1,5 +1,6 @@
 import { AgentAudienceFields, AgentDisplayEditor, AgentDisplayOverview } from "./AgentDisplaySection"
 import type { ReactNode } from "react"
+import { DevOverview, QuestionsField, TagsField } from "./TagFields"
 import { Input, Switch } from "@/ui"
 import { useT } from "@/i18n"
 import type { TabProps } from "./form"
@@ -10,13 +11,15 @@ import { AgentAvatarPicker } from "./AgentAvatarPicker"
  * 基础信息：基本资料（含适用人群、示例问法）→ 介绍与场景 → 模型策略 → 更新日志。
  * 每个分区都是「标题 + 卡片」，与原配置页一致。
  */
-export function BasicInfoTab(props: TabProps & { agentId: string; history: ReactNode; displayAttempt: number }) {
+export function BasicInfoTab(props: TabProps & { agentId: string; history: ReactNode; displayAttempt: number; isDev?: boolean }) {
   const t = useT()
   const { form, set, readonly } = props
 
   return (
     <div className="agent-basic-info flex flex-col">
-      {readonly ? <AgentDisplayOverview info={form.displayInfo} description={form.desc} /> : (
+      {readonly ? (props.isDev ? <DevOverview desc={form.desc} tags={form.tags} questions={form.exampleQuestions} /> : <>
+        <AgentDisplayOverview info={form.displayInfo} description={form.desc} />
+      </>) : (
         <>
           <section className="agent-display-group">
             <div className="agent-config-surface agent-config-fields">
@@ -31,10 +34,12 @@ export function BasicInfoTab(props: TabProps & { agentId: string; history: React
               </div>
               <Input label={t("kcode.agentConfig.basic.desc")} required multiline value={form.desc} onChange={(desc) => set({ desc })}
                 placeholder={t("kcode.agentConfig.basic.descPlaceholder")} className="min-h-[56px] max-h-[160px] overflow-y-auto" />
-              <AgentAudienceFields info={form.displayInfo} onChange={displayInfo => set({ displayInfo })} attempt={props.displayAttempt} />
+              <TagsField value={form.tags} onChange={(tags) => set({ tags })} />
+              {props.isDev ? <QuestionsField value={form.exampleQuestions} onChange={(exampleQuestions) => set({ exampleQuestions })} />
+                : <AgentAudienceFields info={form.displayInfo} onChange={displayInfo => set({ displayInfo })} attempt={props.displayAttempt} />}
             </div>
           </section>
-          <AgentDisplayEditor info={form.displayInfo} onChange={displayInfo => set({ displayInfo })} attempt={props.displayAttempt} />
+          {!props.isDev && <AgentDisplayEditor info={form.displayInfo} onChange={displayInfo => set({ displayInfo })} attempt={props.displayAttempt} />}
         </>
       )}
 

@@ -13,6 +13,8 @@ export const MODEL_POLICY_DEFAULTS: { allowModelSwitch: boolean; defaultModelLev
 
 /** 配置面板里可编辑的字段 */
 export type AgentForm = Pick<Agent, "name" | "desc" | "domain" | "avatar" | "role" | "skills" | "knowledge"> & {
+  tags: string[]
+  exampleQuestions: string[]
   displayInfo: AgentDisplayInfo
   allowModelSwitch: boolean
   defaultModelLevel: ModelLevel
@@ -29,6 +31,8 @@ export interface TabProps {
 export const formOf = (agent: Agent): AgentForm => ({
   displayInfo: normalizeDisplayInfo(agent.displayInfo),
   name: agent.name,
+  tags: [...(agent.tags ?? [])],
+  exampleQuestions: agent.exampleQuestions?.length ? [...agent.exampleQuestions] : [""],
   desc: agent.desc,
   domain: agent.domain || "general",
   avatar: agent.avatar,
@@ -64,6 +68,8 @@ export function diffChanges(before: AgentForm, after: AgentForm, t: Translate) {
     JSON.stringify(normalizeDisplayInfo(before.displayInfo)) !== JSON.stringify(normalizeDisplayInfo(after.displayInfo)) &&
       t("proto.agentDisplay.changed"),
     before.name !== after.name && field("name", clip(after.name)),
+    before.tags.join() !== after.tags.join() && `修改标签：${after.tags.join("、") || "无"}`,
+    before.exampleQuestions.join("|") !== after.exampleQuestions.join("|") && "修改示例问法",
     before.desc !== after.desc && field("desc", clip(after.desc)),
     before.avatar !== after.avatar && field("avatar", ""),
     before.domain !== after.domain && field("domain", domainName(after.domain)),

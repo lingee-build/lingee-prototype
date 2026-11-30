@@ -7,7 +7,7 @@ import { useEffect, useState } from "react"
  * 同源 iframe 共享 sessionStorage，这里预置登录态以跳过原型的登录页。
  * 更新内容：执行 npm run sync:legacy 重新构建并拷贝产物。
  */
-export function LegacyFrame(props: { view: "apps" | "collab"; title: string }) {
+export function LegacyFrame(props: { view: "apps" | "collab"; title: string; onSpaceSettings?: (spaceName: string) => void }) {
   const [src] = useState(() => {
     try {
       if (!sessionStorage.getItem("lingee_auth_session")) {
@@ -52,6 +52,33 @@ export function LegacyFrame(props: { view: "apps" | "collab"; title: string }) {
             // 应用页背景透明，透出 iframe 的 bg-background-page，和其它产物页签同色（协作页不动）
             (props.view === "apps" ? "html,body,.main,#view-apps{background:transparent!important}" : "")
           doc.head.appendChild(style)
+          }
+          // 协作开发：去掉「智能体」「智能体团队」页签（开发智能体改在新任务「+ → 开发智能体团队 → 开发能力管理」中管理）
+          if (doc && props.view === "collab") {
+            const hideTabs = () =>
+              doc.querySelectorAll<HTMLElement>("#cvTabNav button").forEach((b) => {
+                if (["智能体", "智能体团队"].includes(b.textContent?.trim() ?? "")) b.style.display = "none"
+              })
+            hideTabs()
+            new MutationObserver(hideTabs).observe(doc.body, { childList: true, subtree: true })
+          }
+          // 协作开发 → 设置 → 空间卡片上的「设置」：进入本工程的空间设置页（含「智能体」管理）
+          const onSpace = props.onSpaceSettings
+          if (doc && onSpace && !(doc as Document & { __spaceHook?: boolean }).__spaceHook) {
+            ;(doc as Document & { __spaceHook?: boolean }).__spaceHook = true
+            doc.addEventListener("click", (ev) => {
+              const btn = (ev.target as Element | null)?.closest?.("button")
+              if (!btn || btn.textContent?.trim() !== "设置") return
+              // 顶部「设置」页签：直接进入空间设置
+              if (btn.closest("#cvTabNav")) { ev.preventDefault(); ev.stopPropagation(); onSpace(""); return }
+              let card: Element | null = btn.parentElement
+              while (card && !/GIT 账号/i.test(card.textContent ?? "")) card = card.parentElement
+              const name = (card as HTMLElement | null)?.innerText.split("\n")[0]?.trim()
+              if (!name) return
+              ev.preventDefault()
+              ev.stopPropagation()
+              onSpace(name)
+            }, true)
           }
         } catch {
           /* 文档未就绪时忽略 */

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { Button, DropdownMenu, Icon, type IconName } from "@/ui"
 import { useT } from "@/i18n"
 import { usePrompt } from "@/stores/prompt"
@@ -22,7 +23,7 @@ function ModeItem(props: { mode: "spec" | "quest"; icon: IconName }) {
 }
 
 /** 输入框左下角的「+」：上传文件 / 上传文件夹 / Spec 与 目标 两个互斥模式 */
-export function AttachMenu(props: { placement: "top-start" | "bottom-start"; onPick: (folder: boolean) => void; restoreFocus: () => void }) {
+export function AttachMenu(props: { placement: "top-start" | "bottom-start"; onPick: (folder: boolean) => void; restoreFocus: () => void; agentMenu?: ReactNode }) {
   const t = useT()
   return (
     <DropdownMenu placement={props.placement} gutter={10}>
@@ -52,6 +53,7 @@ export function AttachMenu(props: { placement: "top-start" | "bottom-start"; onP
             <Icon name="folder-16" size="small" className="text-[var(--neutral-600)]" />
             <span className="text-[14px] font-[400] leading-[20px]">{t("prompt.tools.uploadFolder")}</span>
           </DropdownMenu.Item>
+          {props.agentMenu}
           <div style={{ display: "flex", padding: "0 8px", flexDirection: "column", alignItems: "flex-start", alignSelf: "stretch" }}>
             <DropdownMenu.Separator className="mx-0 w-full" />
           </div>

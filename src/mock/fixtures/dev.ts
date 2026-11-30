@@ -125,6 +125,37 @@ export interface Agent {
   skills: AgentSkill[]
   knowledge: KnowledgeBinding[]
   changelog: { pending: AgentChangeRecord[]; versions: AgentVersion[] }
+  /** 智能体用途：业务智能体（Work 使用，默认）/ 开发智能体（Build 使用） */
+  purpose?: AgentPurpose
+  /** 开发智能体：启用的 Build 原生开发工具 id（见 features/dev-agent/catalog.ts） */
+  devTools?: string[]
+  /** 开发智能体：依赖的技能 / 连接器，发布前检测使用 */
+  devDeps?: DevAgentDep[]
+  /** 标签（业务 / 开发智能体通用，可多个） */
+  tags?: string[]
+  /** 开发智能体的示例问法（1-3 条） */
+  exampleQuestions?: string[]
+  /** 开发智能体团队配置（purpose 为 devTeam 时） */
+  team?: DevTeamConfig
+}
+export type AgentPurpose = "business" | "dev" | "devTeam"
+/** 开发智能体团队：按流水线顺序执行，队长为其中一名成员 */
+export interface DevTeamConfig {
+  captain: string
+  steps: Array<{ agentId: string; duty: string }>
+  /** 开发流程：一个团队可有多条流程，每条流程按阶段顺序执行 */
+  flows?: DevTeamFlow[]
+}
+export interface DevTeamFlow {
+  name: string
+  desc: string
+  stages: Array<{ name: string; desc: string; agentId: string }>
+}
+export interface DevAgentDep {
+  name: string
+  kind: "技能" | "连接器"
+  /** 不可用原因；为空表示可用 */
+  issue?: string
 }
 
 export type McpAppStatus = "DRAFT" | "PENDING_REVIEW" | "PUBLISHED" | "REJECTED" | "OFFLINE"
@@ -225,6 +256,62 @@ const role = (name: string, duty: string, rules: string[]) =>
   `# 角色\n你是「${name}」，${duty}\n\n# 工作方式\n${rules.map((rule, i) => `${i + 1}. ${rule}`).join("\n")}\n\n# 边界\n- 不确定的制度条款先检索知识库，查不到就明确告知并建议联系对应负责人\n- 涉及提交、审批等写操作前，必须向用户复述关键信息并得到确认`
 
 export const agents: Agent[] = [
+  {
+    id: "contract-review", projectId: "workspace", name: "合同审查助手", desc: "按合同模板与法务条款库逐条审查合同风险，输出修改建议。", avatar: "/preset-agent-avatar-2.png",
+    status: "published", backendStatus: "published", domain: "finance", createdAt: "2026-11-20T02:00:00Z", purpose: "business", tags: ["法务", "合同"],
+    role: role("合同审查助手", "帮助业务人员在签署前审查合同风险。", ["先识别合同类型与关键主体", "逐条对照法务条款库标注风险等级", "给出可直接替换的修改建议"]),
+    skills: [], knowledge: [],
+    changelog: { pending: [], versions: [{ version: "1.0.0", releasedAt: "2026-11-20T08:00:00Z", operator: "梁平贤", lines: ["首次发布至 Work"] }] },
+  },
+  {
+    id: "pur-delivery-team", projectId: "workspace", name: "采购需求交付团队", desc: "需求设计 → 技能开发 → 自动化测试，按流水线把采购需求交付为可用技能。", avatar: "/avatar-agent-2.png",
+    status: "saved", domain: "dev", createdAt: "2026-11-26T02:00:00Z", purpose: "devTeam", role: "", skills: [], knowledge: [],
+    team: { captain: "req-design-expert", steps: [
+      { agentId: "req-design-expert", duty: "澄清采购需求，输出用户故事与验收标准" },
+      { agentId: "erp-skill-expert", duty: "按验收标准生成标准技能与脚本" },
+      { agentId: "auto-test-expert", duty: "执行测试用例，输出缺陷与覆盖率报告" },
+    ], flows: [
+      { name: "需求交付", desc: "从需求澄清到技能交付，再由独立测试验收", stages: [
+        { name: "需求设计", desc: "澄清采购业务目标与角色，输出用户故事与可验证的验收标准", agentId: "req-design-expert" },
+        { name: "技能开发", desc: "按验收标准查询 ERP 业务本体，生成标准技能目录、脚本与参考文件", agentId: "erp-skill-expert" },
+        { name: "测试验收", desc: "独立执行用例，核对验收标准与回归影响，给出缺陷与覆盖率报告", agentId: "auto-test-expert" },
+      ] },
+      { name: "缺陷修复", desc: "定位根因后做最小改动修复，再经回归验证确认", stages: [
+        { name: "根因定位", desc: "复现问题并按日志定位到具体脚本与规则", agentId: "erp-skill-expert" },
+        { name: "回归验证", desc: "复跑缺陷场景与相关用例，确认修复生效并给出剩余风险", agentId: "auto-test-expert" },
+      ] },
+    ] },
+    tags: ["采购", "需求交付", "流水线"],
+    exampleQuestions: ["把采购订单异常检测需求交付成可用技能", "库存查询技能偶发超时，定位并修复", "修复完成后做一次回归验证"],
+    changelog: { pending: [], versions: [{ version: "1.0.0", releasedAt: "2026-11-26T08:00:00Z", operator: "张乐", lines: ["首次发布"] }] },
+  },
+  {
+    id: "erp-skill-expert", projectId: "workspace", name: "ERP 技能开发专家", desc: "按金蝶标准技能规范生成 SKILL.md、脚本与参考文件，并完成规范检测与测试。", avatar: "/avatar-agent-1.png",
+    status: "saved", domain: "dev", createdAt: "2026-11-24T02:00:00Z", purpose: "dev",
+    role: role("ERP 技能开发专家", "帮助开发者把 ERP 业务需求沉淀为标准技能。", ["先查询 ERP 业务本体，确认单据与字段", "按标准技能目录结构生成产物", "生成后执行规范检测与测试，问题逐条修复"]),
+    skills: [], knowledge: [], devTools: ["skill-create", "file-rw", "script-exec", "erp-ontology", "spec-check", "test-run"],
+    tags: ["ERP", "技能开发", "规范检测"], exampleQuestions: ["生成采购订单异常检测技能", "把这个技能按金蝶规范补齐 SKILL.md", "为库存查询技能补充测试用例"],
+    devDeps: [{ name: "金蝶技能规范检测", kind: "技能" }, { name: "ERP 业务本体服务", kind: "连接器" }],
+    changelog: { pending: [], versions: [{ version: "1.0.0", releasedAt: "2026-11-24T08:00:00Z", operator: "梁平贤", lines: ["首次发布"] }] },
+  },
+  {
+    id: "req-design-expert", projectId: "workspace", name: "需求设计专家", desc: "把业务诉求整理为用户故事、交互流程与验收标准，输出可评审的需求文档。", avatar: "/avatar-agent-2.png",
+    status: "saved", domain: "dev", createdAt: "2026-11-25T02:00:00Z", purpose: "dev",
+    role: role("需求设计专家", "帮助产品经理与实施顾问梳理需求。", ["先澄清业务目标与角色", "按主流程、分支、异常整理交互", "每条需求附可验证的验收标准"]),
+    skills: [], knowledge: [], devTools: ["file-rw", "erp-ontology"],
+    tags: ["需求分析", "验收设计"], exampleQuestions: ["把这段业务诉求整理成用户故事和验收标准"],
+    devDeps: [{ name: "ERP 业务本体服务", kind: "连接器" }],
+    changelog: { pending: [{ createdAt: "2026-11-25T02:00:00Z", operator: "梁平贤", summary: "创建智能体" }], versions: [] },
+  },
+  {
+    id: "auto-test-expert", projectId: "workspace", name: "自动化测试专家", desc: "根据需求与代码生成自动化测试用例并执行，汇总缺陷与覆盖率报告。", avatar: "/avatar-agent-3.png",
+    status: "saved", domain: "dev", createdAt: "2026-11-23T02:00:00Z", purpose: "dev",
+    role: role("自动化测试专家", "帮助开发者补齐自动化测试。", ["先读取需求与改动文件确定测试范围", "用例覆盖主流程、边界与异常", "执行后输出失败原因与修复建议"]),
+    skills: [], knowledge: [], devTools: ["file-rw", "script-exec", "test-run"],
+    tags: ["质量保障", "自动化测试"], exampleQuestions: ["为采购订单下推入库单生成测试用例并执行", "汇总本次改动的缺陷与覆盖率"],
+    devDeps: [{ name: "测试数据生成", kind: "技能", issue: "技能未发布，团队成员无权使用" }, { name: "测试环境连接器", kind: "连接器" }],
+    changelog: { pending: [], versions: [{ version: "1.0.0", releasedAt: "2026-11-23T08:00:00Z", operator: "梁平贤", lines: ["首次提交团队共享"] }] },
+  },
   {
     id: "sales-weekly-expert", projectId: "workspace", name: "销售周报专家", desc: "自动汇总本周销售订单与业绩数据，生成可直接发送的销售周报。", avatar: "/preset-agent-avatar-1.png",
     status: "saved", domain: "sales", createdAt: "2026-11-16T02:00:00Z", defaultModelLevel: "auto",

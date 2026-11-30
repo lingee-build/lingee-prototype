@@ -6,6 +6,7 @@ import { useT } from "@/i18n"
 import { Sidebar } from "@/features/sidebar/Sidebar"
 import { useLayout } from "@/stores/layout"
 import { useRestoreSidebar } from "@/features/workflow/open-canvas"
+import { GlobalRail } from "./GlobalRail"
 
 /** 主框架：左侧栏（可收起）+ 右侧内容区，结构与过渡动画对齐原工程 pages/layout.tsx */
 export function AppShell() {
@@ -19,7 +20,8 @@ export function AppShell() {
   return (
     <div className="relative flex-1 min-h-0 min-w-0 flex flex-col select-none [&_input]:select-text [&_textarea]:select-text [&_[contenteditable]]:select-text">
       <div className="flex-1 min-h-0 min-w-0 flex">
-        <div className="flex-1 min-h-0 relative">
+        <GlobalRail />
+        <div className="flex-1 min-h-0 min-w-0 relative">
           <div className="size-full relative overflow-x-hidden">
             <nav
               aria-label={t("sidebar.nav.projectsAndSessions")}

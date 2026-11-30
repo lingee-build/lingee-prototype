@@ -10,6 +10,10 @@ import { usePrompt } from "@/stores/prompt"
 import { AttachMenu } from "./AttachMenu"
 import { Editor, type EditorHandle } from "./Editor"
 import { ModeChip } from "./ModeChip"
+import { AgentSubMenu, PickedAgentChip } from "@/features/dev-agent/AgentPicker"
+import { lookupAgentSync } from "@/features/dev-agent/use-dev-agent"
+import { useDevAgents } from "@/stores/dev-agents"
+const inSessionOf = (p: { sessionId?: string }) => !!p.sessionId
 import { ModelSelector } from "./ModelSelector"
 import { ProjectPicker } from "./ProjectPicker"
 import { PromptPopover, type PopoverItem } from "./PromptPopover"
@@ -65,7 +69,9 @@ export function PromptInput(props: PromptInputProps) {
   const disabled = enhancing || (!props.working && empty && !attachments.length)
   const hoodVisible = inSession && project?.git
   const restoreFocus = () => editor.current?.focus()
-  const placeholder = props.placeholder ?? t(mode === "quest" ? "prompt.placeholder.quest" : "prompt.placeholder.normal", { example: "", agent: "" })
+  const pickedAgent = useDevAgents((s) => s.picked)
+  const pickedName = pickedAgent && !inSessionOf(props) ? lookupAgentSync(pickedAgent.agentId)?.name : undefined
+  const placeholder = props.placeholder ?? (pickedName ? `向「${pickedName}」描述你的开发任务…` : undefined) ?? t(mode === "quest" ? "prompt.placeholder.quest" : "prompt.placeholder.normal", { example: "", agent: "" })
 
   // "/" 与 "@" 的补全：选中后把触发词替换成胶囊 / 文件引用 / 指令文本
   const applyCompletion = (item: PopoverItem) => {
@@ -237,11 +243,11 @@ export function PromptInput(props: PromptInputProps) {
               <div className="prompt-input-bar flex items-center justify-between gap-1 min-w-0 px-2.5 pb-2.5">
                 <div>
                   <div className="flex items-center gap-2">
-                    <AttachMenu placement={inSession ? "top-start" : "bottom-start"} onPick={(folder) => (folder ? folderInput : fileInput).current?.click()} restoreFocus={restoreFocus} />
+                    <AttachMenu agentMenu={inSession ? undefined : <AgentSubMenu />} placement={inSession ? "top-start" : "bottom-start"} onPick={(folder) => (folder ? folderInput : fileInput).current?.click()} restoreFocus={restoreFocus} />
                   </div>
                 </div>
                 <div className="prompt-input-bar flex items-center gap-2 min-w-0 flex-1 relative">
-                  <div className="chips-row flex items-center gap-2 min-w-0 flex-1" />
+                  <div className="chips-row flex items-center gap-2 min-w-0 flex-1">{!inSession && <PickedAgentChip />}</div>
                   <ModeChip restoreFocus={restoreFocus} />
                 </div>
                 <div className="flex items-center gap-1 shrink-0">

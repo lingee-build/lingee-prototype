@@ -1,4 +1,6 @@
-import { useParams } from "react-router"
+import { Navigate, useNavigate, useParams } from "react-router"
+import { DevToolsPage } from "./tools/DevToolsPage"
+import { SPACES } from "@/features/dev-agent/catalog"
 import { Empty } from "@/ui"
 import { useT } from "@/i18n"
 import { PLUGIN_NAV, isArtifactMode } from "@/features/sidebar/nav-config"
@@ -13,6 +15,7 @@ import { LegacyFrame } from "./legacy/LegacyFrame"
 export function Component() {
   const t = useT()
   const { mode } = useParams()
+  const navigate = useNavigate()
 
   const content =
     mode === "skill" ? (
@@ -23,12 +26,16 @@ export function Component() {
       <WorkflowDevPage />
     ) : mode === "mcpapp" ? (
       <McpAppDevPage />
+    ) : mode === PLUGIN_NAV.id ? (
+      <Navigate to="/discover" replace />
+    ) : mode === "tools" ? (
+      <DevToolsPage />
     ) : mode === "app" ? (
       // 应用开发：嵌入旧版原型的应用开发视图（应用卡片/新建应用/应用会话）
       <LegacyFrame view="apps" title={t("kcode.nav.appDev")} />
     ) : mode === "collab" ? (
       // 协作：嵌入旧版原型的协作开发视图（任务/工作台/评审/专家/团队/设置）
-      <LegacyFrame view="collab" title={t("proto.nav.collab")} />
+      <LegacyFrame view="collab" title={t("proto.nav.collab")} onSpaceSettings={(name) => navigate(`/dev/collab/space/${SPACES.find((s) => s.name === name)?.id ?? SPACES[0].id}`)} />
     ) : (
       <div className="size-full flex items-center justify-center">
         <Empty description={`${t(mode === PLUGIN_NAV.id ? PLUGIN_NAV.labelKey : "ui.empty.description")} · 原型待建`} />

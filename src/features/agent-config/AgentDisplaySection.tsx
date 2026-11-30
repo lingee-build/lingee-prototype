@@ -11,7 +11,7 @@ type ScenarioField = (typeof scenarioFields)[number]
 const emptyScenario = { title: "", problem: "", solution: "", question: "" }
 
 /** 只读的「标签 + 内容」行，标签列定宽让各卡片内容起点对齐 */
-function InfoRow({ label, children }: { label: string; children: ReactNode }) {
+export function InfoRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="agent-info-row">
       <dt>{label}</dt>
@@ -26,7 +26,7 @@ function Clamp({ text, empty }: { text: string; empty: ReactNode }) {
 }
 
 /** 适用人群标签：详情与编辑共用，填写时看到的就是展示效果 */
-function AudienceTag({ label, removeLabel, onRemove }: { label: string; removeLabel?: string; onRemove?: () => void }) {
+export function AudienceTag({ label, removeLabel, onRemove }: { label: string; removeLabel?: string; onRemove?: () => void }) {
   return (
     <Tag type="normal" className="agent-audience-tag" title={label}>
       <span className="min-w-0 truncate">{label}</span>
@@ -40,7 +40,7 @@ function AudienceTag({ label, removeLabel, onRemove }: { label: string; removeLa
 }
 
 /** 示例问法 + 复制，交互与会话里的复制按钮一致 */
-function ExampleQuestion({ text }: { text: string }) {
+export function ExampleQuestion({ text }: { text: string }) {
   const t = useT()
   const [copied, setCopied] = useState(false)
   const copy = async () => {

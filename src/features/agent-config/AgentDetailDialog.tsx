@@ -1,4 +1,6 @@
 import { publicUrl } from "@/lib/public-url"
+import { useNavigate } from "react-router"
+import { useDevAgents } from "@/stores/dev-agents"
 import { BrandButton, Dialog, useDialog } from "@/ui"
 import { useT } from "@/i18n"
 import type { Agent } from "@/mock/fixtures/dev"
@@ -6,17 +8,24 @@ import { useAgentActions } from "@/features/agent-actions/use-agent-actions"
 import { AgentConfigPanel } from "./AgentConfigPanel"
 import { AgentChangedAlert, AgentStatusTag } from "./AgentStatusTag"
 import { pickAvatar } from "./form"
+import { CodeTags } from "@/features/dev-agent/parts"
+import { useDevAgentActions } from "@/features/dev-agent/actions"
 
 /**
  * 智能体详情弹窗（只读）。
  * 布局：页签栏右侧是「编辑」，「基础信息」页签下方依次是
  * 身份信息、使用概览、按需展开的业务内容和管理信息。
  */
-export function AgentDetailDialog(props: { agent: Agent; onChanged?: () => void }) {
+export function AgentDetailDialog(props: { agent: Agent; onChanged?: () => void; initialTab?: string }) {
   const t = useT()
   const dialog = useDialog()
   const { agent } = props
   const actions = useAgentActions(() => props.onChanged?.())
+  const devActions = useDevAgentActions(props.onChanged)
+  const isDev = agent.purpose === "dev"
+  const navigate = useNavigate()
+  const personalLive = useDevAgents((st) => st.records.some((r) => r.agentId === agent.id && r.scope === "personal" && !!r.activeVersion && !r.revoked))
+  const canChat = isDev ? personalLive : agent.backendStatus === "published"
 
   return (
     <Dialog fit title={t("kcode.agentDev.detail.title")} className="!w-[720px] !max-w-[90vw] overflow-hidden">
@@ -25,18 +34,14 @@ export function AgentDetailDialog(props: { agent: Agent; onChanged?: () => void 
           <AgentConfigPanel
             agent={agent}
             readonly
+            initialTab={props.initialTab}
             banner={<AgentChangedAlert agent={agent} />}
             action={
-              <BrandButton
-                variant="primary"
-                size="normal"
-                onClick={() => {
-                  dialog.close()
-                  actions.edit(agent)
-                }}
-              >
-                {t("kcode.agentDev.menu.edit")}
-              </BrandButton>
+              <div className="flex items-center gap-2">
+                <BrandButton variant="primary" size="normal" onClick={() => { dialog.close(); if (isDev) devActions.edit(agent); else actions.edit(agent) }}>
+                  {t("kcode.agentDev.menu.edit")}
+                </BrandButton>
+              </div>
             }
             subHeader={
               <div className="flex flex-col gap-3">
@@ -49,11 +54,9 @@ export function AgentDetailDialog(props: { agent: Agent; onChanged?: () => void 
                       <span className="text-[17px] font-[600] leading-[22px] text-text-strong truncate" title={agent.name}>
                         {agent.name}
                       </span>
-                      <AgentStatusTag agent={agent} />
+                      {!isDev && <AgentStatusTag agent={agent} />}
                     </div>
-                    <span className="text-[12px] text-[var(--text-tile-desc)] font-medium leading-[22px] truncate" title={agent.id}>
-                      {agent.id}
-                    </span>
+                    <CodeTags code={agent.id} tags={agent.tags} />
                   </div>
                 </div>
               </div>

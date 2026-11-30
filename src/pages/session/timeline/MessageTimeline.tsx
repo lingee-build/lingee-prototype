@@ -16,7 +16,7 @@ function toTurns(messages: Message[]) {
 }
 
 /** 会话时间线：固定标题 + 可滚动的消息区；流式输出时若用户停在底部则自动跟随 */
-export function MessageTimeline(props: { session: Session; messages: Message[]; footer?: ReactNode; titleActions?: ReactNode; titleDescription?: ReactNode; onCardClick?: CardClick; onEvaluate?: (messageId: string) => void }) {
+export function MessageTimeline(props: { session: Session; messages: Message[]; footer?: ReactNode; titleActions?: ReactNode; titleDescription?: ReactNode; titlePrefix?: ReactNode; onCardClick?: CardClick; onEvaluate?: (messageId: string) => void }) {
   const scroller = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const turns = useMemo(() => toTurns(props.messages), [props.messages])
@@ -87,6 +87,7 @@ export function MessageTimeline(props: { session: Session; messages: Message[]; 
             <div className="flex flex-1 items-center justify-center min-w-0">
               <div className="flex items-center justify-start min-w-0 grow-1">
                 <div className="group/title flex items-center min-w-0 shrink">
+                  {props.titlePrefix}
                   <h1
                     data-slot="session-title-child"
                     className="text-[var(--session-title)] truncate min-w-0 font-[500] text-[16px] leading-[24px]"

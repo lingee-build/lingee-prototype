@@ -20,7 +20,7 @@ import { SkillConfigTab } from "./SkillConfigTab"
 import "./agent-config.css"
 
 const TABS = ["basic", "role", "skills", "knowledge"] as const
-type ConfigTab = (typeof TABS)[number] | "evaluation"
+type ConfigTab = (typeof TABS)[number] | "evaluation" | "dev" | "publish"
 
 export interface AgentConfigHandle {
   /** 校验并保存；成功返回保存后的智能体，失败返回 undefined（提示已弹出） */
@@ -40,6 +40,8 @@ interface Props {
   onRefresh?: () => void
   onNameChange?: (name: string) => void
   onSaved?: (agent: Agent) => void
+  /** 打开时默认选中的页签 */
+  initialTab?: string
 }
 
 /**
@@ -58,7 +60,7 @@ export const AgentConfigPanel = forwardRef<AgentConfigHandle, Props>(function Ag
   }
   const { sessionId: repairSessionId } = useParams()
   const repairTarget = repairSessionId ? evaluationRepairTarget(repairSessionId) : undefined
-  const [tab, setTab] = useState<ConfigTab>(() => repairTarget?.objectType === "agent" && repairTarget.objectId === props.agent.id ? "evaluation" : "basic")
+  const [tab, setTab] = useState<ConfigTab>(() => repairTarget?.objectType === "agent" && repairTarget.objectId === props.agent.id ? "evaluation" : ((props.initialTab as ConfigTab) || "basic"))
   const reportRequest = usePanel(s => s.evaluationReport)
   useEffect(() => {
     if (reportRequest?.objectId === `agent:${props.agent.id}`) setTab("evaluation")
@@ -67,6 +69,7 @@ export const AgentConfigPanel = forwardRef<AgentConfigHandle, Props>(function Ag
   // 上一次落盘的内容：用来判断有没有未保存的改动、生成改动摘要
   const saved = useRef(formOf(props.agent))
   const readonly = !!props.readonly
+  const isDev = props.agent.purpose === "dev"
   const [displayAttempt, setDisplayAttempt] = useState(0)
   const sections = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -101,12 +104,12 @@ export const AgentConfigPanel = forwardRef<AgentConfigHandle, Props>(function Ag
     async save() {
       if (form.name.length > 200) return void showToast({ variant: "error", title: t("kcode.agentConfig.nameTooLong") })
       if (!form.name.trim() || !form.desc.trim()) return void showToast({ variant: "error", title: t("kcode.agentConfig.submitMissing") })
-      if (Object.keys(displayInfoErrors(form.displayInfo)).length) {
+      if (!isDev && Object.keys(displayInfoErrors(form.displayInfo)).length) {
         setTab("basic")
         setDisplayAttempt(attempt => attempt + 1)
         return void showToast({ variant: "error", title: t("proto.agentDisplay.fix") })
       }
-      const normalized = { ...form, displayInfo: normalizeDisplayInfo(form.displayInfo) }
+      const normalized = { ...form, displayInfo: normalizeDisplayInfo(form.displayInfo), exampleQuestions: form.exampleQuestions.map((x) => x.trim()).filter(Boolean) }
       const next = await agentService.save(props.agent.id, normalized, changes())
       if (!next) return void showToast({ variant: "error", title: t("kcode.agentConfig.saveFailed") })
       saved.current = normalized
@@ -125,7 +128,7 @@ export const AgentConfigPanel = forwardRef<AgentConfigHandle, Props>(function Ag
         className="light-segmented shrink-0 flex items-center justify-between"
       >
         <div className="agent-config-tab-scroll flex-1">
-          <SegmentedControl value={tab} onChange={value => setTab(value as ConfigTab)} items={[...TABS.map(value => ({ value, label: t(`kcode.agentConfig.tab.${value}`) })), { value: "evaluation", label: <EvaluationTabLabel /> }]} />
+          <SegmentedControl value={tab} onChange={value => setTab(value as ConfigTab)} items={[...TABS.filter(value => !(isDev && value === "knowledge")).map(value => ({ value, label: t(`kcode.agentConfig.tab.${value}`) })), { value: "evaluation", label: <EvaluationTabLabel /> }]} />
         </div>
         <div className="ml-3 flex shrink-0 items-center gap-2">
           {props.onRefresh && <IconButton icon="refresh" variant="ghost" iconSize="small" className="h-7 w-7" title={t("session.files.refresh")} onClick={props.onRefresh} />}
@@ -147,7 +150,7 @@ export const AgentConfigPanel = forwardRef<AgentConfigHandle, Props>(function Ag
       )}
       {tab === "basic" && (
         <div ref={sections} className="agent-config-sections flex-1 min-h-0 overflow-y-auto pb-5">
-          <BasicInfoTab agentId={props.agent.id} form={form} set={set} readonly={readonly} displayAttempt={displayAttempt}
+          <BasicInfoTab isDev={isDev} agentId={props.agent.id} form={form} set={set} readonly={readonly} displayAttempt={displayAttempt}
             history={<ChangelogSection changelog={props.agent.changelog} />} />
         </div>
       )}

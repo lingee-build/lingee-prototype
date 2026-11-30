@@ -7,6 +7,10 @@ import { agentService } from "@/services"
 import { canWithdraw, useAgentActions } from "@/features/agent-actions/use-agent-actions"
 import { testBlockOf, useEnvScenario } from "@/features/env-source/env-scenario"
 import { AgentConfigPanel, type AgentConfigHandle } from "@/features/agent-config/AgentConfigPanel"
+import { MoreMenu } from "@/features/dev-agent/DevAgentTabs"
+import { DevStatusTag } from "@/features/dev-agent/parts"
+import { useDevAgentActions } from "@/features/dev-agent/actions"
+import { TeamConfigView } from "@/features/dev-agent/TeamDialogs"
 import { AgentStatusTag } from "@/features/agent-config/AgentStatusTag"
 
 const Spinner = () => (
@@ -28,8 +32,27 @@ export function AgentDrawer(props: { id: string; working: boolean }) {
   const [refreshKey, setRefreshKey] = useState(0)
   const query = useQuery({ queryKey: ["agent", props.id, props.working], queryFn: () => agentService.get(props.id), staleTime: 0, placeholderData: (prev) => prev })
   const actions = useAgentActions(() => void query.refetch())
+  const devActions = useDevAgentActions(() => void query.refetch())
   const agent = query.data
   if (!agent) return null
+  // 开发智能体 / 团队：编辑会话里配置只读，只能通过左侧对话修改；标题右侧放「发布」与「…」
+  if (agent.purpose === "dev" || agent.purpose === "devTeam") return (
+    <div className="agent-config-drawer size-full h-full flex flex-col bg-background-page" data-testid="locked-config">
+      <div className="shrink-0 px-5 pt-3 flex items-center gap-2">
+        <span className="flex min-w-0 flex-col">
+          <span className="flex min-w-0 items-center gap-2"><span className="text-[16px] leading-6 font-semibold text-text-strong truncate">{agent.name}</span><DevStatusTag id={agent.id} /></span>
+          <span className="text-[12px] leading-[16px] text-[var(--text-tile-desc)] font-medium truncate" title={agent.id}>{agent.id}</span>
+        </span>
+        <span className="ml-auto flex items-center gap-1">
+          <BrandButton variant="primary" size="normal" icon="submit-upload" disabled={props.working} onClick={() => void devActions.publish(agent.id)}>发布</BrandButton>
+          <MoreMenu onRecords={() => void devActions.records(agent.id)} />
+        </span>
+      </div>
+      <div className="relative flex-1 min-h-0 overflow-y-auto p-5">
+        {agent.purpose === "devTeam" ? <TeamConfigView agent={agent} /> : <AgentConfigPanel key={refreshKey} agent={agent} readonly />}
+      </div>
+    </div>
+  )
   const locked = props.working || saving || !!actions.busy
 
   const save = async () => {
