@@ -1,6 +1,6 @@
 import { procurementArtifacts } from "../procurement-artifacts"
 import { procurementService } from "@/services/procurement"
-import type { Skill } from "./dev"
+import type { Skill, VersionSection } from "./dev"
 import { fileContent } from "./files"
 import { currentDisplayName } from "@/stores/auth"
 
@@ -24,7 +24,10 @@ export interface SkillVersionRecord {
   operator: string
   /** 版本摘要：发布时由本轮变更记录合并生成，不逐条复述 */
   summary: string[]
-  channel: "personal" | "enterprise"
+  /** 版本说明分节（PRD-技能版本说明）：新格式版本带分节（分类三节 + 整体说明），旧格式不传走扁平摘要 */
+  sections?: VersionSection[]
+  /** 发布通道：换通道不升号时同一版本节点带多个（基线 PRD 多通道规则） */
+  channels: ("personal" | "enterprise")[]
   status: "submitted" | "published" | "rejected"
   /** 撤回动作时间：撤回时追加标注（不作为独立状态），该轮变更记录回到本地修改 */
   withdrawnAt?: string
@@ -97,26 +100,72 @@ const LEGACY_TOOLS: Record<string, ManifestToolEntry[]> = {
   ],
 }
 
-/** 即时库存查询的更新日志：集中演示全部记录场景（PRD-技能版本记录与变更优化 功能点4）——
- * 本地修改多 kind、审核中、撤回留痕（不标独立状态）、驳回删除线、双通道（个人安装→企业提交）、多版本倒序。
- * 故事线：个人自用两版 → 首次提交企业发布 → 一版被驳回（变更回本地）→ 重新提交后撤回（变更回本地）→
- * 再提交进入审核中（当前）→ 审核期间继续本地修改。 */
+/** 即时库存查询的更新日志：集中演示全部记录场景（PRD-技能版本记录与变更优化 功能点4 + PRD-技能版本说明）——
+ * 本地修改多 kind、审核中、撤回留痕（不标独立状态）、驳回删除线、双通道（个人提交→企业提交；换通道不升号时同一节点双通道标记，见 1.7.0）、多版本倒序；
+ * 1.6.0-1.8.0 为新格式分节版本说明且分节组合各不相同（四节全 / 缺删除 / 缺变更，演示空节省略），
+ * 撤回版本（1.6.0）与个人通道版本（1.7.0）都带分节；1.2.0-1.5.0 旧格式扁平摘要，
+ * 1.1.0 为空正文版本节点（缺陷时期归档未写摘要的存量形态），演示降级占位不报错，同一条时间线演示新旧混排。
+ * 故事线：个人自用两版（其中一版正文空缺）→ 首次提交企业发布 → 一版被驳回（变更回本地）→ 重新提交后撤回（变更回本地）→
+ * 再提交发布（1.5.0）→ 仓位维度版提交企业后撤回（1.6.0，四节分节）→ 个人试用发布后内容没变提交企业（1.7.0，版本号不变、
+ * 节点带个人提交+企业提交双标记，分节缺删除节）→
+ * 整体提交企业进入审核中（1.8.0，分节缺变更节）→ 审核期间继续本地修改。 */
 const demoChangelog = (): SkillDetail["changelog"] => {
   const operator = currentDisplayName() || "梁平贤"
   return {
     pending: [
-      { createdAt: "2026-11-20T21:12:00+08:00", operator, kind: "tools", summary: "新增工具：发货单批量导出" },
-      { createdAt: "2026-11-20T20:56:00+08:00", operator, kind: "meta", summary: "所属领域调整为「人力资源」" },
-      { createdAt: "2026-11-19T18:40:00+08:00", operator, kind: "steps", summary: "重写步骤 1-3：增加附件上传分支" },
-      { createdAt: "2026-11-19T16:05:00+08:00", operator, kind: "files", summary: "新增参考文件：仓位对照表.csv" },
+      { createdAt: "2026-11-26T11:40:00+08:00", operator, kind: "tools", summary: "新增工具：库存预警订阅" },
+      { createdAt: "2026-11-26T11:12:00+08:00", operator, kind: "meta", summary: "描述补充仓位维度说明" },
+      { createdAt: "2026-11-26T10:40:00+08:00", operator, kind: "steps", summary: "步骤 4 增加空仓位提示分支" },
+      { createdAt: "2026-11-26T09:56:00+08:00", operator, kind: "files", summary: "更新参考文件：仓位对照表.csv" },
     ],
     versions: [
-      { version: "1.0.0", releasedAt: "2026-08-12T09:30:00+08:00", operator: "梁平先", summary: ["初始版本"], channel: "personal", status: "published" },
-      { version: "1.1.0", releasedAt: "2026-09-02T14:00:00+08:00", operator: "梁平先", summary: ["按物料 + 仓库组合查询，输出可用量"], channel: "personal", status: "published" },
-      { version: "1.2.0", releasedAt: "2026-09-25T10:00:00+08:00", operator: "梁平先", summary: ["首次提交企业分发", "接入批次与辅助属性维度"], channel: "enterprise", status: "published" },
-      { version: "1.3.0", releasedAt: "2026-10-11T16:20:00+08:00", operator: "梁平贤", summary: ["仓位维度查询", "空结果时给出调整建议"], channel: "enterprise", status: "rejected" },
-      { version: "1.4.0", releasedAt: "2026-10-19T20:16:00+08:00", operator: "梁平贤", summary: ["修复仓位维度与批号组合查询的结果偏差"], channel: "enterprise", status: "submitted", withdrawnAt: "2026-10-21T17:00:00+08:00" },
-      { version: "1.5.0", releasedAt: "2026-11-18T15:40:00+08:00", operator: "梁平贤", summary: ["调整空结果提示话术", "补充字段说明"], channel: "enterprise", status: "submitted" },
+      { version: "1.0.0", releasedAt: "2026-08-12T09:30:00+08:00", operator: "梁平先", summary: ["初始版本"], channels: ["personal"], status: "published" },
+      { version: "1.1.0", releasedAt: "2026-09-02T14:00:00+08:00", operator: "梁平先", summary: [], channels: ["personal"], status: "published" },
+      { version: "1.2.0", releasedAt: "2026-09-25T10:00:00+08:00", operator: "梁平先", summary: ["首次提交企业分发", "接入批次与辅助属性维度"], channels: ["enterprise"], status: "published" },
+      { version: "1.3.0", releasedAt: "2026-10-11T16:20:00+08:00", operator: "梁平贤", summary: ["仓位维度查询", "空结果时给出调整建议"], channels: ["enterprise"], status: "rejected" },
+      { version: "1.4.0", releasedAt: "2026-10-19T20:16:00+08:00", operator: "梁平贤", summary: ["修复仓位维度与批号组合查询的结果偏差"], channels: ["enterprise"], status: "submitted", withdrawnAt: "2026-10-21T17:00:00+08:00" },
+      { version: "1.5.0", releasedAt: "2026-11-18T15:40:00+08:00", operator: "梁平贤", summary: ["调整空结果提示话术", "补充字段说明"], channels: ["enterprise"], status: "published" },
+      {
+        version: "1.6.0",
+        releasedAt: "2026-11-25T10:30:00+08:00",
+        operator: "梁平贤",
+        summary: [],
+        channels: ["enterprise"],
+        status: "submitted",
+        withdrawnAt: "2026-11-25T15:00:00+08:00",
+        sections: [
+          { key: "added", lines: ["新增参考文件「仓位对照表.csv」", "新增工具「发货单批量导出」"] },
+          { key: "removed", lines: ["删除输出字段「辅助属性汇总」，改为按仓位展开时按需展示"] },
+          { key: "changed", lines: ["查询结果增加仓位维度，重写步骤 1-3：增加仓位展开分支"] },
+          { key: "overall", lines: ["查询结果支持按仓位维度展开，未启用仓位管理的仓库照旧按仓库汇总；新增的批量导出依赖附件上传权限，未开通时导出不可用"] },
+        ],
+      },
+      {
+        version: "1.7.0",
+        releasedAt: "2026-11-26T08:30:00+08:00",
+        operator: "梁平贤",
+        summary: [],
+        channels: ["personal", "enterprise"],
+        status: "published",
+        sections: [
+          { key: "added", lines: ["新增参考文件「仓位对照表.csv」", "新增工具「发货单批量导出」"] },
+          { key: "changed", lines: ["查询结果增加仓位维度，重写步骤 1-3：增加仓位展开分支"] },
+          { key: "overall", lines: ["批量导出先在个人环境试用验证；查询结果支持按仓位维度展开，未启用仓位管理的仓库照旧按仓库汇总"] },
+        ],
+      },
+      {
+        version: "1.8.0",
+        releasedAt: "2026-11-26T09:30:00+08:00",
+        operator: "梁平贤",
+        summary: [],
+        channels: ["enterprise"],
+        status: "submitted",
+        sections: [
+          { key: "added", lines: ["新增工具「库存月报导出」"] },
+          { key: "removed", lines: ["删除输出字段「辅助属性汇总」，改为按仓位展开时按需展示"] },
+          { key: "overall", lines: ["批量导出与月报导出均依赖附件上传权限，未开通时导出不可用"] },
+        ],
+      },
     ],
   }
 }
@@ -128,8 +177,8 @@ const changelogOf = (skill: Skill): SkillDetail["changelog"] => {
   const operator = currentDisplayName() || "梁平先"
   const seed = Array.from(skill.id).reduce((sum, ch) => sum + ch.charCodeAt(0), 0)
   const pending: SkillChangeRecord[] = []
-  if (skill.entChanged || skill.perChanged) {
-    // 发布后再次编辑，或撤回/驳回后回到本地修改的变更记录
+  if (skill.entChanged || skill.perChanged || skill.enterpriseStatus === "withdrawn" || skill.enterpriseStatus === "rejected") {
+    // 发布后再次编辑，或撤回/驳回后那轮变更回到本地修改（撤回/驳回的版本作废，变更记录不丢）
     pending.push(
       { createdAt: "2026-10-19T20:56:00+08:00", operator, kind: "meta", summary: "所属领域调整为「人力资源」" },
       { createdAt: "2026-10-19T21:12:00+08:00", operator, kind: "tools", summary: "新增工具：发货单批量导出" },
@@ -138,11 +187,11 @@ const changelogOf = (skill: Skill): SkillDetail["changelog"] => {
     pending.push({ createdAt: "2026-10-19T20:56:00+08:00", operator, kind: "create", summary: "创建技能，待提交发布" })
   }
   const versions: SkillVersionRecord[] = []
-  // 初始版本：先个人自用（个人安装），后企业提交
+  // 初始版本：先个人自用（个人提交），后企业提交
   if (skill.personalInstalled) {
-    versions.push({ version: "1.0.0", releasedAt: "2026-09-12T09:30:00+08:00", operator: "梁平先", summary: ["初始版本"], channel: "personal", status: "published" })
+    versions.push({ version: "1.0.0", releasedAt: "2026-09-12T09:30:00+08:00", operator: "梁平先", summary: ["初始版本"], channels: ["personal"], status: "published" })
   } else if (skill.everPublished && skill.enterpriseStatus !== "published") {
-    versions.push({ version: "1.0.0", releasedAt: "2026-09-12T09:30:00+08:00", operator: "梁平先", summary: ["初始版本"], channel: "enterprise", status: "published" })
+    versions.push({ version: "1.0.0", releasedAt: "2026-09-12T09:30:00+08:00", operator: "梁平先", summary: ["初始版本"], channels: ["enterprise"], status: "published" })
   }
   // 企业通道最新版本：审核中 / 已发布 / 已驳回；撤回留痕不标独立状态
   const entStatus = skill.enterpriseStatus
@@ -152,7 +201,7 @@ const changelogOf = (skill: Skill): SkillDetail["changelog"] => {
       releasedAt: "2026-10-19T20:16:00+08:00",
       operator: "梁平先",
       summary: ["完善空结果时的提示话术", "补充字段说明"],
-      channel: "enterprise",
+      channels: ["enterprise"],
       status: entStatus === "published" ? "published" : entStatus === "rejected" ? "rejected" : "submitted",
       withdrawnAt: entStatus === "withdrawn" ? "2026-10-21T17:00:00+08:00" : undefined,
     })
@@ -183,23 +232,29 @@ export function skillDetailOf(skill: Skill): SkillDetail {
     features: ["业务对象及工具发现", `按已确认规则预警：最近 ${artifact.rules.days} 天，上涨阈值 ${artifact.rules.threshold}%`, "价格比较口径统一与缺失数据处理"],
     changelog: {
       pending: [],
-      versions: [{ version: "1.0.0", releasedAt: "2026-10-15T10:00:00+08:00", operator: "Build", summary: ["根据企业上下文发现结果与用户确认规则创建"], channel: "enterprise", status: "published" }],
+      versions: [{ version: "1.0.0", releasedAt: "2026-10-15T10:00:00+08:00", operator: "Build", summary: ["根据企业上下文发现结果与用户确认规则创建"], channels: ["enterprise"], status: "published" }],
     },
     location: defaultLocation,
   }
-  const seed = Array.from(skill.id).reduce((sum, ch) => sum + ch.charCodeAt(0), 0)
   const real = fileContent(`${skill.name}/SKILL.md`)
+  const changelog = changelogOf(skill)
+  // 版本号与更新时间从更新日志最新版本推导（基线 PRD：manifest version 与 CHANGELOG.md 最新版本号一致，编辑不升号）
+  const latest = changelog.versions[changelog.versions.length - 1]
+  const fmtDate = (iso: string) => {
+    const d = new Date(iso)
+    return Number.isNaN(d.getTime()) ? "" : `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`
+  }
   return {
     developer: "梁平先",
-    version: `1.${seed % 4}.${seed % 7}`,
-    updateTime: `2026.${String((seed % 3) + 8).padStart(2, "0")}.${String((seed % 27) + 1).padStart(2, "0")}`,
+    version: latest?.version ?? "1.0.0",
+    updateTime: latest ? fmtDate(latest.releasedAt) : "2026.09.12",
     connector: "kingdee-cosmic 8.2",
     content: real.startsWith("---")
       ? real
       : `---\nname: ${skill.name}\ndescription: ${skill.desc}\n---\n\n# ${skill.displayName}\n\n## 何时使用\n\n${skill.desc}\n\n## 步骤\n\n1. 确认用户意图与必填信息\n2. 调用对应工具完成查询或提交\n3. 以表格或卡片形式返回结果，并给出下一步建议\n`,
     tools: LEGACY_TOOLS[skill.id] ?? TOOLS[skill.category] ?? [],
     features: ["支持多条件组合筛选", "结果为空时给出调整建议", "关键操作前向用户二次确认"],
-    changelog: changelogOf(skill),
+    changelog,
     location: defaultLocation,
   }
 }

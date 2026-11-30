@@ -75,14 +75,22 @@ export interface AgentChangeRecord {
   kind?: "create" | "meta" | "tools" | "steps" | "files"
 }
 
+/** 版本说明分节（PRD-技能版本说明 功能点1）：分类三节（新增/删除/变更）+ 整体说明 */
+export interface VersionSection {
+  key: "added" | "removed" | "changed" | "overall"
+  lines: string[]
+}
+
 export interface AgentVersion {
   version: string
   releasedAt: string
   operator: string
   summary?: string
   lines: string[]
-  /** 版本发布渠道（技能：企业提交 / 个人安装）；不传则不显示渠道标签 */
-  channel?: "enterprise" | "personal"
+  /** 版本说明分节：新格式版本带分节；旧格式版本与智能体不传，走圆点列表降级展示 */
+  sections?: VersionSection[]
+  /** 版本发布渠道（技能：企业提交 / 个人提交）；换通道不升号时同一节点带多个标记（基线 PRD 多通道规则）；不传则不显示渠道标签 */
+  channels?: ("enterprise" | "personal")[]
   /** 技能版本状态（审核中 / 已发布 / 已驳回）；智能体版本不带 */
   status?: "submitted" | "published" | "rejected"
   /** 撤回动作时间：撤回时版本记录留痕（不作为独立状态），变更记录回到本地修改 */

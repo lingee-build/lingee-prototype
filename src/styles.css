@@ -153,6 +153,20 @@ html {
 }
 .changelog-channel-enterprise { color: var(--brand-button-primary-base); border-color: var(--brand-button-primary-base); }
 .changelog-channel-personal { color: #16a34a; border-color: #16a34a; }
+/* 版本说明分节（PRD-技能版本说明 功能点1）：分节标签 + 行列表 */
+.changelog-section + .changelog-section { margin-top: 8px; }
+.changelog-section-label {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 17px;
+  color: var(--text-weak);
+  background: var(--surface-base);
+}
+.changelog-section-lines { margin: 2px 0 0; padding-left: 16px; list-style: disc; }
 
 .changelog-version-heading { list-style: none; }
 .changelog-version-heading::-webkit-details-marker { display: none; }
