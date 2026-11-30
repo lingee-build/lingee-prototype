@@ -98,7 +98,7 @@
 }
 .cloud-refs-toggle input { width: 16px; height: 16px; accent-color: #495dff; }
 
-/* 关联产物折叠清单：整体开关 + 只读明细（标注本地引用 / 云端备份记录） */
+/* 关联产物折叠清单：整体开关 + 只读明细（括号内展示云端最新备份：时间 · 来源端） */
 .cloud-refs-block { padding: 8px 10px; border: 1px dashed var(--neutral-130); border-radius: 10px; }
 .cloud-refs-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .cloud-refs-expand {
@@ -132,7 +132,7 @@
   color: var(--text-base);
 }
 .cloud-refs-item + .cloud-refs-item { border-top: 1px solid var(--neutral-130); }
-.cloud-refs-origin { color: var(--neutral-400); font-size: 11px; white-space: nowrap; }
+.cloud-refs-latest { color: var(--neutral-400); font-size: 11px; }
 
 .cloud-upload-title { font-size: 14px; font-weight: 500; color: var(--text-strong); }
 .cloud-upload-dialog { display: flex; flex-direction: column; gap: 14px; }

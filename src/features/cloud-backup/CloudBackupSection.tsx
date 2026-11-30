@@ -52,7 +52,8 @@ export const mergedRefKeys = (kind: ArtifactKind, artifact: Artifact): string[] 
 
 /**
  * 关联产物折叠清单：整体一个开关（默认勾选），清单默认折叠、只读展示，
- * 每行标注来源「本地引用 / 云端备份记录」，不做逐项勾选以保持引用关系完整。
+ * 每行括号内展示该产物在云端的最新备份（时间 · 来源端，草稿与企业分发成功两槽取时间最新者），
+ * 不做逐项勾选以保持引用关系完整。
  */
 function CloudRefsToggle(props: {
   kind: ArtifactKind
@@ -65,8 +66,25 @@ function CloudRefsToggle(props: {
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
+  const backupsRaw = useCloudBackup((s) => s.backups)
+  const demoData = useCloudBackup((s) => s.demoData)
+
+  /** 每个引用产物在云端的最新备份记录：两槽取时间最新；演示开关关闭时剔除种子数据 */
+  const latestBy = useMemo(() => {
+    const view = (b?: ArtifactBackup) =>
+      !b || demoData ? b : { ...b, draft: b.draft?.demo ? undefined : b.draft, published: b.published?.demo ? undefined : b.published }
+    const map: Record<string, BackupRecord | undefined> = {}
+    for (const k of props.refKeys) {
+      const b = view(backupsRaw[k])
+      map[k] = [b?.draft, b?.published]
+        .filter((x): x is BackupRecord => !!x)
+        .sort((a, c) => c.at.localeCompare(a.at))[0]
+    }
+    return map
+  }, [backupsRaw, demoData, props.refKeys])
+
   if (props.refKeys.length === 0) return null
-  const localKeys = refKeysOf(props.kind, props.artifact)
+
   return (
     <div className={cx("cloud-refs-block", props.className)}>
       <div className="cloud-refs-row">
@@ -81,12 +99,22 @@ function CloudRefsToggle(props: {
       </div>
       {open && (
         <ul className="cloud-refs-list">
-          {props.refKeys.map((k) => (
-            <li key={k} className="cloud-refs-item">
-              <span>{nameOfKey(k)}</span>
-              <span className="cloud-refs-origin">{localKeys.includes(k) ? t("proto.cloud.refLocal") : t("proto.cloud.refCloud")}</span>
-            </li>
-          ))}
+          {props.refKeys.map((k) => {
+            const latest = latestBy[k]
+            const name = nameOfKey(k).replace(/（[^）]*）\s*$/, "")
+            return (
+              <li key={k} className="cloud-refs-item">
+                <span>
+                  {name}
+                  <span className="cloud-refs-latest">
+                    {latest
+                      ? `（${t("proto.cloud.refLatest", { at: latest.at, device: latest.device })}）`
+                      : `（${t("proto.cloud.refNotBacked")}）`}
+                  </span>
+                </span>
+              </li>
+            )
+          })}
         </ul>
       )}
     </div>
