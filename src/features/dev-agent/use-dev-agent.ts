@@ -82,7 +82,7 @@ export interface TeamInfo {
   captain?: string
   mine: boolean
 }
-/** 全部开发智能体团队：我创建的（开发成果中的团队资产）+ 他人发布的（演示目录） */
+/** 全部开发智能体团队：我创建的（开发资产中的团队）+ 他人发布的（演示目录） */
 export function teamsOf(agents: Agent[]): TeamInfo[] {
   const own = agents.filter((a) => a.purpose === "devTeam" && a.team).map((a) => ({
     id: a.id, name: a.name, desc: a.desc, badge: "我创建的", members: a.team!.steps.map((x) => x.agentId), tags: ["流水线", `${a.team!.steps.length} 个阶段`], captain: a.team!.captain, mine: true,

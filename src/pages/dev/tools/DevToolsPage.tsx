@@ -97,7 +97,7 @@ export function DevToolsPage() {
       ? await agentService.create({ name: `${t.name}（副本）`, desc: t.desc, purpose: "devTeam", role: "", tags: t.tags, team: { captain: t.members[0], steps: t.members.map((m) => ({ agentId: m, duty: "" })) }, exampleQuestions: [] })
       : await agentService.create({ name: `${info!.name}（副本）`, desc: info!.desc, purpose: "dev", role: `# 角色\n你是「${info!.name}」`, devTools: info!.devTools, tags: meta(id, info!.devTools).tags, exampleQuestions: [] })
     devActions.changed()
-    showToast({ variant: "success", title: "已复制为我创建的开发成果", description: "在开发会话中继续二次开发" })
+    showToast({ variant: "success", title: "已复制到我的开发资产", description: "在开发会话中继续二次开发" })
     devActions.edit(copy)
   }
   const updateBtn = (id: string, size: "small" | "normal" = "small") => {
@@ -127,7 +127,7 @@ export function DevToolsPage() {
       ) : <>
         {updateBtn(id)}
         <BrandButton variant="text" size="small" onClick={() => dialog.show(() => (
-          <ConfirmDialog title={`${state === "own" ? "移除" : "卸载"}「${t?.name ?? info!.name}」？`} description={state === "own" ? "仅从「我的」移除，开发成果不受影响，可在「更多」中重新添加。" : "卸载后不能再在新任务中选择，不影响云端资产，可在「更多」中重新安装。"} confirmText={state === "own" ? "移除" : "卸载"} cancelText="取消" variant="danger"
+          <ConfirmDialog title={`${state === "own" ? "移除" : "卸载"}「${t?.name ?? info!.name}」？`} description={state === "own" ? "仅从「我的」移除，开发资产不受影响，可在「更多」中重新添加。" : "卸载后不能再在新任务中选择，不影响云端资产，可在「更多」中重新安装。"} confirmText={state === "own" ? "移除" : "卸载"} cancelText="取消" variant="danger"
             onConfirm={() => { state === "own" ? store.hideAdded(id) : store.uninstall(id); showToast({ variant: "success", title: state === "own" ? "已移除" : "已卸载" }) }} />
         ))}>{state === "own" ? "移除" : "卸载"}</BrandButton>
         <BrandButton variant="secondary" size="small" onClick={() => chatWith(id, !!t)}>使用</BrandButton>

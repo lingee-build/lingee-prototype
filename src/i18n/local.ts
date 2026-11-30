@@ -80,7 +80,7 @@ export const localZh: Record<string, string> = {
   "proto.nav.workflowDev": "工作流开发",
   "proto.nav.collabDev": "协作开发",
   "proto.nav.collab": "协作开发",
-  "proto.nav.artifacts": "开发成果",
+  "proto.nav.artifacts": "开发资产",
   "proto.nav.plugins": "插件中心",
   "proto.artifact.skill": "技能",
   "proto.artifact.agent": "智能体",
