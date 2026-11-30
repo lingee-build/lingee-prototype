@@ -39,6 +39,60 @@ const nameOfKey = (key: string) => {
   return devStore.mcpApps.find((x) => x.appCode === id)?.appName ?? id
 }
 
+/** 本次备份是否会覆盖云端草稿：云端已有草稿，且不是本设备刚同步的那一份（来自其他端 / 晚于本地同步点） */
+export const draftWillBeOverwritten = (b?: ArtifactBackup) =>
+  !!b?.draft && b.draft.eventId !== b.localSyncedEventId
+
+/** 引用产物范围 = 本地引用 ∪ 云端备份中记录的引用（去重），供各入口统一判定与写入 */
+export const mergedRefKeys = (kind: ArtifactKind, artifact: Artifact): string[] => {
+  const key = artifactKey(kind, idOf(kind, artifact))
+  const b = useCloudBackup.getState().backups[key]
+  return [...new Set([...refKeysOf(kind, artifact), ...(b?.draft?.refKeys ?? []), ...(b?.published?.refKeys ?? [])])]
+}
+
+/**
+ * 关联产物折叠清单：整体一个开关（默认勾选），清单默认折叠、只读展示，
+ * 每行标注来源「本地引用 / 云端备份记录」，不做逐项勾选以保持引用关系完整。
+ */
+function CloudRefsToggle(props: {
+  kind: ArtifactKind
+  artifact: Artifact
+  refKeys: string[]
+  checked: boolean
+  onChange: (v: boolean) => void
+  label: string
+  className?: string
+}) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  if (props.refKeys.length === 0) return null
+  const localKeys = refKeysOf(props.kind, props.artifact)
+  return (
+    <div className={cx("cloud-refs-block", props.className)}>
+      <div className="cloud-refs-row">
+        <label className="cloud-refs-toggle">
+          <input type="checkbox" checked={props.checked} onChange={(e) => props.onChange(e.target.checked)} />
+          <span>{props.label}</span>
+        </label>
+        <button type="button" className="cloud-refs-expand" onClick={() => setOpen(!open)}>
+          {open ? t("proto.cloud.refsCollapse") : t("proto.cloud.refsExpand")}
+          <Icon name={open ? "chevron-up" : "chevron-down"} size="small" className="size-3.5" />
+        </button>
+      </div>
+      {open && (
+        <ul className="cloud-refs-list">
+          {props.refKeys.map((k) => (
+            <li key={k} className="cloud-refs-item">
+              <span>{nameOfKey(k)}</span>
+              <span className="cloud-refs-origin">{localKeys.includes(k) ? t("proto.cloud.refLocal") : t("proto.cloud.refCloud")}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 /** 操作文案：Web 自动同步已由「来源 Web端」表达端信息，简写为「自动同步」避免重复 */
 const opText = (record: BackupRecord) => (record.source === "Web自动同步" ? "自动同步" : record.source)
 
@@ -262,12 +316,7 @@ export function CloudBackupSection(props: {
   const [applyRefs, setApplyRefs] = useState(true)
   const name = props.kind === "skill" ? (props.artifact as Skill).displayName : props.kind === "agent" ? (props.artifact as Agent).name : (props.artifact as McpApp).appName
   // 引用产物范围 = 本地引用 ∪ 云端备份中记录的引用（云端记录的引用产物即使本地没有也能一同备份/覆盖）
-  const refKeys = useMemo(() => {
-    const b = store.backups[key]
-    const local = refKeysOf(props.kind, props.artifact)
-    const cloud = [...(b?.draft?.refKeys ?? []), ...(b?.published?.refKeys ?? [])]
-    return [...new Set([...local, ...cloud])]
-  }, [props.kind, props.artifact, store.backups, key])
+  const refKeys = useMemo(() => mergedRefKeys(props.kind, props.artifact), [props.kind, props.artifact, store.backups])
 
   // 演示开关关闭：本次需求相关内容全部不展示（页签由调用方一并隐藏）
   if (!visible) return null
@@ -308,12 +357,10 @@ export function CloudBackupSection(props: {
       <SlotRow record={backup?.draft} slot="draft" onApply={doApply} isUpdated={updatedSlot === "draft"} />
       <SlotRow record={backup?.published} slot="published" onApply={doApply} isUpdated={updatedSlot === "published"} />
 
-      {refKeys.length > 0 && (
-        <label className="cloud-refs-toggle">
-          <input type="checkbox" checked={applyRefs} onChange={(e) => setApplyRefs(e.target.checked)} />
-          <span>{t("proto.cloud.applyWithRefs")}</span>
-        </label>
-      )}
+      <CloudRefsToggle
+        kind={props.kind} artifact={props.artifact} refKeys={refKeys}
+        checked={applyRefs} onChange={setApplyRefs} label={t("proto.cloud.applyWithRefs")}
+      />
 
       {backup?.deleteEvent && (
         <div className="cloud-slot cloud-slot-danger">
@@ -344,14 +391,12 @@ export function UploadToCloudDialog(props: {
   const dialog = useDialog()
   const key = artifactKey(props.kind, idOf(props.kind, props.artifact))
   const store = useCloudBackup()
-  const draft = store.backups[key]?.draft
-  // 引用产物范围 = 本地引用 ∪ 云端备份中记录的引用（云端记录的引用产物即使本地没有也能一同备份）
-  const refKeys = useMemo(() => {
-    const b = store.backups[key]
-    const local = refKeysOf(props.kind, props.artifact)
-    const cloud = [...(b?.draft?.refKeys ?? []), ...(b?.published?.refKeys ?? [])]
-    return [...new Set([...local, ...cloud])]
-  }, [props.kind, props.artifact, store.backups, key])
+  const backup = store.backups[key]
+  const draft = backup?.draft
+  // 覆盖提示只在云端草稿来自其他端 / 晚于本地同步点时出现；覆盖本设备刚备份的草稿不打扰
+  const overwrite = draftWillBeOverwritten(backup)
+  // 引用产物范围 = 本地引用 ∪ 云端备份中记录的引用
+  const refKeys = useMemo(() => mergedRefKeys(props.kind, props.artifact), [props.kind, props.artifact, store.backups])
   const [withRefs, setWithRefs] = useState(true)
   const name = props.kind === "skill" ? (props.artifact as Skill).displayName : props.kind === "agent" ? (props.artifact as Agent).name : (props.artifact as McpApp).appName
   const currentDevice = useCloudBackupMode.getState().device
@@ -372,14 +417,13 @@ export function UploadToCloudDialog(props: {
 
   return (
     <div className="cloud-upload-dialog">
-      {draft && <div className="cloud-notice mt-3"><Icon name="info-fill" size="small" className="size-4" />{t("proto.cloud.uploadHasDraft", { at: draft.at, device: draft.device, op: opText(draft) })}</div>}
-      {refKeys.length > 0 && (
-        <label className="cloud-refs-toggle mt-4">
-          <input type="checkbox" checked={withRefs} onChange={(e) => setWithRefs(e.target.checked)} />
-          <span>{t("proto.cloud.uploadWithRefs")}</span>
-        </label>
-      )}
-      <div className="mt-5 flex justify-end gap-3">
+      <div className="cloud-upload-title">{t("proto.cloud.uploadTitle")}</div>
+      {overwrite && draft && <div className="cloud-notice"><Icon name="info-fill" size="small" className="size-4" />{t("proto.cloud.uploadHasDraft", { at: draft.at, device: draft.device, op: opText(draft) })}</div>}
+      <CloudRefsToggle
+        kind={props.kind} artifact={props.artifact} refKeys={refKeys}
+        checked={withRefs} onChange={setWithRefs} label={t("proto.cloud.uploadWithRefs")}
+      />
+      <div className="cloud-upload-actions flex justify-end gap-3">
         <BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>取消</BrandButton>
         <BrandButton variant="primary" size="normal" onClick={upload}>{t("proto.cloud.uploadConfirm")}</BrandButton>
       </div>
@@ -401,8 +445,7 @@ export function writeDraftOnSubmit(kind: ArtifactKind, artifact: Artifact, sourc
   const key = artifactKey(kind, idOf(kind, artifact))
   const name = kind === "skill" ? (artifact as Skill).displayName : kind === "agent" ? (artifact as Agent).name : (artifact as McpApp).appName
   // 引用产物范围 = 本地引用 ∪ 云端备份中记录的引用
-  const b = useCloudBackup.getState().backups[key]
-  const refKeys = [...new Set([...refKeysOf(kind, artifact), ...(b?.draft?.refKeys ?? []), ...(b?.published?.refKeys ?? [])])]
+  const refKeys = mergedRefKeys(kind, artifact)
   const mode = useCloudBackupMode.getState()
   const store = useCloudBackup.getState()
   const record = store.writeDraft(key, { source, device: mode.device, summary: `${name} · ${source}`, refKeys: withRefs ? refKeys : [] })

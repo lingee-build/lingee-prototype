@@ -2,7 +2,7 @@ import { createElement } from "react"
 import { guardArtifactConfig } from "@/features/artifact-config/config-state"
 import { useNavigate } from "react-router"
 import { showToast, useDialog, type CardClick } from "@/ui"
-import { UploadToCloudDialog, refKeysOf, writeDraftOnSubmit, useCloudBackupMode } from "@/features/cloud-backup/CloudBackupSection"
+import { UploadToCloudDialog, mergedRefKeys, draftWillBeOverwritten, writeDraftOnSubmit, useCloudBackupMode } from "@/features/cloud-backup/CloudBackupSection"
 import { artifactKey, useCloudBackup, type ArtifactKind } from "@/stores/cloud-backup"
 import { useT } from "@/i18n"
 import { devStore } from "@/mock/dev-store"
@@ -39,8 +39,11 @@ export function useCardActions(projectId: string): CardClick {
       if (backup?.draft && backup.draft.eventId === backup.localSyncedEventId && !store.updatedSlotOf(key)) {
         return showToast({ variant: "success", title: t("proto.cloud.synced") })
       }
-      // 无引用产物：点击直接备份到云端（主路径，一步完成）；有引用产物：弹窗确认是否连同备份
-      if (refKeysOf(k, artifact).length === 0) {
+      // 需要用户确认的两类风险：① 本次备份会覆盖来自其他端 / 晚于本地同步点的云端草稿；② 有关联产物一起备份
+      // 两者都无（云端草稿就是本设备刚备份的、也无引用产物）→ 一键直备，不打扰
+      const hasRefs = mergedRefKeys(k, artifact).length > 0
+      const willOverwrite = draftWillBeOverwritten(store.get(key))
+      if (!hasRefs && !willOverwrite) {
         const record = writeDraftOnSubmit(k, artifact, "手动上传", false)
         return showToast({ variant: "success", title: t("proto.cloud.uploadSuccess", { at: record.at }) })
       }

@@ -77,8 +77,8 @@ const SEED: Record<string, ArtifactBackup> = {
   // 技能：草稿备份有更新（Web 端自动同步，本地未同步）
   "skill:sk_delivery": {
     key: "skill:sk_delivery",
-    draft: { slot: "draft", at: "11-26 15:40", source: "Web自动同步", device: "Web端", summary: "发货通知单查询 · Web 端最新修改", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-draft-delivery", demo: true },
-    published: { slot: "published", at: "11-24 16:20", source: "提交审批", device: "Web端", summary: "发货通知单查询 · 企业分发成功自动备份", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-pub-delivery", demo: true },
+    draft: { slot: "draft", at: "11-26 15:40", source: "Web自动同步", device: "Web端", summary: "发货通知单查询 · Web 端最新修改", refKeys: [], eventId: "seed-draft-delivery", demo: true },
+    published: { slot: "published", at: "11-24 16:20", source: "提交审批", device: "Web端", summary: "发货通知单查询 · 企业分发成功自动备份", refKeys: [], eventId: "seed-pub-delivery", demo: true },
     localSyncedEventId: "seed-pub-delivery",
     ignoredEventIds: [],
   },
@@ -86,7 +86,7 @@ const SEED: Record<string, ArtifactBackup> = {
   "skill:sk_stock": {
     key: "skill:sk_stock",
     draft: { slot: "draft", at: "11-26 16:10", source: "Web自动同步", device: "Web端", summary: "即时库存查询 · Web 端最新修改", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-draft-stock-skill", demo: true },
-    published: { slot: "published", at: "11-22 09:00", source: "提交审批", device: "Web端", summary: "即时库存查询 · 企业分发成功自动备份", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-pub-stock-skill", demo: true },
+    published: { slot: "published", at: "11-22 09:00", source: "提交审批", device: "Web端", summary: "即时库存查询 · 企业分发成功自动备份", refKeys: ["mcp:kdcloud_scm_stock_table", "skill:sk_delivery"], eventId: "seed-pub-stock-skill", demo: true },
     localSyncedEventId: "seed-pub-stock-skill",
     ignoredEventIds: [],
   },
@@ -267,7 +267,7 @@ export const useCloudBackup = create<CloudBackupState>()(
         return b ? updatedSlotOfBackup(b) : undefined
       },
     }),
-    { name: "proto-cloud-backup", version: 2, partialize: (state) => ({ backups: state.backups, demoData: state.demoData }),
+    { name: "proto-cloud-backup", version: 3, partialize: (state) => ({ backups: state.backups, demoData: state.demoData }),
       migrate: (persisted) => {
         // v1 的问题：localStorage 里存的是旧版种子（缺 demo 标记、缺新增演示场景），且整体替换 SEED。
         // v2：种子文案更新（提交审批 / 企业分发成功自动备份）。迁移时演示种子记录（seed- 事件）以最新 SEED 为准，
