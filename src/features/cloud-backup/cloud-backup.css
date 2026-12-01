@@ -238,15 +238,6 @@
   background: var(--neutral-100, #f2f2f2);
   border-color: var(--primary-200, rgb(160, 180, 255));
 }
-/* 角标上的来源标识：草稿 / 企业分发成功备份 */
-.cloud-badge-source {
-  margin-left: 2px;
-  padding-left: 6px;
-  border-left: 1px solid rgba(73, 93, 255, 0.24);
-  color: var(--neutral-500);
-  font-size: 11px;
-}
-
 /* 「备份到云端」按钮悬浮：固定两行 */
 .cloud-hover-tip {
   display: flex;

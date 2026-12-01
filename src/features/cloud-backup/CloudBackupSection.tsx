@@ -151,7 +151,7 @@ export function useCloudDemoVisible() {
   return useCloudBackup((s) => s.demoData)
 }
 
-/** 卡片上的轻量提示：云端有更新（一条，带来源标识）/ 在其他端已删除。可点开详情，可忽略 */
+/** 卡片上的轻量提示：云端有更新（一条，不标注槽名）/ 在其他端已删除。可点开详情，可忽略 */
 export function CloudBadge(props: { kind: ArtifactKind; id: string; onOpen: () => void; compact?: boolean }) {
   const t = useT()
   const visible = useCloudDemoVisible()
@@ -181,10 +181,9 @@ export function CloudBadge(props: { kind: ArtifactKind; id: string; onOpen: () =
   return (
     <span className="cloud-badge" onClick={stop}>
       <Icon name="cloud-upload" size="small" className="size-3.5" />
-      <Tooltip value={t("proto.cloud.updatedFrom", { slot: t(`proto.cloud.${updatedSlot}`), at: updated.at, device: updated.device })} placement="top" gutter={4}>
+      <Tooltip value={t("proto.cloud.updatedFrom", { at: updated.at, device: updated.device })} placement="top" gutter={4}>
         <button type="button" className="cloud-badge-main" onClick={(e) => { stop(e); props.onOpen() }}>{t("proto.cloud.updateBadge")}</button>
       </Tooltip>
-      <span className="cloud-badge-source">{t(`proto.cloud.${updatedSlot}`)}</span>
       {!props.compact && (
         <button type="button" className="cloud-badge-x" title={t("proto.cloud.ignore")} onClick={(e) => {
           stop(e)
@@ -230,7 +229,7 @@ export function CloudBackupCardButton(props: { kind: ArtifactKind; id: string })
   )
 }
 
-/** 详情顶部的云端更新提示条：始终一条、带来源标识；操作为「忽略 / 覆盖本地」 */
+/** 详情顶部的云端更新提示条：始终一条、不标注槽名；操作为「忽略 / 覆盖本地」 */
 export function CloudUpdateAlert(props: { kind: ArtifactKind; id: string; onApplied?: (slot: BackupSlot) => void }) {
   const t = useT()
   const dialog = useDialog()
@@ -256,7 +255,7 @@ export function CloudUpdateAlert(props: { kind: ArtifactKind; id: string; onAppl
     <div className="cloud-alert" onClick={(e) => apply(e)}>
       <Icon name="cloud-upload" size="small" className="size-5 shrink-0 text-[var(--primary-600)]" />
       <span className="flex-1 text-[14px] leading-[22px] text-[var(--gray-800)]">
-        {t("proto.cloud.updatedFromFull", { slot: t(`proto.cloud.${updatedSlot}`), at: updated.at, device: updated.device })}
+        {t("proto.cloud.updatedFromFull", { at: updated.at, device: updated.device })}
       </span>
       <button type="button" className="cloud-alert-ignore" onClick={(e) => {
         e.stopPropagation()
@@ -311,7 +310,7 @@ export function ApplyToLocalDialog(props: {
           <Icon name="info-fill" size="small" className="size-4 shrink-0" />
           <span>
             {warning.older
-              ? t("proto.cloud.applyWarnOlder", { device: props.record.device, at: props.record.at })
+              ? t("proto.cloud.applyWarnOlder")
               : t("proto.cloud.applyWarnDirty")}
           </span>
         </div>
