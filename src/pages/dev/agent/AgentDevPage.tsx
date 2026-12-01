@@ -10,7 +10,7 @@ import { DEV_GRID, DevPageLayout } from "@/features/dev-page/DevPageLayout"
 import { useDevList } from "@/features/dev-page/use-dev-list"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { AgentCardActions } from "./AgentCardActions"
-import { CloudBadge, LastBackupHint } from "@/features/cloud-backup/CloudBackupSection"
+import { CloudBadge } from "@/features/cloud-backup/CloudBackupSection"
 
 const TABS = ["all", "saved", "submitted", "published", "rejected"]
 
@@ -66,7 +66,7 @@ export function AgentDevPage() {
             <Tile
               className="dev-page-tile tile-filled tile-icon-40 group cursor-pointer"
               onClick={() => openDetail(agent)}
-              footer={<div className="flex items-center justify-between gap-2"><CloudBadge kind="agent" id={agent.id} onOpen={() => openDetail(agent)} /><LastBackupHint kind="agent" id={agent.id} /></div>}
+              footer={<CloudBadge kind="agent" id={agent.id} onOpen={() => openDetail(agent)} />}
               icon={<img src={publicUrl(agent.avatar || pickAvatar(agent.id))} alt="" className="shrink-0 h-[40px] w-[40px]" />}
               name={agent.name}
               desc={agent.desc}

@@ -85,7 +85,7 @@ export function CloudDiffSummary(props: { kind: ArtifactKind }) {
         items.push({ key, name: b.cloudNew.name, type: "new", backup: b })
         continue
       }
-      // 云端相对本地有更新的槽位（方案2：时间最近优先）
+      // 云端有更新始终只有一条：取本端未处理的新写入中时间最新的一条（草稿 / 企业分发成功备份平权）
       const updateSlot = updatedSlotOfBackup(b)
       if (updateSlot) items.push({ key, name: nameOf(key), type: "update", backup: b })
       else if (deletePending(b)) items.push({ key, name: nameOf(key), type: "delete", backup: b })
@@ -140,7 +140,8 @@ export function CloudDiffSummary(props: { kind: ArtifactKind }) {
         const store = useCloudBackup.getState()
         updates.forEach((item) => {
           const slot = updatedSlotOfBackup(item.backup)
-          if (slot) store.markSynced(item.key, item.backup[slot]!.eventId)
+          const record = slot ? item.backup[slot] : undefined
+          store.resolveUpdate(item.key, "apply", record?.contentRev)
         })
         deletes.forEach((item) => store.applyDelete(item.key))
         news.forEach((item) => addToLocal(item.key))
@@ -151,12 +152,8 @@ export function CloudDiffSummary(props: { kind: ArtifactKind }) {
 
   const ignoreAll = () => {
     const store = useCloudBackup.getState()
-    updates.forEach((item) => {
-      (["draft", "published"] as const).forEach((s) => {
-        const r = item.backup[s]
-        if (r && r.eventId !== item.backup.localSyncedEventId) store.ignoreEvent(item.key, r.eventId)
-      })
-    })
+    // 忽略本次更新：整批标记已处理，但不推进本地对齐基线（之后覆盖本地仍会按「本地有更新」提醒）
+    updates.forEach((item) => store.resolveUpdate(item.key, "ignore"))
     deletes.forEach((item) => {
       if (item.backup.deleteEvent) store.ignoreEvent(item.key, item.backup.deleteEvent.eventId)
     })

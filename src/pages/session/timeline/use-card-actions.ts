@@ -34,18 +34,15 @@ export function useCardActions(projectId: string): CardClick {
       if (!artifact) return showToast({ variant: "error", title: "产物已不存在" })
       const key = artifactKey(k, id)
       const store = useCloudBackup.getState()
-      // 已备份且无云端更新：无需重复备份
-      const backup = store.get(key)
-      if (backup?.draft && backup.draft.eventId === backup.localSyncedEventId && !store.updatedSlotOf(key)) {
-        return showToast({ variant: "success", title: t("proto.cloud.synced") })
-      }
-      // 需要用户确认的两类风险：① 本次备份会覆盖来自其他端 / 晚于本地同步点的云端草稿；② 有关联产物一起备份
-      // 两者都无（云端草稿就是本设备刚备份的、也无引用产物）→ 一键直备，不打扰
+      // 按钮恒定为「备份到云端」：一致态点击同样发起一次备份，沿用完整流程
+      // 需要用户确认的两类风险：① 本次备份会覆盖来自其他端 / 本端未处理的云端草稿；② 有关联产物一起备份
       const hasRefs = mergedRefKeys(k, artifact).length > 0
       const willOverwrite = draftWillBeOverwritten(store.get(key))
+      const hadUpdate = store.hasUpdate(key)
       if (!hasRefs && !willOverwrite) {
-        const record = writeDraftOnSubmit(k, artifact, "手动上传", false)
-        return showToast({ variant: "success", title: t("proto.cloud.uploadSuccess", { at: record.at }) })
+        writeDraftOnSubmit(k, artifact, "手动上传", false)
+        // 存在云端更新时，把「备份成功」与「本次更新已处理」合并为一条 toast
+        return showToast({ variant: "success", title: t(hadUpdate ? "proto.cloud.uploadSuccessHandled" : "proto.cloud.uploadSuccess") })
       }
       return dialog.show(() => createElement(UploadToCloudDialog, { kind: k as "skill" | "agent" | "mcp", artifact }))
     }

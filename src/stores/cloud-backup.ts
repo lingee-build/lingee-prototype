@@ -2,14 +2,16 @@ import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
 /**
- * 云端备份（端云同步）原型数据层。
+ * 云端备份（端云协同）原型数据层。
  *
- * 设计要点（与需求设计稿一致）：
- * - 每个产物云端最多两个槽位：草稿备份 / 企业分发成功备份。
- * - 草稿槽：手动上传、企业提交、个人自用提交、Web 自动同步写入；只存内容摘要 + 时间 + 来源，不标识审批状态。
- * - 企业分发成功备份槽：仅审批通过变「已发布」时写入，槽位本身即代表已发布。
- * - 备份只记录「引用关系」（refKeys），不内嵌引用产物内容快照。
- * - 「云端有更新」由事件版本比对得出：云端事件 id 与本地已同步事件 id 不一致、且未被忽略。
+ * 设计要点（与《需求设计说明》一致）：
+ * - 每个产物云端两个槽位：草稿 / 企业分发成功备份；各只保留最新一份，写入时覆盖该槽原有内容。
+ * - 两条写入链路分开：草稿（手动备份 / 提交审批 / Web 自动同步 / 一致态再备份），
+ *   企业分发成功备份（仅审批通过回写，带「企业分发成功」标识）。
+ * - 备份只记录「引用关系」（refKeys），不做引用产物内容快照。
+ * - 「云端有更新」始终只有一条：取当前所有「本端未处理的新写入」中云端写入时间最新的一条，
+ *   来源可能是草稿或企业分发成功备份，带来源标识；处理动作一次把整批标记已处理。
+ * - 判断「云端这份内容是否比本地旧」用产物内容自身版本 contentRev，不用云端备份时间。
  */
 export type ArtifactKind = "skill" | "agent" | "mcp"
 export type BackupSlot = "draft" | "published"
@@ -26,8 +28,12 @@ export interface BackupRecord {
   summary: string
   /** 引用产物 key 列表（只存引用关系） */
   refKeys: string[]
-  /** 事件版本：云端有更新判断与忽略的键 */
+  /** 事件版本：忽略与演示种子识别的键 */
   eventId: string
+  /** 产物内容自身的版本/修改序号：判断「云端这份内容是否比本地旧」用，不使用备份时间 */
+  contentRev: number
+  /** 本端是否已处理：本端发起的写入、用户处理过本次更新 → true；其他端新写入 → false */
+  handled: boolean
   /** 是否为预置演示数据（关闭「演示模拟数据」时隐藏） */
   demo?: boolean
 }
@@ -52,9 +58,13 @@ export interface ArtifactBackup {
   key: string
   draft?: BackupRecord
   published?: BackupRecord
-  /** 本地最后一次同步/覆盖对应的事件 id */
-  localSyncedEventId?: string
-  /** 已忽略的事件 id（忽略后不再提示，出现新事件才再提示） */
+  /** 本地当前内容版本（模拟产物内容，用于判新旧与「是否已在云端留副本」） */
+  localRev: number
+  /** 上次与云端对齐时的本地内容版本；「本地有更新」= alignedRev !== localRev；忽略不推进 */
+  alignedRev: number
+  /** 本设备主动写入草稿槽的最近时间（悬浮第一行；不含 Web 自动同步与审批回写） */
+  localBackupAt?: string
+  /** 已忽略的事件 id（删除事件忽略用；出现新事件才再提示） */
   ignoredEventIds: string[]
   /** 其他端删除事件；后台元数据保留，本地可「应用」删除 */
   deleteEvent?: DeleteEvent
@@ -72,61 +82,84 @@ const stamp = () => {
 let seq = 0
 const nextEventId = () => `evt-${Date.now().toString(36)}-${++seq}`
 
-/** 预置演示数据：覆盖典型场景——草稿备份有更新（Web 同步 / 其他客户端手动）/ 企业分发成功备份有更新 / 双槽均有更新 / 云端删除 / 云端新增 */
+/**
+ * 预置演示数据：覆盖需求设计说明里的典型场景——
+ * 草稿更新（正常追赶）/ 企业分发成功备份独立触发 / 一次提交审批两条写入只取时间靠后一条 /
+ * 以旧覆盖新（②④ 合并支）/ 双向分叉（③）/ 云端删除（悬浮空态）/ 云端新增 / 云端无备份（悬浮空态）。
+ */
 const SEED: Record<string, ArtifactBackup> = {
-  // 技能：草稿备份有更新（Web 端自动同步，本地未同步）
+  // 技能：草稿更新（Web 自动同步）。本地未改过 → 覆盖本地只有常规层（正常追赶）
   "skill:sk_delivery": {
     key: "skill:sk_delivery",
-    draft: { slot: "draft", at: "11-26 15:40", source: "Web自动同步", device: "Web端", summary: "发货通知单查询 · Web 端最新修改", refKeys: [], eventId: "seed-draft-delivery", demo: true },
-    published: { slot: "published", at: "11-24 16:20", source: "提交审批", device: "Web端", summary: "发货通知单查询 · 企业分发成功自动备份", refKeys: [], eventId: "seed-pub-delivery", demo: true },
-    localSyncedEventId: "seed-pub-delivery",
+    localRev: 4, alignedRev: 4, localBackupAt: "11-24 09:30",
+    draft: { slot: "draft", at: "11-26 15:40", source: "Web自动同步", device: "Web端", summary: "发货通知单查询 · Web 端最新修改", refKeys: [], eventId: "seed-draft-delivery", contentRev: 5, handled: false, demo: true },
+    published: { slot: "published", at: "11-24 16:20", source: "提交审批", device: "Web端", summary: "发货通知单查询 · 企业分发成功自动备份", refKeys: [], eventId: "seed-pub-delivery", contentRev: 3, handled: true, demo: true },
     ignoredEventIds: [],
   },
-  // 技能：草稿备份有更新（供演示会话最后一轮卡片使用）
+  // 技能：草稿更新（供演示会话最后一轮卡片使用，带关联产物）
   "skill:sk_stock": {
     key: "skill:sk_stock",
-    draft: { slot: "draft", at: "11-26 16:10", source: "Web自动同步", device: "Web端", summary: "即时库存查询 · Web 端最新修改", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-draft-stock-skill", demo: true },
-    published: { slot: "published", at: "11-22 09:00", source: "提交审批", device: "Web端", summary: "即时库存查询 · 企业分发成功自动备份", refKeys: ["mcp:kdcloud_scm_stock_table", "skill:sk_delivery"], eventId: "seed-pub-stock-skill", demo: true },
-    localSyncedEventId: "seed-pub-stock-skill",
+    localRev: 4, alignedRev: 4, localBackupAt: "11-22 10:15",
+    draft: { slot: "draft", at: "11-26 16:10", source: "Web自动同步", device: "Web端", summary: "即时库存查询 · Web 端最新修改", refKeys: ["mcp:kdcloud_scm_stock_table"], eventId: "seed-draft-stock-skill", contentRev: 5, handled: false, demo: true },
+    published: { slot: "published", at: "11-22 09:00", source: "提交审批", device: "Web端", summary: "即时库存查询 · 企业分发成功自动备份", refKeys: ["mcp:kdcloud_scm_stock_table", "skill:sk_delivery"], eventId: "seed-pub-stock-skill", contentRev: 3, handled: true, demo: true },
     ignoredEventIds: [],
   },
-  // 技能：双槽均有更新（其他客户端手动备份 + 审批回写，本地均未同步）——演示两个槽位都比本地新时的提示策略
+  // 技能：一次提交审批产生两条写入，只展示时间靠后的一条 —— 此处企业分发成功备份更晚，提示来源为「企业分发成功备份」
   "skill:sk_price": {
     key: "skill:sk_price",
-    draft: { slot: "draft", at: "11-26 10:15", source: "手动上传", device: "其他客户端", summary: "价格表批量调价 · 其他客户端手动备份", refKeys: [], eventId: "seed-draft-price", demo: true },
-    published: { slot: "published", at: "11-25 18:30", source: "提交审批", device: "Web端", summary: "价格表批量调价 · 企业分发成功自动备份", refKeys: [], eventId: "seed-pub-price", demo: true },
+    localRev: 3, alignedRev: 3, localBackupAt: "11-20 14:00",
+    draft: { slot: "draft", at: "11-26 10:15", source: "手动上传", device: "其他客户端", summary: "价格表批量调价 · 提交时自动备份", refKeys: [], eventId: "seed-draft-price", contentRev: 4, handled: false, demo: true },
+    published: { slot: "published", at: "11-26 18:30", source: "提交审批", device: "Web端", summary: "价格表批量调价 · 企业分发成功自动备份", refKeys: [], eventId: "seed-pub-price", contentRev: 4, handled: false, demo: true },
     ignoredEventIds: [],
   },
-  // 智能体：企业分发成功备份有更新（审批通过回写，本地未同步）
+  // 智能体：企业分发成功备份独立成为唯一那条提示（审批通过回写）
   "agent:scm-collab-assistant": {
     key: "agent:scm-collab-assistant",
-    draft: { slot: "draft", at: "11-25 10:02", source: "企业分发提交", device: "其他客户端", summary: "供应链协同助手 · 提交时自动备份", refKeys: ["skill:sk_stock", "skill:sk_delivery"], eventId: "seed-draft-agent", demo: true },
-    published: { slot: "published", at: "11-26 14:10", source: "提交审批", device: "Web端", summary: "供应链协同助手 · 企业分发成功自动备份", refKeys: ["skill:sk_stock", "skill:sk_delivery"], eventId: "seed-pub-agent", demo: true },
-    localSyncedEventId: "seed-draft-agent",
+    localRev: 2, alignedRev: 2, localBackupAt: "11-25 10:02",
+    draft: { slot: "draft", at: "11-25 10:02", source: "企业分发提交", device: "其他客户端", summary: "供应链协同助手 · 提交时自动备份", refKeys: ["skill:sk_stock", "skill:sk_delivery"], eventId: "seed-draft-agent", contentRev: 2, handled: true, demo: true },
+    published: { slot: "published", at: "11-26 14:10", source: "提交审批", device: "Web端", summary: "供应链协同助手 · 企业分发成功自动备份", refKeys: ["skill:sk_stock", "skill:sk_delivery"], eventId: "seed-pub-agent", contentRev: 3, handled: false, demo: true },
     ignoredEventIds: [],
   },
-  // 组件：云端删除（其他端删除了云端备份，本地待「应用」）
+  // 技能：以旧覆盖新（②④ 合并支）—— 本地没改过，但云端草稿被另一端换成更旧的内容
+  "skill:sk_ar": {
+    key: "skill:sk_ar",
+    localRev: 5, alignedRev: 5, localBackupAt: "11-26 18:40",
+    draft: { slot: "draft", at: "11-26 20:10", source: "手动上传", device: "其他客户端", summary: "应收账龄分析 · 其他客户端用旧内容覆盖", refKeys: [], eventId: "seed-draft-ar", contentRev: 2, handled: false, demo: true },
+    ignoredEventIds: [],
+  },
+  // 技能：双向分叉（③）—— 本地有未备份修改，云端也有新内容
+  "skill:sk_supplier": {
+    key: "skill:sk_supplier",
+    localRev: 7, alignedRev: 4, localBackupAt: "11-24 11:00",
+    draft: { slot: "draft", at: "11-26 17:20", source: "Web自动同步", device: "Web端", summary: "供应商准入核查 · Web 端最新修改", refKeys: [], eventId: "seed-draft-supplier", contentRev: 8, handled: false, demo: true },
+    ignoredEventIds: [],
+  },
+  // 组件：云端删除（其他端删除了云端备份，本地待「应用」）—— 悬浮第二行空态展示删除来源与时间
   "mcp:kdcloud_scm_stock_table": {
     key: "mcp:kdcloud_scm_stock_table",
-    localSyncedEventId: undefined,
+    localRev: 1, alignedRev: 1,
     ignoredEventIds: [],
     deleteEvent: { eventId: "seed-del-stock", at: "11-26 16:05", device: "Web端", demo: true },
   },
   // 智能体：云端新增（Web 端新建，本设备没有该产物）
   "agent:cloud-crm-helper": {
     key: "agent:cloud-crm-helper",
-    draft: { slot: "draft", at: "11-26 11:20", source: "Web自动同步", device: "Web端", summary: "客户跟进助手 · Web 端新建", refKeys: ["skill:sk_credit"], eventId: "seed-new-agent", demo: true },
+    localRev: 1, alignedRev: 1,
+    draft: { slot: "draft", at: "11-26 11:20", source: "Web自动同步", device: "Web端", summary: "客户跟进助手 · Web 端新建", refKeys: ["skill:sk_credit"], eventId: "seed-new-agent", contentRev: 1, handled: false, demo: true },
     cloudNew: { name: "客户跟进助手（云端新增）", kind: "agent", at: "11-26 11:20", device: "Web端", demo: true },
     ignoredEventIds: [],
   },
   // 组件：云端新增（Web 端新建，本设备没有该产物）
   "mcp:cloud_sal_signature": {
     key: "mcp:cloud_sal_signature",
-    draft: { slot: "draft", at: "11-26 13:05", source: "Web自动同步", device: "Web端", summary: "订单电子签章卡片 · Web 端新建", refKeys: [], eventId: "seed-new-mcp", demo: true },
+    localRev: 1, alignedRev: 1,
+    draft: { slot: "draft", at: "11-26 13:05", source: "Web自动同步", device: "Web端", summary: "订单电子签章卡片 · Web 端新建", refKeys: [], eventId: "seed-new-mcp", contentRev: 1, handled: false, demo: true },
     cloudNew: { name: "订单电子签章卡片（云端新增）", kind: "mcp", at: "11-26 13:05", device: "Web端", demo: true },
     ignoredEventIds: [],
   },
 }
+
+type ResolveMode = "ignore" | "backup" | "apply"
 
 interface CloudBackupState {
   backups: Record<string, ArtifactBackup>
@@ -135,28 +168,30 @@ interface CloudBackupState {
   setDemoData: (enabled: boolean) => void
   setDevice: (key: string, device: DeviceName) => void
   get: (key: string) => ArtifactBackup | undefined
-  /** 写草稿槽：本地来源（手动上传 / 提交）写完即视为已同步；远端来源则产生「云端有更新」 */
-  writeDraft: (key: string, input: { source: BackupSource; device?: DeviceName; remote?: boolean; summary: string; refKeys?: string[] }) => BackupRecord
-  /** 写企业分发成功备份槽：仅审批通过；本地模拟审批写完视为已同步 */
-  writePublished: (key: string, input: { device?: DeviceName; remote?: boolean; summary: string; refKeys?: string[] }) => BackupRecord
-  /** 删除产物：清空两个槽（后台元数据由产物列表保留/移除由业务侧决定） */
+  /** 写草稿槽：本端写入视为已处理并对齐；远端写入产生「云端有更新」 */
+  writeDraft: (key: string, input: { source: BackupSource; device?: DeviceName; remote?: boolean; summary: string; refKeys?: string[]; contentRev?: number }) => BackupRecord
+  /** 写企业分发成功备份槽：仅审批通过；本端知情的回写视为已处理，远端回写可独立触发提示 */
+  writePublished: (key: string, input: { device?: DeviceName; remote?: boolean; summary: string; refKeys?: string[]; contentRev?: number }) => BackupRecord
+  /** 删除产物：清空两个槽 */
   removeArtifact: (key: string) => void
   /** 模拟其他端删除：只记事件，不动产物；本地「应用」后才删 */
   simulateRemoteDelete: (key: string, device?: DeviceName) => void
   /** 应用其他端删除：清槽 + 清事件 */
   applyDelete: (key: string) => void
-  /** 忽略某个事件版本 */
+  /** 模拟本地修改内容：本地内容版本 +1（演示双向分叉 / 本地有更新） */
+  simulateLocalEdit: (key: string) => void
+  /** 忽略某个事件版本（删除事件忽略用） */
   ignoreEvent: (key: string, eventId: string) => void
   cancelIgnore: (key: string, eventId: string) => void
   /** 云端新增的产物已「添加到本地」或被忽略：清除新增标记 */
   setCloudNewHandled: (key: string) => void
-  /** 覆盖本地后：标记已同步到该事件 */
-  markSynced: (key: string, eventId: string) => void
+  /** 处理本次云端更新：整批标记已处理；ignore 不推进对齐基线，apply 可指定采用的云端内容版本 */
+  resolveUpdate: (key: string, mode: ResolveMode, applyRev?: number) => void
   /** 按演示开关过滤后的备份视图（关闭演示时隐藏预置种子数据，保留用户真实上传） */
   visibleBackup: (key: string) => ArtifactBackup | undefined
-  /** 云端相对本地是否有更新（草稿 / 企业分发成功任一槽有新事件） */
+  /** 云端是否存在本端未处理的新写入 */
   hasUpdate: (key: string) => boolean
-  /** 返回有更新的槽位 */
+  /** 当前那一条提示对应的槽位 */
   updatedSlotOf: (key: string) => BackupSlot | undefined
 }
 
@@ -174,7 +209,9 @@ const viewOf = (b: ArtifactBackup | undefined, demoData: boolean): ArtifactBacku
 }
 
 const ensure = (state: CloudBackupState, key: string): ArtifactBackup =>
-  state.backups[key] ?? { key, ignoredEventIds: [] }
+  state.backups[key] ?? { key, localRev: 1, alignedRev: 1, ignoredEventIds: [] }
+
+const settled = (r?: BackupRecord): BackupRecord | undefined => r ? { ...r, handled: true } : undefined
 
 export const useCloudBackup = create<CloudBackupState>()(
   persist(
@@ -185,62 +222,67 @@ export const useCloudBackup = create<CloudBackupState>()(
       setDevice: () => undefined,
       get: (key) => get().backups[key],
       writeDraft: (key, input) => {
-        const device: DeviceName = input.device ?? "其他客户端"
-        const record: BackupRecord = {
-          slot: "draft", at: stamp(), source: input.source, device,
-          summary: input.summary, refKeys: input.refKeys ?? [], eventId: nextEventId(),
-        }
+        let result!: BackupRecord
         set((state) => {
           const prev = ensure(state, key)
+          // 远端写入默认是一份本地没见过的新内容；显式传入与本地相同的 contentRev 时静默对齐（内容相同不提示）
+          const contentRev = input.contentRev ?? (input.remote ? prev.localRev + 1 : prev.localRev)
+          const handled = !input.remote || contentRev === prev.localRev
+          const record: BackupRecord = {
+            slot: "draft", at: stamp(), source: input.source, device: input.device ?? "其他客户端",
+            summary: input.summary, refKeys: input.refKeys ?? [], eventId: nextEventId(), contentRev, handled,
+          }
+          result = record
+          // 本端「备份到云端」= 以本地为准：本次所有云端更新一并收干净，并推进对齐基线
           return {
             backups: {
               ...state.backups,
               [key]: {
                 ...prev,
                 draft: record,
-                // 本地来源写完即已同步；远端来源保留旧同步点 → 触发「云端有更新」
-                localSyncedEventId: input.remote ? prev.localSyncedEventId : record.eventId,
-                deleteEvent: undefined,
+                published: input.remote ? prev.published : settled(prev.published),
+                alignedRev: input.remote ? prev.alignedRev : prev.localRev,
+                localBackupAt: input.remote ? prev.localBackupAt : record.at,
+                deleteEvent: input.remote ? prev.deleteEvent : undefined,
               },
             },
           }
         })
-        return record
+        return result
       },
       writePublished: (key, input) => {
-        const device: DeviceName = input.device ?? "Web端"
-        const record: BackupRecord = {
-          slot: "published", at: stamp(), source: "提交审批", device,
-          summary: input.summary, refKeys: input.refKeys ?? [], eventId: nextEventId(),
-        }
+        let result!: BackupRecord
         set((state) => {
           const prev = ensure(state, key)
-          return {
-            backups: {
-              ...state.backups,
-              [key]: {
-                ...prev,
-                published: record,
-                localSyncedEventId: input.remote ? prev.localSyncedEventId : record.eventId,
-              },
-            },
+          const record: BackupRecord = {
+            slot: "published", at: stamp(), source: "提交审批", device: input.device ?? "Web端",
+            summary: input.summary, refKeys: input.refKeys ?? [], eventId: nextEventId(),
+            contentRev: input.contentRev ?? prev.localRev, handled: !input.remote,
           }
+          result = record
+          return { backups: { ...state.backups, [key]: { ...prev, published: record } } }
         })
-        return record
+        return result
       },
-      removeArtifact: (key) => set((state) => ({ backups: { ...state.backups, [key]: { ...ensure(state, key), draft: undefined, published: undefined, deleteEvent: undefined, localSyncedEventId: undefined } } })),
+      removeArtifact: (key) => set((state) => ({
+        backups: { ...state.backups, [key]: { ...ensure(state, key), draft: undefined, published: undefined, deleteEvent: undefined, localBackupAt: undefined } },
+      })),
       simulateRemoteDelete: (key, device = "Web端") => set((state) => {
         const prev = ensure(state, key)
         return {
           backups: {
             ...state.backups,
-            [key]: { ...prev, draft: undefined, published: undefined, deleteEvent: { eventId: nextEventId(), at: stamp(), device } },
+            [key]: { ...prev, draft: undefined, published: undefined, localBackupAt: undefined, deleteEvent: { eventId: nextEventId(), at: stamp(), device } },
           },
         }
       }),
       applyDelete: (key) => set((state) => {
         const prev = ensure(state, key)
-        return { backups: { ...state.backups, [key]: { ...prev, deleteEvent: undefined, localSyncedEventId: undefined } } }
+        return { backups: { ...state.backups, [key]: { ...prev, deleteEvent: undefined, localBackupAt: undefined } } }
+      }),
+      simulateLocalEdit: (key) => set((state) => {
+        const prev = ensure(state, key)
+        return { backups: { ...state.backups, [key]: { ...prev, localRev: prev.localRev + 1 } } }
       }),
       ignoreEvent: (key, eventId) => set((state) => {
         const prev = ensure(state, key)
@@ -252,34 +294,50 @@ export const useCloudBackup = create<CloudBackupState>()(
         return { backups: { ...state.backups, [key]: { ...prev, ignoredEventIds: prev.ignoredEventIds.filter((x) => x !== eventId) } } }
       }),
       setCloudNewHandled: (key) => set((state) => ({ backups: { ...state.backups, [key]: { ...ensure(state, key), cloudNew: undefined } } })),
-      markSynced: (key, eventId) => set((state) => ({ backups: { ...state.backups, [key]: { ...ensure(state, key), localSyncedEventId: eventId } } })),
+      resolveUpdate: (key, mode, applyRev) => set((state) => {
+        const prev = ensure(state, key)
+        const nextRev = mode === "apply" && applyRev !== undefined ? applyRev : prev.localRev
+        return {
+          backups: {
+            ...state.backups,
+            [key]: {
+              ...prev,
+              draft: settled(prev.draft),
+              published: settled(prev.published),
+              localRev: nextRev,
+              // 「忽略」不算与云端对齐，不推进基线；之后覆盖本地仍按「本地有更新」提醒
+              alignedRev: mode === "ignore" ? prev.alignedRev : nextRev,
+              localBackupAt: mode === "backup" ? stamp() : prev.localBackupAt,
+            },
+          },
+        }
+      }),
       visibleBackup: (key) => viewOf(get().backups[key], get().demoData),
       hasUpdate: (key) => {
         const b = viewOf(get().backups[key], get().demoData)
-        if (!b) return false
-        return (["draft", "published"] as const).some((slot) => {
-          const record = b[slot]
-          return !!record && record.eventId !== b.localSyncedEventId && !b.ignoredEventIds.includes(record.eventId)
-        })
+        return !!b && updatedSlotOfBackup(b) !== undefined
       },
       updatedSlotOf: (key) => {
         const b = viewOf(get().backups[key], get().demoData)
         return b ? updatedSlotOfBackup(b) : undefined
       },
     }),
-    { name: "proto-cloud-backup", version: 3, partialize: (state) => ({ backups: state.backups, demoData: state.demoData }),
+    {
+      name: "proto-cloud-backup", version: 4,
+      partialize: (state) => ({ backups: state.backups, demoData: state.demoData }),
       migrate: (persisted) => {
-        // v1 的问题：localStorage 里存的是旧版种子（缺 demo 标记、缺新增演示场景），且整体替换 SEED。
-        // v2：种子文案更新（提交审批 / 企业分发成功自动备份）。迁移时演示种子记录（seed- 事件）以最新 SEED 为准，
-        // 用户真实操作产生的备份记录（非 seed- 事件）原样保留，保证「演示模拟数据」开关与最新演示文案都生效。
+        // v3 及更早：判定基于 localSyncedEventId 单点，且种子数据会覆盖新演示数据。
+        // v4：以最新 SEED 为唯一演示基准；用户真实操作产生的备份记录（非 seed- 事件）保留并补齐新字段。
         const state = (persisted ?? {}) as Partial<Pick<CloudBackupState, "backups" | "demoData">>
         const seed = structuredClone(SEED)
         const backups: Record<string, ArtifactBackup> = { ...seed }
         const isSeedEvent = (id?: string) => !!id && id.startsWith("seed-")
+        const norm = (r: BackupRecord | undefined, baseRev: number): BackupRecord | undefined =>
+          r ? { ...r, contentRev: r.contentRev ?? baseRev, handled: r.handled ?? true } : undefined
         for (const [key, b] of Object.entries(state.backups ?? {})) {
-          const base = seed[key] ?? { key, ignoredEventIds: [] as string[] }
-          const draft = b.draft && !isSeedEvent(b.draft.eventId) ? b.draft : base.draft
-          const published = b.published && !isSeedEvent(b.published.eventId) ? b.published : base.published
+          const base: ArtifactBackup = seed[key] ?? { key, localRev: 1, alignedRev: 1, ignoredEventIds: [] }
+          const draft = b.draft && !isSeedEvent(b.draft.eventId) ? norm(b.draft, base.localRev) : base.draft
+          const published = b.published && !isSeedEvent(b.published.eventId) ? norm(b.published, base.localRev) : base.published
           const keptReal = (b.draft && !isSeedEvent(b.draft.eventId)) || (b.published && !isSeedEvent(b.published.eventId))
           backups[key] = {
             ...base,
@@ -287,12 +345,15 @@ export const useCloudBackup = create<CloudBackupState>()(
             published,
             deleteEvent: b.deleteEvent && !isSeedEvent(b.deleteEvent.eventId) ? b.deleteEvent : base.deleteEvent,
             cloudNew: b.cloudNew?.demo ? base.cloudNew : (b.cloudNew ?? base.cloudNew),
-            localSyncedEventId: keptReal ? b.localSyncedEventId : base.localSyncedEventId,
+            localRev: base.localRev,
+            alignedRev: keptReal ? base.localRev : base.alignedRev,
+            localBackupAt: keptReal ? b.localBackupAt : base.localBackupAt,
             ignoredEventIds: b.ignoredEventIds ?? base.ignoredEventIds,
           }
         }
         return { backups, demoData: state.demoData ?? true }
-      } },
+      },
+    },
   ),
 )
 
@@ -301,16 +362,26 @@ export const deletePending = (b?: ArtifactBackup) =>
   !!b?.deleteEvent && !b.ignoredEventIds.includes(b.deleteEvent.eventId)
 
 /**
- * 云端相对本地有更新的槽位（方案2）：两个槽位都比本地新时，先提示时间最近的一份，
- * 用户处理（覆盖本地 / 忽略）后重新评估，另一份若仍新则再提示。
+ * 当前那一条「云端有更新」对应的槽位：
+ * 两个槽平权参与，取本端未处理（handled=false、未忽略）中云端写入时间最新的一条。
+ * 由此天然满足：始终一条提示、一次提交两条写入只展示靠后一条、处理前又来新写入就地更新为最新一条。
  */
 export const updatedSlotOfBackup = (b: ArtifactBackup): BackupSlot | undefined => {
   const candidates = (["draft", "published"] as const)
     .map((slot) => ({ slot, record: b[slot] }))
     .filter((x): x is { slot: BackupSlot; record: BackupRecord } =>
-      !!x.record && x.record.eventId !== b.localSyncedEventId && !b.ignoredEventIds.includes(x.record.eventId))
+      !!x.record && !x.record.handled && !b.ignoredEventIds.includes(x.record.eventId))
     .sort((a, c) => c.record.at.localeCompare(a.record.at))
   return candidates[0]?.slot
+}
+
+/** 覆盖本地二次确认的警示层：云端这份是否比本地旧（用内容版本，不用备份时间）、以及是否要出警示 */
+export interface ApplyWarning { show: boolean; older: boolean }
+export const applyWarningOf = (b: ArtifactBackup, record: BackupRecord): ApplyWarning => {
+  const older = record.contentRev < b.localRev
+  // 「本地当前内容在云端两槽均无同一份副本」在覆盖式双槽里等价于：上次对齐后本地又改过且未再对齐
+  const localHasUpdate = b.alignedRev !== b.localRev
+  return { show: older || localHasUpdate, older }
 }
 
 /** 供非 React 代码（services）同步删云槽 */

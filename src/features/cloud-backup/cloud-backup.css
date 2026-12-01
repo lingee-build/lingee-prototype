@@ -238,14 +238,45 @@
   background: var(--neutral-100, #f2f2f2);
   border-color: var(--primary-200, rgb(160, 180, 255));
 }
-/* 已备份状态：静态、不可点击的次要样式 */
-[data-slot="render-card-backup"][data-state="done"] {
-  cursor: default;
-  color: var(--neutral-500, rgba(0, 0, 0, 0.45));
-  background: transparent;
-  border-color: transparent;
+/* 角标上的来源标识：草稿 / 企业分发成功备份 */
+.cloud-badge-source {
+  margin-left: 2px;
+  padding-left: 6px;
+  border-left: 1px solid rgba(73, 93, 255, 0.24);
+  color: var(--neutral-500);
+  font-size: 11px;
 }
-[data-slot="render-card-backup"][data-state="done"]:hover {
-  background: transparent;
-  border-color: transparent;
+
+/* 「备份到云端」按钮悬浮：固定两行 */
+.cloud-hover-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* 覆盖本地二次确认：常规层 + 条件警示层 */
+.cloud-apply-dialog { min-width: 420px; }
+.cloud-apply-layer {
+  padding: 10px 12px;
+  border: 1px solid var(--neutral-130);
+  border-radius: 10px;
+  background: var(--surface-base);
+  color: var(--text-base);
+  font-size: 13px;
+  line-height: 20px;
+}
+.cloud-apply-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--orange-200);
+  border-radius: 10px;
+  background: var(--orange-50);
+  color: var(--orange-600);
+  font-size: 12px;
+  line-height: 18px;
 }

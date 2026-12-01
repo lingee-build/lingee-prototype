@@ -11,7 +11,7 @@ import { McpAppDetailDialog } from "@/features/mcp-app-detail/McpAppDetailDialog
 import { matchCategory, statusColor, statusKey } from "@/features/mcp-app-detail/status"
 import { McpAppCardActions } from "./McpAppCardActions"
 import { McpAppUploadDialog } from "./McpAppUploadDialog"
-import { CloudBadge, LastBackupHint } from "@/features/cloud-backup/CloudBackupSection"
+import { CloudBadge } from "@/features/cloud-backup/CloudBackupSection"
 
 /**
  * 业务组件开发页：卡片列表 + 状态页签（暂存 / 待审核 / 已发布 / 已驳回）+ 搜索。
@@ -92,7 +92,6 @@ export function McpAppDevPage() {
               children={
                 <div className="flex items-center justify-between gap-2 px-1 pt-1">
                   <CloudBadge kind="mcp" id={app.appCode} onOpen={() => dialog.show(() => <McpAppDetailDialog app={app} />)} />
-                  <LastBackupHint kind="mcp" id={app.appCode} />
                 </div>
               }
               action={<McpAppCardActions app={app} onChanged={refresh} />}
