@@ -7,7 +7,6 @@ import { agentService } from "@/services"
 import { canWithdraw, useAgentActions } from "@/features/agent-actions/use-agent-actions"
 import { testBlockOf, useEnvScenario } from "@/features/env-source/env-scenario"
 import { AgentConfigPanel, type AgentConfigHandle } from "@/features/agent-config/AgentConfigPanel"
-import { MoreMenu } from "@/features/dev-agent/DevAgentTabs"
 import { DevStatusTag } from "@/features/dev-agent/parts"
 import { useDevAgentActions } from "@/features/dev-agent/actions"
 import { TeamConfigView } from "@/features/dev-agent/TeamDialogs"
@@ -40,12 +39,11 @@ export function AgentDrawer(props: { id: string; working: boolean }) {
     <div className="agent-config-drawer size-full h-full flex flex-col bg-background-page" data-testid="locked-config">
       <div className="shrink-0 px-5 pt-3 flex items-center gap-2">
         <span className="flex min-w-0 flex-col">
-          <span className="flex min-w-0 items-center gap-2"><span className="text-[16px] leading-6 font-semibold text-text-strong truncate">{agent.name}</span><DevStatusTag id={agent.id} /></span>
+          <span className="flex min-w-0 items-center gap-2"><span className="text-[16px] leading-6 font-semibold text-text-strong truncate">{agent.name}</span><DevStatusTag id={agent.id} withVersion /></span>
           <span className="text-[12px] leading-[16px] text-[var(--text-tile-desc)] font-medium truncate" title={agent.id}>{agent.id}</span>
         </span>
         <span className="ml-auto flex items-center gap-1">
-          <BrandButton variant="primary" size="normal" icon="submit-upload" disabled={props.working} onClick={() => void devActions.publish(agent.id)}>发布</BrandButton>
-          <MoreMenu onRecords={() => void devActions.records(agent.id)} />
+          <BrandButton variant="primary" size="normal" icon="submit-upload" disabled={props.working} onClick={() => void devActions.publish(agent.id)}>提交</BrandButton>
         </span>
       </div>
       <div className="relative flex-1 min-h-0 overflow-y-auto p-5">

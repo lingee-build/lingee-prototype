@@ -8,7 +8,7 @@ import { useAgentActions } from "@/features/agent-actions/use-agent-actions"
 import { AgentConfigPanel } from "./AgentConfigPanel"
 import { AgentChangedAlert, AgentStatusTag } from "./AgentStatusTag"
 import { pickAvatar } from "./form"
-import { CodeTags } from "@/features/dev-agent/parts"
+import { CodeTags, DevStatusTag } from "@/features/dev-agent/parts"
 import { useDevAgentActions } from "@/features/dev-agent/actions"
 
 /**
@@ -54,7 +54,7 @@ export function AgentDetailDialog(props: { agent: Agent; onChanged?: () => void;
                       <span className="text-[17px] font-[600] leading-[22px] text-text-strong truncate" title={agent.name}>
                         {agent.name}
                       </span>
-                      {!isDev && <AgentStatusTag agent={agent} />}
+                      {isDev ? <DevStatusTag id={agent.id} withVersion /> : <AgentStatusTag agent={agent} />}
                     </div>
                     <CodeTags code={agent.id} tags={agent.tags} />
                   </div>

@@ -80,16 +80,20 @@ export function DescQuestions(props: { desc: string; questions: string[]; onChat
   const qs = props.questions.filter((x) => x.trim())
   const empty = <span className="text-text-weak">未填写</span>
   return (
-    <div className="agent-display-overview">
-      <dl className="agent-config-surface agent-info-list">
-        <InfoRow label="功能描述">{props.desc || empty}</InfoRow>
-        <InfoRow label="示例问法">{qs.length ? <div className="flex flex-col gap-1.5">{qs.map((q) => (
+    <>
+      <section className="agent-display-group" data-testid="desc-section">
+        <h3 className="agent-config-section-title">功能描述</h3>
+        <div className="agent-config-surface text-[14px] leading-[22px] text-text-strong">{props.desc || empty}</div>
+      </section>
+      <section className="agent-display-group" data-testid="questions-section">
+        <h3 className="agent-config-section-title">示例问法</h3>
+        <div className="agent-config-surface text-[14px] leading-[22px] text-text-strong">{qs.length ? <div className="flex flex-col gap-1.5">{qs.map((q) => (
           <span key={q} className="flex items-center gap-1">
             <ExampleQuestion text={q} />
             {props.onChat && <button type="button" aria-label="发起对话" title="发起对话" data-testid="question-chat" onClick={() => props.onChat!(q)} className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent text-[#495DFF] hover:bg-[rgba(73,93,255,0.08)]"><Icon name="chat" size="small" /></button>}
           </span>
-        ))}</div> : empty}</InfoRow>
-      </dl>
-    </div>
+        ))}</div> : empty}</div>
+      </section>
+    </>
   )
 }

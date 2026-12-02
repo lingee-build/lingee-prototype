@@ -35,6 +35,8 @@ export interface TileProps extends HTMLAttributes<HTMLDivElement> {
   desc?: string
   /** 卡片状态（右下角） */
   status?: TileStatus
+  /** 覆盖状态文案（颜色仍按 status） */
+  statusLabel?: string
   /** 驳回原因，status 为 rejected 时悬停状态可见 */
   reason?: string
   /** 右上角操作插槽，如三点菜单 */
@@ -63,6 +65,7 @@ export function Tile({
   name,
   desc,
   status,
+  statusLabel,
   reason,
   action,
   footer,
@@ -139,12 +142,12 @@ export function Tile({
               <Tooltip value={t("ui.tile.rejectionReason", { reason })} placement="top" gutter={4}>
                 <span data-slot="tile-status" data-status={status} onClick={(e) => e.stopPropagation()}>
                   <Icon name="info" data-slot="tile-status-icon" />
-                  {t(`ui.tile.status.${status}`)}
+                  {statusLabel ?? t(`ui.tile.status.${status}`)}
                 </span>
               </Tooltip>
             ) : (
               <span data-slot="tile-status" data-status={status}>
-                {t(`ui.tile.status.${status}`)}
+                {statusLabel ?? t(`ui.tile.status.${status}`)}
               </span>
             ))}
         </div>

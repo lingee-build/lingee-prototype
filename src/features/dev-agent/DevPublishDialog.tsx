@@ -119,9 +119,9 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
     ? (agent.team?.steps ?? []).map((x) => { const a = lookup(x.agentId); return { key: x.agentId, icon: a ? <img src={publicUrl(a.avatar)} alt="" className="size-9 rounded-full" /> : null, name: a?.name ?? x.agentId, desc: x.duty, tag: agent.team?.captain === x.agentId ? "组长" : undefined } })
     : (agent.devTools ?? []).map((id) => ({ key: id, icon: <span className="flex size-9 items-center justify-center rounded-[10px] bg-[rgba(73,93,255,0.08)] text-[15px] text-[#495DFF]">{devToolName(id).slice(0, 1)}</span>, name: devToolName(id), desc: DEV_TOOLS.find((t) => t.id === id)?.desc ?? "", tag: undefined }))
   return (
-    <Dialog title={`发布${isTeam ? "开发智能体团队" : "开发智能体"}`} fit className="w-[640px] !max-w-[92vw] !rounded-[24px] overflow-hidden">
+    <Dialog title={`提交${isTeam ? "开发智能体团队" : "开发智能体"}`} fit className="w-[640px] !max-w-[92vw] !rounded-[24px] overflow-hidden">
       <div className="flex max-h-[80vh] flex-col gap-5 overflow-y-auto px-6 pb-6" data-testid="dev-publish-dialog">
-        <Stepper step={step} />
+        <div className="sticky top-0 z-10 -mx-6 bg-[var(--surface-raised-stronger-non-alpha,#fff)] px-6 pb-1"><Stepper step={step} /></div>
         {step === 1 && (
           <>
             <div className="flex items-center gap-3">
@@ -171,6 +171,14 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
                 {tenantPending && <BrandButton variant="text" size="small" onClick={() => { const r = store.records.find((x) => x.agentId === agent.id && x.scope === "tenant"); if (r) store.withdraw(r.id) }}>撤回审核</BrandButton>}
               </span>}
             </div>
+            <div className="flex flex-col gap-2" data-testid="publish-note">
+              <span className="flex items-center justify-between text-[14px] font-medium text-text-strong">
+                <span>发布说明<span className="ml-0.5 text-[var(--red-600,#d93026)]">*</span></span>
+                <span className="text-[12px] font-normal text-text-weak">{note.length}/500</span>
+              </span>
+              <textarea value={note} maxLength={500} rows={3} onChange={(e) => setNote(e.currentTarget.value)} placeholder="说明本次版本的主要变更，便于审核人与使用者了解"
+                className="resize-none rounded-[12px] border border-[var(--border-weak-base)] bg-transparent px-3 py-2 text-[13px] leading-[20px] text-text-strong outline-none focus:border-[#495DFF]" />
+            </div>
           </>
         )}
         {step === 2 && (
@@ -199,7 +207,7 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
         <div className="flex justify-end gap-3">
           {step === 1 && <>
             <BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>取消</BrandButton>
-            <BrandButton variant="primary" size="normal" disabled={!!blockReason} onClick={() => setStep(2)}>下一步</BrandButton>
+            <BrandButton variant="primary" size="normal" disabled={!!blockReason || !note.trim()} onClick={() => setStep(2)}>下一步</BrandButton>
           </>}
           {step === 2 && <>
             <BrandButton variant="auxiliary" size="normal" disabled={checking} onClick={() => setStep(1)}>上一步</BrandButton>

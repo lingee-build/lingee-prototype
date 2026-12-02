@@ -158,7 +158,6 @@ export function SkillDevPage() {
       title={t("kcode.skillDev.pageTitle")}
       searchWrapperStyle={{ background: "color-mix(in srgb, var(--surface-raised-stronger-non-alpha) 64%, transparent)", width: 220 }}
       addLabel={t("kcode.skillDev.action.new")}
-      addVariant="secondary"
       onAdd={() => startSession("/kingdee-skill-creator ")}
       addBeforeAction={
         <>

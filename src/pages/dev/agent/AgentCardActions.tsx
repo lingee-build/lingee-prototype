@@ -8,7 +8,6 @@ import { DOT_BUTTON } from "@/features/dev-page/DevPageLayout"
 import { canRemove, canWithdraw, useAgentActions, type AgentBusy } from "@/features/agent-actions/use-agent-actions"
 import { cx } from "@/lib/cx"
 import { useDevAgentActions } from "@/features/dev-agent/actions"
-import { useDevAgents } from "@/stores/dev-agents"
 
 const Spinner = () => (
   <span
@@ -30,7 +29,6 @@ export function AgentCardActions(props: { agent: Agent; onChanged: () => void })
   const dev = useDevAgentActions(props.onChanged)
   const isTeam = agent.purpose === "devTeam"
   const isDev = agent.purpose === "dev" || isTeam
-  const usable = useDevAgents((s) => s.records.some((r) => r.agentId === agent.id && r.scope === "personal" && !!r.activeVersion && !r.revoked))
 
   useEffect(() => {
     if (!busy) setOpen(false)
@@ -68,12 +66,13 @@ export function AgentCardActions(props: { agent: Agent; onChanged: () => void })
             {item("edit-doc-16", t("kcode.agentDev.menu.edit"), () => (isDev ? dev.edit(agent) : actions.edit(agent)))}
             {isDev ? (
               <>
-                {item("test-flask", "调试", () => void dev.debug(agent.id))}
-                {item("checklist", <EvaluationLabel />, () => (isTeam ? void dev.openDetail(agent.id, "eval") : navigate(`/dev/agent/${encodeURIComponent(agent.id)}/evaluation`, { state: { evaluationOnboarding: true } })))}
-                {item("submit-upload", "发布", () => void dev.publish(agent.id))}
-                {item("git-history", "发布记录", () => void dev.records(agent.id))}
-                {usable && !isTeam && item("play-circle", "使用", () => dev.use(agent.id))}
-                {!isTeam && item("export", "导出", () => void actions.export(agent))}
+                {item("checklist", <EvaluationLabel />, () => dev.evaluate(agent))}
+                {item("submit-upload", "提交", () => void dev.publish(agent.id))}
+                {item("export", "导出", () => dev.exportPkg(agent))}
+                <DropdownMenu.Item onSelect={() => dev.uninstall(agent)} className="group/delete flex items-center cursor-pointer gap-1" variant="destructive">
+                  <Icon name="trash-16" size="small" className="group-hover/delete:text-[var(--text-on-error-base)]" />
+                  <span className="group-hover/delete:text-[var(--text-on-error-base)]">卸载</span>
+                </DropdownMenu.Item>
               </>
             ) : (
               <>
@@ -85,7 +84,7 @@ export function AgentCardActions(props: { agent: Agent; onChanged: () => void })
               </>
             )}
             {!isDev && canWithdraw(agent) && item("undo", t("kcode.agentDev.action.withdraw"), () => actions.withdraw(agent), "withdraw")}
-            {canRemove(agent) && (
+            {!isDev && canRemove(agent) && (
               <DropdownMenu.Item onSelect={() => actions.remove(agent)} className="group/delete flex items-center cursor-pointer gap-1" variant="destructive">
                 <Icon name="trash-16" size="small" className="group-hover/delete:text-[var(--text-on-error-base)]" />
                 <span className="group-hover/delete:text-[var(--text-on-error-base)]">{t("kcode.agentDev.menu.delete")}</span>

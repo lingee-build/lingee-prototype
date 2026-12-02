@@ -2,7 +2,7 @@ import { useState } from "react"
 import { Icon, Tag } from "@/ui"
 import type { AgentPurpose } from "@/mock/fixtures/dev"
 import { RECORD_STATUS_LABEL, recordStatus, useDevAgents, type PublishRecord } from "@/stores/dev-agents"
-import { ASSET_STATUS_LABEL, assetStatus, tenantFlag } from "./use-dev-agent"
+import { DEV_LIFECYCLE_LABEL, DEV_LIFECYCLE_TAG, devLifecycle, devVersion } from "./use-dev-agent"
 
 /** 智能体用途标识 */
 export function PurposeTag(props: { purpose?: AgentPurpose; className?: string }) {
@@ -62,15 +62,20 @@ export function QuestionList(props: { items: string[] }) {
   )
 }
 
-/** 开发智能体 / 团队的状态标签：资产状态，租户级审核中或被驳回时追加 */
-export function DevStatusTag(props: { id: string }) {
-  const s = useDevAgents()
-  const st = assetStatus(s, props.id)
-  const flag = tenantFlag(s.records, props.id)
+/** 版本号标签：卡片、详情、编辑页共用 */
+export function DevVersionTag(props: { id: string }) {
+  const records = useDevAgents((s) => s.records)
+  return <span className="shrink-0 rounded-[4px] border border-[var(--border-weak-base)] px-1.5 text-[12px] font-normal leading-[20px] text-text-weak" data-testid="dev-version">V{devVersion(records, props.id)}</span>
+}
+/** 开发智能体 / 团队的状态标签：未提交 / 审核中 / 空间发布 / 租户发布 / 已驳回 */
+export function DevStatusTag(props: { id: string; withVersion?: boolean }) {
+  const records = useDevAgents((s) => s.records)
+  const st = devLifecycle(records, props.id)
+  const reason = st === "rejected" ? records.find((r) => r.agentId === props.id && r.pending?.state === "rejected")?.pending?.reason : undefined
   return (
-    <span className="flex shrink-0 items-center gap-1" data-testid="dev-status-tag">
-      <Tag type={st === "draft" ? "normal" : st === "updated" ? "primary" : "success"}>{ASSET_STATUS_LABEL[st]}</Tag>
-      {flag && <Tag type={flag === "pending" ? "warning" : "error"}>{flag === "pending" ? "租户审核中" : "租户已驳回"}</Tag>}
+    <span className="flex shrink-0 items-center gap-1 whitespace-nowrap" data-testid="dev-status-tag" title={reason ? `驳回原因：${reason}` : undefined}>
+      {props.withVersion && <DevVersionTag id={props.id} />}
+      <Tag type={DEV_LIFECYCLE_TAG[st]} style={{ whiteSpace: "nowrap", flexShrink: 0 }}>{DEV_LIFECYCLE_LABEL[st]}</Tag>
     </span>
   )
 }

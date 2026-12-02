@@ -105,6 +105,26 @@ export function assetStatus(s: { records: PublishRecord[]; versions: Record<stri
   const last = vs[vs.length - 1]
   return last && last.rev !== (s.draftRev[id] ?? 0) ? "updated" : "published"
 }
+/** 开发智能体 / 团队状态：未提交 / 审核中 / 空间发布 / 租户发布 / 已驳回 */
+export type DevLifecycle = "unsubmitted" | "reviewing" | "space" | "tenant" | "rejected"
+export const DEV_LIFECYCLE_LABEL: Record<DevLifecycle, string> = { unsubmitted: "未提交", reviewing: "审核中", space: "空间发布", tenant: "租户发布", rejected: "已驳回" }
+export const DEV_LIFECYCLE_TAG = { unsubmitted: "normal", reviewing: "warning", space: "primary", tenant: "success", rejected: "error" } as const
+/** 优先级：审核中 > 已驳回 > 租户发布 > 空间发布 > 未提交 */
+export function devLifecycle(records: PublishRecord[], id: string): DevLifecycle {
+  const list = records.filter((r) => r.agentId === id && r.scope !== "personal")
+  const live = (r: PublishRecord) => !!r.activeVersion && !r.revoked
+  if (list.some((r) => r.pending?.state === "reviewing")) return "reviewing"
+  if (list.some((r) => r.pending?.state === "rejected")) return "rejected"
+  if (list.some((r) => r.scope === "tenant" && live(r))) return "tenant"
+  if (list.some((r) => r.scope === "team" && live(r))) return "space"
+  return "unsubmitted"
+}
+/** 展示用版本号：云端生效版本 > 待审版本 > 首个版本 1.0.0 */
+export function devVersion(records: PublishRecord[], id: string) {
+  const list = records.filter((r) => r.agentId === id && r.scope !== "personal")
+  const live = list.filter((r) => r.activeVersion && !r.revoked).map((r) => r.activeVersion!).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0]
+  return live ?? list.find((r) => r.pending)?.pending?.version ?? "1.0.0"
+}
 /** 租户级发布范围的状态：待审核 / 已驳回（已生效不单独提示） */
 export function tenantFlag(records: PublishRecord[], id: string): "pending" | "rejected" | undefined {
   const r = records.find((x) => x.agentId === id && x.scope === "tenant")

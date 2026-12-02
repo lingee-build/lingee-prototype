@@ -5,7 +5,8 @@ import type { Agent } from "@/mock/fixtures/dev"
 import { AgentDetailDialog } from "@/features/agent-config/AgentDetailDialog"
 import { availableAgents, useDevAgents, type PublishScope } from "@/stores/dev-agents"
 import { DevPublishDialog } from "./DevPublishDialog"
-import { PublishRecordsDialog } from "./DevAgentTabs"
+import { useNavigate } from "react-router"
+import { exportArtifactPackage } from "@/features/artifact-config/package-export"
 import { DevDebugDialog } from "./DevDebugDialog"
 import { TeamDebugDialog, TeamDetailDialog } from "./TeamDialogs"
 import { mineSync, useStartDevSession } from "./use-dev-agent"
@@ -18,6 +19,7 @@ export function useDevAgentActions(onChanged?: () => void) {
   const client = useQueryClient()
   const startDevSession = useStartDevSession()
   const editSession = useEditSession()
+  const navigate = useNavigate()
   const changed = () => {
     void client.invalidateQueries({ queryKey: ["agents"] })
     onChanged?.()
@@ -45,9 +47,39 @@ export function useDevAgentActions(onChanged?: () => void) {
         { closeOnOverlayClick: false },
       )
     },
-    async records(id: string) {
-      const agent = await fresh(id)
-      if (agent) dialog.show(() => <PublishRecordsDialog agent={agent} />)
+    /** 评测：开发智能体进评测页，团队打开详情的评测页签 */
+    evaluate(agent: Agent) {
+      if (agent.purpose === "devTeam") return void actions.openDetail(agent.id, "eval")
+      dialog.close()
+      navigate(`/dev/agent/${encodeURIComponent(agent.id)}/evaluation`, { state: { evaluationOnboarding: true } })
+    },
+    exportPkg(agent: Agent) {
+      void exportArtifactPackage("agent", agent.id)
+    },
+    /** 卸载：移除源资产；审核中不可卸载，已发布的范围一并下架 */
+    uninstall(agent: Agent) {
+      const s = useDevAgents.getState()
+      const label = agent.purpose === "devTeam" ? "开发智能体团队" : "开发智能体"
+      if (s.records.some((r) => r.agentId === agent.id && r.pending?.state === "reviewing")) return void showToast({ variant: "warning", title: "审核中，暂不可卸载" })
+      const live = s.records.some((r) => r.agentId === agent.id && r.scope !== "personal" && r.activeVersion && !r.revoked)
+      dialog.show(() => (
+        <ConfirmDialog
+          variant="danger"
+          title={`卸载${label}「${agent.name}」？`}
+          description={live ? "该资产已发布，卸载后将从空间 / 租户下架，已安装的用户不能再开启新会话。此操作不可恢复。" : "卸载后将删除该资产及其配置，此操作不可恢复。"}
+          confirmText="卸载"
+          cancelText="取消"
+          onConfirm={() => {
+            s.records.filter((r) => r.agentId === agent.id).forEach((r) => s.revoke(r.id))
+            s.uninstall(agent.id)
+            void agentService.remove(agent.id).then(() => {
+              dialog.close()
+              changed()
+              showToast({ variant: "success", title: "已卸载" })
+            })
+          }}
+        />
+      ))
     },
     async debug(id: string) {
       const agent = await fresh(id)

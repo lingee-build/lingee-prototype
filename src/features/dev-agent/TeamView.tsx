@@ -56,7 +56,7 @@ const Section = (props: { title: string; children: ReactNode }) => (
   </section>
 )
 
-function Overview(props: { m: TeamModel; onTrigger?: (q: string) => void }) {
+function Overview(props: { m: TeamModel; status?: ReactNode; onTrigger?: (q: string) => void }) {
   const { lookup } = useAgentLookup()
   return (
     <div className="agent-basic-info flex flex-col gap-4" data-testid="team-overview">
@@ -67,6 +67,7 @@ function Overview(props: { m: TeamModel; onTrigger?: (q: string) => void }) {
             <span className="text-[17px] font-semibold text-text-strong">{props.m.name}</span>
             {props.m.badge && <span className="rounded-[4px] border border-[rgba(73,93,255,0.3)] px-1.5 text-[12px] leading-[20px] text-[#495DFF]">{props.m.badge}</span>}
             {props.m.version && <span className="rounded-[4px] border border-[var(--border-weak-base)] px-1.5 text-[12px] leading-[20px] text-text-weak">V{props.m.version}</span>}
+            {props.status}
           </span>
           <CodeTags code={props.m.id} tags={props.m.tags} />
         </div>
@@ -130,7 +131,7 @@ function Flows(props: { m: TeamModel }) {
 }
 
 /** 开发智能体团队展示：概览 / 开发流程（/ 评测）。详情弹窗、编辑页右侧、开发能力管理共用 */
-export function TeamView(props: { m: TeamModel; head?: ReactNode; evaluation?: ReactNode; initialTab?: string; onTrigger?: (q: string) => void }) {
+export function TeamView(props: { m: TeamModel; status?: ReactNode; head?: ReactNode; evaluation?: ReactNode; initialTab?: string; onTrigger?: (q: string) => void }) {
   const [tab, setTab] = useState(props.initialTab === "eval" && props.evaluation ? "eval" : "overview")
   return (
     <div className="agent-config-panel agent-detail-cards flex flex-col gap-5">
@@ -138,7 +139,7 @@ export function TeamView(props: { m: TeamModel; head?: ReactNode; evaluation?: R
         <SegmentedControl value={tab} onChange={setTab} items={[{ value: "overview", label: "概览" }, { value: "flow", label: "开发流程" }, ...(props.evaluation ? [{ value: "eval", label: "评测" }] : [])]} />
         {props.head && <span className="flex shrink-0 items-center gap-2">{props.head}</span>}
       </div>
-      {tab === "overview" && <Overview m={props.m} onTrigger={props.onTrigger} />}
+      {tab === "overview" && <Overview m={props.m} status={props.status} onTrigger={props.onTrigger} />}
       {tab === "flow" && <Flows m={props.m} />}
       {tab === "eval" && props.evaluation}
     </div>

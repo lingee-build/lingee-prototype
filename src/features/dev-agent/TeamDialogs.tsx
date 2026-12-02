@@ -8,7 +8,8 @@ import { TeamView, teamModelOf } from "./TeamView"
 import { useNavigate } from "react-router"
 import { usePrompt } from "@/stores/prompt"
 import { TeamAvatar } from "./AgentPicker"
-import { MockNote, RecordStatusTag } from "./parts"
+import { DevStatusTag } from "./parts"
+import { devVersion } from "./use-dev-agent"
 import { addedAgents, useAgentLookup } from "./use-dev-agent"
 import { useDevAgentActions } from "./actions"
 
@@ -111,7 +112,8 @@ function TeamEvalPanel(props: { agent: Agent }) {
 /** 开发智能体团队详情（只读）：团队配置 / 评测 / 发布管理；修改通过「编辑」进入对话 */
 export function TeamDetailDialog(props: { agent: Agent; initialTab?: string; onChanged?: () => void }) {
   const actions = useDevAgentActions(props.onChanged)
-  const version = useDevAgents((s) => s.records.find((r) => r.agentId === props.agent.id && r.activeVersion && !r.revoked)?.activeVersion)
+  const records = useDevAgents((s) => s.records)
+  const version = records.find((r) => r.agentId === props.agent.id && r.activeVersion && !r.revoked)?.activeVersion
   const navigate = useNavigate()
   const dialog = useDialog()
   const chat = (q?: string) => {
@@ -123,7 +125,7 @@ export function TeamDetailDialog(props: { agent: Agent; initialTab?: string; onC
   return (
     <Dialog title="开发智能体团队详情" fit className="!w-[760px] !max-w-[92vw] overflow-hidden">
       <div className="flex flex-col px-5 pb-5 overflow-y-auto" style={{ height: "min(720px, 80vh)" }} data-testid="team-detail">
-        <TeamView m={teamModelOf(props.agent, version)} initialTab={props.initialTab} onTrigger={version ? chat : undefined}
+        <TeamView m={teamModelOf(props.agent, devVersion(records, props.agent.id))} status={<DevStatusTag id={props.agent.id} />} initialTab={props.initialTab} onTrigger={version ? chat : undefined}
           evaluation={<TeamEvalPanel agent={props.agent} />}
           head={<>
             <BrandButton variant="primary" size="normal" onClick={() => actions.edit(props.agent)}>编辑</BrandButton>
@@ -135,8 +137,8 @@ export function TeamDetailDialog(props: { agent: Agent; initialTab?: string; onC
 
 /** 编辑页右侧：只读展示，与详情一致 */
 export function TeamConfigView(props: { agent: Agent }) {
-  const version = useDevAgents((s) => s.records.find((r) => r.agentId === props.agent.id && r.activeVersion && !r.revoked)?.activeVersion)
-  return <TeamView m={teamModelOf(props.agent, version)} evaluation={<TeamEvalPanel agent={props.agent} />} />
+  const records = useDevAgents((s) => s.records)
+  return <TeamView m={teamModelOf(props.agent, devVersion(records, props.agent.id))} status={<DevStatusTag id={props.agent.id} />} evaluation={<TeamEvalPanel agent={props.agent} />} />
 }
 
 const OUTPUTS: Record<string, string> = {

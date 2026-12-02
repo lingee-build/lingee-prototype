@@ -1,11 +1,11 @@
 import { useState } from "react"
-import { BrandButton, ConfirmDialog, Dialog, DropdownMenu, Icon, showToast, Switch, Tag, useDialog } from "@/ui"
+import { BrandButton, ConfirmDialog, DropdownMenu, Icon, showToast, Switch, useDialog } from "@/ui"
 import type { Agent, DevAgentDep } from "@/mock/fixtures/dev"
 import { agentService } from "@/services"
-import { LOG_STATE_LABEL, recordStatus, SCOPE_LABEL, useDevAgents, type PublishLog, type PublishRecord } from "@/stores/dev-agents"
+import { recordStatus, SCOPE_LABEL, useDevAgents, type PublishRecord } from "@/stores/dev-agents"
 import { DEV_TOOLS, spaceName } from "./catalog"
 import { useDevAgentActions } from "./actions"
-import { fmtTime, MockNote, RecordStatusTag } from "./parts"
+import { fmtTime, RecordStatusTag } from "./parts"
 
 const Section = (props: { title: string; extra?: React.ReactNode; children: React.ReactNode }) => (
   <div className="flex flex-col gap-2 rounded-[16px] border border-[var(--border-weak-base)] p-4">
@@ -152,53 +152,23 @@ export function DevPublishTab(props: { agent: Agent }) {
   )
 }
 
-const NO_LOGS: PublishLog[] = []
-const LOG_TYPE = { published: "success", reviewing: "warning", rejected: "error", withdrawn: "disable" } as const
-/** 发布记录：一张表，记录哪个版本发布到了哪个位置 */
-export function PublishRecordsDialog(props: { agent: Agent }) {
-  const all = useDevAgents((s) => s.logs) ?? NO_LOGS
-  const logs = all.filter((l) => l.agentId === props.agent.id)
-  const where = (l: PublishLog) => (l.scope === "personal" ? "个人使用" : l.scope === "team" ? (l.spaceId ? `空间：${spaceName(l.spaceId)}` : "空间共享") : "租户内共享")
-  return (
-    <Dialog title={`发布记录 · ${props.agent.name}`} fit className="w-[680px] !max-w-[92vw] !rounded-[24px] overflow-hidden">
-      <div className="max-h-[66vh] overflow-y-auto px-5 pb-5" data-testid="publish-records">
-        {!logs.length ? <div className="py-12 text-center text-[13px] text-text-weak">暂无发布记录</div> : (
-          <table className="w-full border-collapse text-[13px]">
-            <thead>
-              <tr className="text-left text-[12px] text-text-weak">
-                {["版本", "发布位置", "发布人", "发布时间", "状态"].map((h) => <th key={h} className="border-b border-[var(--border-weak-base)] px-2 py-2 font-normal">{h}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {logs.map((l) => (
-                <tr key={l.id}>
-                  <td className="border-b border-[var(--border-weak-base)] px-2 py-2.5 font-medium text-text-strong">v{l.version}</td>
-                  <td className="border-b border-[var(--border-weak-base)] px-2 py-2.5">{where(l)}</td>
-                  <td className="border-b border-[var(--border-weak-base)] px-2 py-2.5">{l.by}</td>
-                  <td className="border-b border-[var(--border-weak-base)] px-2 py-2.5 text-text-weak">{fmtTime(l.at)}</td>
-                  <td className="border-b border-[var(--border-weak-base)] px-2 py-2.5"><Tag type={LOG_TYPE[l.state]}>{LOG_STATE_LABEL[l.state]}</Tag></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </Dialog>
-  )
-}
-
-/** 详情 / 编辑页标题右侧的「…」：发布记录 */
-export function MoreMenu(props: { onRecords: () => void }) {
+/** 开发智能体 / 团队的操作菜单：编辑 / 评测 / 提交 / 导出 / 卸载（exclude 去掉页面上已单独放置的操作） */
+export function DevOpsMenu(props: { agent: Agent; exclude?: Array<"edit" | "eval" | "submit" | "export" | "uninstall">; onChanged?: () => void; disabled?: boolean }) {
+  const actions = useDevAgentActions(props.onChanged)
+  const { agent } = props
+  const has = (k: "edit" | "eval" | "submit" | "export" | "uninstall") => !props.exclude?.includes(k)
   return (
     <DropdownMenu placement="bottom-end" gutter={4}>
-      <DropdownMenu.Trigger aria-label="更多" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-text-strong hover:bg-surface-base-hover">
+      <DropdownMenu.Trigger aria-label="更多" disabled={props.disabled} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-text-strong hover:bg-surface-base-hover">
         <span aria-hidden="true">•••</span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content style={{ minWidth: 120 }}>
-          <DropdownMenu.Item className="flex items-center gap-2 cursor-pointer" onSelect={props.onRecords}>
-            <Icon name="git-history" size="small" />发布记录
-          </DropdownMenu.Item>
+          {has("edit") && <DropdownMenu.Item className="flex items-center gap-2 cursor-pointer" onSelect={() => actions.edit(agent)}><Icon name="edit-doc-16" size="small" />编辑</DropdownMenu.Item>}
+          {has("eval") && <DropdownMenu.Item className="flex items-center gap-2 cursor-pointer" onSelect={() => actions.evaluate(agent)}><Icon name="checklist" size="small" />评测</DropdownMenu.Item>}
+          {has("submit") && <DropdownMenu.Item className="flex items-center gap-2 cursor-pointer" onSelect={() => void actions.publish(agent.id)}><Icon name="submit-upload" size="small" />提交</DropdownMenu.Item>}
+          {has("export") && <DropdownMenu.Item className="flex items-center gap-2 cursor-pointer" onSelect={() => actions.exportPkg(agent)}><Icon name="export" size="small" />导出</DropdownMenu.Item>}
+          {has("uninstall") && <DropdownMenu.Item variant="destructive" className="flex items-center gap-2 cursor-pointer" onSelect={() => actions.uninstall(agent)}><Icon name="trash-16" size="small" />卸载</DropdownMenu.Item>}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu>
