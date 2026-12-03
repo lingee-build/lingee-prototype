@@ -149,7 +149,7 @@ export function SkillDevPage() {
   const selectedSkills = data.list.filter((x) => selected.includes(x.id))
   const openDetail = (skill: Skill) => {
     // 详情「检查」页签去修复：单规则只带该条；检查不通过时工具栏整单入口带全部失败明细与提示项，同向导的去修复机制
-    const open = () =>     dialog.show(() => <SkillDetailDialog skill={skill} onEdit={() => handlers.onEdit(skill)} onFix={(ruleId, message, severity) => void startFixSessions([{ skill, items: [{ checkId: ruleId, reason: message, status: severity === "warn" ? "warn" : "fail" }] }])} onFixAll={(items) => void startFixSessions([{ skill, items }])} />)
+    const open = () =>     dialog.show(() => <SkillDetailDialog skill={skill} onEdit={() => handlers.onEdit(skill)} onSubmit={() => handlers.onSubmit(skill)} onFix={(ruleId, message, severity) => void startFixSessions([{ skill, items: [{ checkId: ruleId, reason: message, status: severity === "warn" ? "warn" : "fail" }] }])} onFixAll={(items) => void startFixSessions([{ skill, items }])} />)
     if (!guardUpgrade([skill.id], open)) open()
   }
 

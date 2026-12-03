@@ -1,3 +1,4 @@
+import { showToast, Tooltip } from "@/ui"
 import { useT } from "@/i18n"
 import type { Agent, Skill } from "@/mock/fixtures/dev"
 import type { SkillDetail } from "@/mock/fixtures/skill-detail"
@@ -38,15 +39,32 @@ export function OverviewTab(props: { skill: Skill; detail: SkillDetail }) {
       {detail.location && (
         <section className="flex flex-col gap-3">
           <h3 className="agent-config-section-title">{t("kcode.skillPreview.section.directory")}</h3>
-          <div className="agent-config-surface text-[14px] leading-[22px] text-text-base">
+          <div className="agent-config-surface flex items-center justify-between gap-3 text-[14px] leading-[22px] text-text-base">
             <button
               type="button"
-              className="font-mono text-[13px] text-primary-base break-all text-left hover:underline cursor-pointer inline-flex items-center gap-1"
-              title="点击打开文件夹"
+              className="min-w-0 font-mono text-[13px] text-[var(--primary-600)] break-all text-left hover:underline cursor-pointer inline-flex items-center gap-1 border-none bg-transparent p-0"
+              title={t("kcode.project.openFolder")}
               onClick={() => window.alert(`打开文件夹：${detail.location}`)}
             >
               {detail.location}
             </button>
+            {/* 与业务组件详情一致：右侧复制图标 */}
+            <Tooltip value={t("proto.skillDetail.copyPath")} placement="top" gutter={4}>
+              <button
+                type="button"
+                aria-label={t("proto.skillDetail.copyPath")}
+                onClick={() => {
+                  void navigator.clipboard?.writeText(detail.location ?? "")
+                  showToast({ description: t("proto.skillDetail.copied") })
+                }}
+                className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] border-none bg-transparent text-[var(--neutral-500)] transition-colors hover:bg-surface-base-hover hover:text-text-base"
+              >
+                <svg className="size-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+                  <path d="M10.5 5.5v-2a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3.5V9A1.5 1.5 0 0 0 4 10.5h1.5" />
+                </svg>
+              </button>
+            </Tooltip>
           </div>
         </section>
       )}

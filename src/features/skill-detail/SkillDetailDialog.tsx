@@ -21,7 +21,7 @@ type DetailTab = "overview" | "preview" | "tools" | "check" | "evaluation"
  * 检查页签里点某条规则的「去修复」，会关掉弹窗并进修复会话（与提交向导的去修复同机制，见 SkillDevPage）。
  * 结构对齐原工程 pages/host-modal/skill-detail.tsx。
  */
-export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab; onEdit: () => void; onFix: (ruleId: string, message: string, severity?: ValidationRule["severity"]) => void; /** 检查不通过时工具栏整单「去修复」：带全部失败明细与提示项（fix-prompt 按 status 分层） */ onFixAll?: (items: Array<{ checkId: string; reason: string; status: "fail" | "warn" }>) => void }) {
+export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab; onEdit: () => void; onSubmit?: () => void; onFix: (ruleId: string, message: string, severity?: ValidationRule["severity"]) => void; /** 检查不通过时工具栏整单「去修复」：带全部失败明细与提示项（fix-prompt 按 status 分层） */ onFixAll?: (items: Array<{ checkId: string; reason: string; status: "fail" | "warn" }>) => void }) {
   const t = useT()
   const dialog = useDialog()
   const navigate = useNavigate()
@@ -67,16 +67,31 @@ export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab;
             security={securityOf(checked, groups, t)}
             className="px-6 pb-4"
             actions={
-              <BrandButton
-                variant="primary"
-                size="normal"
-                onClick={() => {
-                  dialog.close()
-                  props.onEdit()
-                }}
-              >
-                {t("kcode.skillDev.action.edit")}
-              </BrandButton>
+              <>
+                <BrandButton
+                  variant="secondary"
+                  size="normal"
+                  onClick={() => {
+                    dialog.close()
+                    props.onEdit()
+                  }}
+                >
+                  {t("kcode.skillDev.action.edit")}
+                </BrandButton>
+                {props.onSubmit && (
+                  <BrandButton
+                    variant="primary"
+                    size="normal"
+                    icon="submit-upload"
+                    onClick={() => {
+                      dialog.close()
+                      props.onSubmit!()
+                    }}
+                  >
+                    {t("kcode.skillPreview.action.submit")}
+                  </BrandButton>
+                )}
+              </>
             }
           />
 
