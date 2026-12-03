@@ -6,6 +6,7 @@ import { useT } from "@/i18n"
 import { mcpAppService } from "@/services"
 import { usePrompt } from "@/stores/prompt"
 import { McpAppCheck } from "@/features/mcp-app-detail/McpAppCheck"
+import { McpAppHeader } from "@/features/mcp-app-detail/McpAppHeader"
 import { McpAppOverview } from "@/features/mcp-app-detail/McpAppOverview"
 import { missingRequired } from "@/features/mcp-app-detail/status"
 import { useMcpAppActions } from "@/features/mcp-app-detail/use-mcp-app-actions"
@@ -127,11 +128,13 @@ export function McpAppDrawer(props: { id: string; working: boolean }) {
         </div>
       </div>
 
+      <McpAppHeader app={app} className="px-6 pb-4" />
+
       <div className="flex items-center px-6 h-10 shrink-0">
         <SegmentedControl
           value={tab}
           onChange={(value) => setTab(value as Tab)}
-          items={(["overview", "check"] as const).map((value) => ({ value, label: t(`kcode.mcpApp.preview.tab.${value}`) }))}
+          items={(["overview", "check"] as const).map((value) => ({ value, label: t(value === "check" ? "kcode.mcpApp.preview.tab.check" : "kcode.skillPreview.tab.overview") }))}
         />
         <button
           type="button"

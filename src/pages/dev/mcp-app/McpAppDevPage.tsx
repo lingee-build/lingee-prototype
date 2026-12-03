@@ -1,5 +1,6 @@
 import { UpgradeCard } from "@/features/artifact-upgrade/UpgradeGate"
-import { BrandButton, Empty, Tile, useDialog } from "@/ui"
+import { BrandButton, CapsuleTag, Empty, Tile, Tooltip, useDialog } from "@/ui"
+import { cx } from "@/lib/cx"
 import { useT } from "@/i18n"
 import type { McpApp } from "@/mock/fixtures/dev"
 import { mcpAppService } from "@/services"
@@ -8,6 +9,7 @@ import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
 import { useDevList } from "@/features/dev-page/use-dev-list"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { McpAppDetailDialog } from "@/features/mcp-app-detail/McpAppDetailDialog"
+import { runModeLabel } from "@/features/mcp-app-detail/info"
 import { matchCategory, statusColor, statusKey } from "@/features/mcp-app-detail/status"
 import { McpAppCardActions } from "./McpAppCardActions"
 import { McpAppUploadDialog } from "./McpAppUploadDialog"
@@ -72,16 +74,24 @@ export function McpAppDevPage() {
           {list.map((app) => (
             <UpgradeCard key={app.appCode} id={app.appCode}>
             <Tile
-              className="dev-page-tile tile-filled tile-icon-40 group cursor-pointer"
+              className="dev-page-tile tile-filled skill-dev-tile group cursor-pointer"
               name={app.appName}
               desc={app.appDescription}
-              icon={<DynamicSkillIcon name={app.appName || app.appCode} size={40} />}
-              onClick={() => dialog.show(() => <McpAppDetailDialog app={app} />)}
+              subname={<CapsuleTag>{runModeLabel(app, t)}</CapsuleTag>}
+              icon={<DynamicSkillIcon name={app.appName || app.appCode} size={48} />}
+              onClick={() => dialog.show(() => <McpAppDetailDialog app={app} onChanged={refresh} />)}
               footer={
                 <div className="flex w-full items-center gap-2">
-                  <span className={`text-[12px] leading-[18px] whitespace-nowrap ${statusColor(app.mcpStatus)}`}>{t(statusKey(app.mcpStatus))}</span>
+                  {/* 与详情头部一致：已驳回 hover 看原因 */}
+                  {app.mcpStatus === "REJECTED" && app.reviewRemark ? (
+                    <Tooltip value={t("proto.mcpApp.reviewRemark", { reason: app.reviewRemark })} placement="top" gutter={4}>
+                      <span className={cx("text-[12px] leading-[18px] whitespace-nowrap cursor-pointer", statusColor(app.mcpStatus))}>{t(statusKey(app.mcpStatus))}</span>
+                    </Tooltip>
+                  ) : (
+                    <span className={cx("text-[12px] leading-[18px] whitespace-nowrap", statusColor(app.mcpStatus))}>{t(statusKey(app.mcpStatus))}</span>
+                  )}
                   <span
-                    className={`ml-auto text-[12px] leading-[18px] whitespace-nowrap ${app.buildStatus === "success" ? "text-[var(--primary-600)]" : "text-[var(--neutral-500)]"}`}
+                    className={`ml-auto text-[12px] leading-[18px] whitespace-nowrap ${app.buildStatus === "success" ? "text-[var(--success-600)]" : "text-text-base"}`}
                   >
                     {t(app.buildStatus === "success" ? "kcode.mcpApp.status.built" : "kcode.mcpApp.status.notBuilt")}
                   </span>

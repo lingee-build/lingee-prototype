@@ -160,6 +160,14 @@ export interface DevAgentDep {
 
 export type McpAppStatus = "DRAFT" | "PENDING_REVIEW" | "PUBLISHED" | "REJECTED" | "OFFLINE"
 
+/** tmanage 状态接口返回的连接器项（线上 ConnectorStatusVO）：上传后才有，connectorName 由服务端解析 */
+export interface McpAppConnectorStatus {
+  type: string
+  code: string
+  connectorName: string
+  relateTools: Array<{ name: string; writeArtifact: string }>
+}
+
 export interface McpApp {
   appCode: string
   appName: string
@@ -173,6 +181,12 @@ export interface McpApp {
   /** source 源码包可重新构建；dist 成品包没有源码 */
   packageKind: "source" | "dist" | null
   version: string
+  /** 开发者显示名；缺省时详情里回退到当前登录账号 */
+  developer?: string
+  /** Console 上当前生效的版本；从未提交时为空 */
+  onlineVersion?: string
+  /** archive.json 里的 tmanage 快照（connectors）：状态查询时与 onlineStatus 一起写入并落盘；从未提交时为空 */
+  connectors?: McpAppConnectorStatus[]
   artifacts: Array<{ version: string; createdAt: string; changeDesc: string }>
   /** info.json 内容，检查页签按它逐项核对 */
   info: Record<string, unknown> | null
@@ -426,7 +440,8 @@ const info = (appCode: string, appName: string, description: string, extra: Reco
 export const mcpApps: McpApp[] = [
   {
     appCode: "kdcloud_fin_expense_claim_card", appName: "费用报销卡片", appDescription: "在对话中展示报销单摘要，支持直接修改金额、补充票据并提交。", projectId: "workspace",
-    mcpStatus: "PUBLISHED", buildStatus: "success", tested: true, packageKind: "source", version: "1.2.0",
+    mcpStatus: "PUBLISHED", buildStatus: "success", tested: true, packageKind: "source", version: "1.2.0", onlineVersion: "1.1.0",
+    connectors: [{ type: "lingeemcp", code: "kd_tenant_lingeemcp", connectorName: "灵基MCP", relateTools: [{ name: "expense_claim_query", writeArtifact: "false" }, { name: "expense_claim_submit", writeArtifact: "false" }] }],
     artifacts: [
       { version: "1.0.0", createdAt: "2026-07-02T03:00:00Z", changeDesc: "首次构建" },
       { version: "1.1.0", createdAt: "2026-08-11T06:30:00Z", changeDesc: "支持补充票据附件" },
@@ -434,65 +449,107 @@ export const mcpApps: McpApp[] = [
     ],
     info: info("kdcloud_fin_expense_claim_card", "费用报销卡片", "展示报销单摘要并支持提交", {
       domain: "fin", version: "1.2.0",
-      capabilityDescription: { support: "查看报销摘要、修改金额、补充票据、提交", notSupport: "不支持批量报销" },
-      mcpConnector: [{ type: "MCP", mcpInstanceId: "fin-expense-service", relateTools: [{ name: "expense_claim_query" }, { name: "expense_claim_submit" }] }],
+      capabilityDescription: { support: "查看报销摘要、修改金额、补充票据、提交", notSupport: "批量报销、删除已提交单据" },
+      // 规范 v4.3：lingeemcp 项 type + code，不再写 mcpInstanceId
+      mcpConnector: [{ type: "lingeemcp", code: "kd_tenant_lingeemcp", relateTools: [{ name: "expense_claim_query", writeArtifact: false }, { name: "expense_claim_submit", writeArtifact: false }] }],
     }),
   },
   {
     appCode: "kdcloud_scm_stock_table", appName: "库存明细表格", appDescription: "可排序、可筛选的即时库存表格组件，支持按仓库分组折叠。", projectId: "scm-skills",
     mcpStatus: "PENDING_REVIEW", buildStatus: "success", tested: true, packageKind: "source", version: "1.0.1",
+    connectors: [
+      { type: "mcphub", code: "scm_inventory_mcp", connectorName: "供应链库存 MCP", relateTools: [{ name: "realtime_stock_query", writeArtifact: "false" }, { name: "realtime_stock_export", writeArtifact: "true" }] },
+      { type: "lingeemcp", code: "kd_platform_lingeemcp", connectorName: "灵基MCP（平台）", relateTools: [{ name: "ai_inventory_forecast", writeArtifact: "false" }] },
+    ],
     artifacts: [
       { version: "1.0.0", createdAt: "2026-09-01T03:00:00Z", changeDesc: "首次构建" },
       { version: "1.0.1", createdAt: "2026-09-26T08:45:00Z", changeDesc: "用户手动打包" },
     ],
     info: info("kdcloud_scm_stock_table", "库存明细表格", "即时库存表格", {
       version: "1.0.1",
-      mcpConnector: [{ type: "MCP", mcpInstanceId: "scm-inventory-service", relateTools: [{ name: "realtime_stock_query" }] }],
+      runMode: "sidebar",
+      capabilityDescription: { support: "按仓库分组折叠、排序、筛选、查看即时库存明细", notSupport: "修改库存、调拨、盘点" },
+      mcpConnector: [
+        { type: "mcphub", code: "scm_inventory_mcp", relateTools: [{ name: "realtime_stock_query", writeArtifact: false }, { name: "realtime_stock_export", writeArtifact: true }] },
+        // 多来源：平台级独立部署的灵基 MCP
+        { type: "lingeemcp", code: "kd_platform_lingeemcp", relateTools: [{ name: "ai_inventory_forecast", writeArtifact: false }] },
+      ],
     }),
   },
   {
     appCode: "kdcloud_hr_leave_form", appName: "请假申请表单", appDescription: "带日期范围选择与剩余假期提示的请假表单，提交前做完整性校验。", projectId: "hr-assistant",
     mcpStatus: "", buildStatus: null, tested: false, packageKind: "source", version: "1.0.0", artifacts: [],
-    info: { appCode: "kdcloud_hr_leave_form", appName: "请假申请表单", description: "请假表单", runMode: "message" },
+    info: info("kdcloud_hr_leave_form", "请假申请表单", "请假表单", {
+      domain: "hr",
+      capabilityDescription: { support: "选择请假日期范围、查看剩余假期、提交请假申请", notSupport: "撤销已提交申请、加班调休换算" },
+    }),
   },
   {
     appCode: "kdcloud_bpm_approval_flow", appName: "审批流程图", appDescription: "以时间线形式展示单据审批进度，高亮当前节点与处理人。", projectId: "workspace",
     mcpStatus: "REJECTED", buildStatus: "success", tested: true, packageKind: "dist", version: "1.0.0", reviewRemark: "节点处理人为空时页面报错，请修复后重新提交。",
+    connectors: [{ type: "lingeemcp", code: "kd_platform_lingeemcp", connectorName: "灵基MCP（平台）", relateTools: [{ name: "bpm_approval_getflow", writeArtifact: "false" }] }],
     artifacts: [{ version: "1.0.0", createdAt: "2026-09-15T05:00:00Z", changeDesc: "" }],
-    info: info("kdcloud_bpm_approval_flow", "审批流程图", "审批进度时间线", { domain: "bpm" }),
+    info: info("kdcloud_bpm_approval_flow", "审批流程图", "审批进度时间线", {
+      domain: "bpm", runMode: "sidebar",
+      mcpConnector: [{ type: "lingeemcp", code: "kd_platform_lingeemcp", relateTools: [{ name: "bpm_approval_getflow", writeArtifact: false }] }],
+      capabilityDescription: { support: "按时间线展示单据审批进度、高亮当前节点与处理人", notSupport: "审批、转交、加签等流程操作" },
+    }),
   },
   {
     appCode: "kdcloud_sal_order_summary_card", appName: "订单摘要卡片", appDescription: "展示销售订单关键信息与交付进度，可一键跳转到单据详情。", projectId: "workspace",
-    mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0",
+    mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0", developer: "邹茂桃",
     artifacts: [{ version: "1.0.0", createdAt: "2026-10-02T05:00:00Z", changeDesc: "首次构建" }],
-    info: info("kdcloud_sal_order_summary_card", "订单摘要卡片", "销售订单摘要", { domain: "sal" }),
+    info: info("kdcloud_sal_order_summary_card", "订单摘要卡片", "销售订单摘要", {
+      cloud: "xk", domain: "sal",
+      // ERP 类型项：只填 type（连接器类型字典编码），不能填 code；XK = 云星空
+      mcpConnector: [{ type: "XK", relateTools: [{ name: "sal_order_query", writeArtifact: false }] }],
+      // 依赖上游库存明细表格的写产物工具 realtime_stock_export，其调用结果会随入参 artifactData 传进来
+      dependsOnApp: { appCode: "kdcloud_scm_stock_table", writeArtifactTool: "realtime_stock_export" },
+      capabilityDescription: { support: "展示销售订单关键信息与交付进度、跳转单据详情", notSupport: "修改订单、创建发货通知" },
+    }),
   },
   // —— 本地测试错误态演示组件 ——
   {
     appCode: "kdcloud_remote_demo", appName: "周边门店搜索组件", appDescription: "已发布到租户、本地无工程的远端组件；会话中按本地优先解析落到租户已发布版本渲染（静态资源从沙箱环境拉）。", projectId: "workspace",
-    mcpStatus: "PUBLISHED", buildStatus: null, tested: false, packageKind: "dist", version: "1.0.2",
+    mcpStatus: "PUBLISHED", buildStatus: null, tested: false, packageKind: "dist", version: "1.0.2", onlineVersion: "1.0.2",
+    connectors: [{ type: "mcphub", code: "map_store_mcp", connectorName: "地图门店 MCP", relateTools: [{ name: "nearby_store_search", writeArtifact: "false" }] }],
     artifacts: [
       { version: "1.0.0", createdAt: "2026-11-01T03:00:00Z", changeDesc: "首次发布" },
       { version: "1.0.2", createdAt: "2026-11-20T03:00:00Z", changeDesc: "门店卡片样式调整" },
     ],
-    info: info("kdcloud_remote_demo", "周边门店搜索组件", "门店搜索结果组件（远端已发布）", { domain: "demo" }),
+    info: info("kdcloud_remote_demo", "周边门店搜索组件", "门店搜索结果组件（远端已发布）", {
+      domain: "demo", runMode: "sidebar",
+      mcpConnector: [{ type: "mcphub", code: "map_store_mcp", relateTools: [{ name: "nearby_store_search", writeArtifact: false }] }],
+      capabilityDescription: { support: "按当前位置搜索周边门店、查看门店地址与营业时间、发起导航", notSupport: "下单、预约、支付" },
+    }),
   },
   {
     appCode: "kdcloud_err_sandbox", appName: "沙箱异常演示", appDescription: "触发服务启动失败错误态的演示组件。", projectId: "workspace",
     mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0",
     artifacts: [{ version: "1.0.0", createdAt: "2026-11-20T03:00:00Z", changeDesc: "首次构建" }],
-    info: info("kdcloud_err_sandbox", "沙箱异常演示", "触发 sandboxUnavailable 错误态", { domain: "demo" }),
+    info: info("kdcloud_err_sandbox", "沙箱异常演示", "触发 sandboxUnavailable 错误态", {
+      domain: "demo",
+      capabilityDescription: { support: "演示沙箱服务不可用时的错误态", notSupport: "任何业务功能" },
+    }),
   },
   {
     appCode: "kdcloud_err_capacity", appName: "容量上限演示", appDescription: "触发同时活跃组件数达上限错误态的演示组件。", projectId: "workspace",
     mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0",
     artifacts: [{ version: "1.0.0", createdAt: "2026-11-20T03:00:00Z", changeDesc: "首次构建" }],
-    info: info("kdcloud_err_capacity", "容量上限演示", "触发 capacityFull 错误态", { domain: "demo" }),
+    info: info("kdcloud_err_capacity", "容量上限演示", "触发 capacityFull 错误态", {
+      domain: "demo",
+      capabilityDescription: { support: "演示同时活跃组件数达上限时的错误态", notSupport: "任何业务功能" },
+    }),
   },
   {
     appCode: "kdcloud_err_stale", appName: "内容更新演示", appDescription: "触发组件内容已更新错误态的演示组件。", projectId: "workspace",
     mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0",
     artifacts: [{ version: "1.0.0", createdAt: "2026-11-20T03:00:00Z", changeDesc: "首次构建" }],
-    info: info("kdcloud_err_stale", "内容更新演示", "触发 contentUpdated 错误态", { domain: "demo" }),
+    info: info("kdcloud_err_stale", "内容更新演示", "触发 contentUpdated 错误态", {
+      domain: "demo",
+      // 待提交：没有 tmanage 快照，描述行回退显示 type · code
+      mcpConnector: [{ type: "mcphub", code: "demo_content_mcp", relateTools: [{ name: "demo_content_get", writeArtifact: false }] }],
+      capabilityDescription: { support: "演示组件内容已更新时的错误态", notSupport: "任何业务功能" },
+    }),
   },
 ]

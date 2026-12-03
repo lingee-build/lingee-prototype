@@ -12,10 +12,32 @@ const STATUS_I18N: Record<McpAppStatus, string> = {
 
 export const statusKey = (status: McpApp["mcpStatus"]) => (status ? STATUS_I18N[status] : "kcode.mcpApp.filter.draft")
 
-export const statusColor = (status: McpApp["mcpStatus"]) =>
-  !status ? "text-[var(--neutral-500)]" : status === "REJECTED" ? "text-[var(--danger-600)]" : "text-[var(--primary-600)]"
+/** 详情头部的线上状态标签：空 = 待提交；DRAFT / 审核中 = 审核中；已下架单独一个文案 */
+export const onlineTag = (status: McpApp["mcpStatus"]) => {
+  if (!status) return { labelKey: "proto.mcpApp.status.notSubmitted", type: "normal" as const }
+  if (status === "PUBLISHED") return { labelKey: "kcode.mcpApp.status.published", type: "success" as const }
+  if (status === "REJECTED") return { labelKey: "kcode.mcpApp.status.rejected", type: "error" as const }
+  if (status === "OFFLINE") return { labelKey: "kcode.mcpApp.status.offline", type: "warning" as const }
+  return { labelKey: "kcode.mcpApp.status.pendingReview", type: "primary" as const }
+}
 
-/** 页签筛选：STAGED 暂存 / PENDING 待审核 / PUBLISHED / REJECTED */
+/** 详情头部的本地构建状态标签 */
+export const localTag = (buildStatus: McpApp["buildStatus"]) => {
+  if (buildStatus === "success") return { labelKey: "kcode.mcpApp.status.built", type: "success" as const }
+  if (buildStatus === "failed") return { labelKey: "kcode.mcpApp.preview.status.buildFailed", type: "error" as const }
+  if (buildStatus === "stale") return { labelKey: "kcode.mcpApp.preview.status.buildStale", type: "warning" as const }
+  return { labelKey: "kcode.mcpApp.preview.status.notBuilt", type: "normal" as const }
+}
+
+/** 卡片状态颜色，口径对齐技能列表（SkillCard 的 ENTERPRISE_COLOR）：已发布=绿、审核中=蓝、已驳回=红、待提交=正文灰 */
+export const statusColor = (status: McpApp["mcpStatus"]) => {
+  if (!status) return "text-text-base"
+  if (status === "REJECTED") return "text-[var(--danger-600)]"
+  if (status === "PUBLISHED") return "text-[var(--success-600)]"
+  return "text-[var(--primary-600)]"
+}
+
+/** 页签筛选：STAGED 待提交 / PENDING 审核中 / PUBLISHED 已发布 / REJECTED 已驳回 */
 export const matchCategory = (app: McpApp, category: string) => {
   const s = app.mcpStatus
   if (category === "STAGED") return s === ""
