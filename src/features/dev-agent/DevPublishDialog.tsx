@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { BrandButton, Dialog, Icon, Input, useDialog } from "@/ui"
+import { BrandButton, Dialog, DropdownMenu, Icon, Input, useDialog } from "@/ui"
 import { cx } from "@/lib/cx"
 import type { Agent } from "@/mock/fixtures/dev"
 import { currentDisplayName } from "@/stores/auth"
@@ -78,10 +78,14 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
   const isTeam = agent.purpose === "devTeam"
   const [step, setStep] = useState(1)
   const [scope, setScope] = useState<PublishScope>(currentScope(store.records, agent.id) === "tenant" || props.initialScope === "tenant" ? "tenant" : "team")
-  const [space, setSpace] = useState(props.initialSpace ?? spaces[0]?.id ?? "")
+  const [picked, setPicked] = useState<string[]>(props.initialSpace ? [props.initialSpace] : [])
+  const spaceState = (id: string) => store.spaceRequests.find((q) => q.agentId === agent.id && q.spaceId === id)?.state
+  const selectable = (id: string) => { const st = spaceState(id); return !st || st === "rejected" || st === "removed" }
+  const inSpaces = store.spaceRequests.some((q) => q.agentId === agent.id && (q.state === "joined" || q.state === "reviewing"))
   const [note, setNote] = useState("")
   const [shown, setShown] = useState(0)
   const [result, setResult] = useState<"active" | "pending">()
+  const [spaceResult, setSpaceResult] = useState<{ joined: string[]; reviewing: string[] }>()
   const all = runChecks(agent)
   const checking = step === 2 && shown < all.length
   const failed = step === 2 && !checking && all.some((c) => !c.ok)
@@ -97,7 +101,7 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
   const direct = scope === "team"
   const cur = currentScope(store.records, agent.id)
   const tenantPending = store.records.some((r) => r.agentId === agent.id && r.scope === "tenant" && r.pending?.state === "reviewing")
-  const SPACE_DESC = "无需审核，不进入智能体市场；空间管理员将其添加到空间后，空间成员才能安装"
+  const SPACE_DESC = "发布到选定空间，空间管理员审核通过后加入，空间成员可安装；不进入智能体市场"
   const TENANT_DESC = "需管理员在 Console 审核，通过后上架智能体市场，租户内成员均可安装"
   // 两种范围固定展示：当前范围标「当前」；已是租户级时空间共享置灰（租户级已包含空间共享）
   const options: Array<{ value: PublishScope; label: string; desc: string; disabled?: boolean }> = [
@@ -106,10 +110,18 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
   ]
   const blockReason =
     tenantPending ? "租户内共享审核中"
+      : scope === "team" ? (picked.length ? undefined : "请选择发布的空间")
       : status === "pending" ? "审核中"
       : status === "active" && record!.activeVersion === version ? "没有新的修改"
       : undefined
   const submit = () => {
+    if (scope === "team") {
+      const r = store.publishToSpaces({ agentId: agent.id, spaceIds: picked, note, submitter: currentDisplayName() || "张乐" })
+      setSpaceResult(r)
+      setResult(r.reviewing.length ? "pending" : "active")
+      setStep(3)
+      return props.onDone?.()
+    }
     setResult(store.publish({ agentId: agent.id, scope, spaceId: undefined, note, submitter: currentDisplayName() || "张乐", snapshot: { name: agent.name, desc: agent.desc, devTools: agent.devTools ?? [] } }))
     setStep(3)
     props.onDone?.()
@@ -151,9 +163,12 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
                 {options.map((o) => {
                   const on = scope === o.value
                   return (
-                    <button key={o.value} type="button" role="radio" aria-checked={on} disabled={o.disabled} onClick={() => setScope(o.value)}
-                      className={cx("flex cursor-pointer items-start gap-3 rounded-[12px] border px-4 py-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45",
-                        on ? "border-[#495DFF] bg-[rgba(73,93,255,0.04)]" : "border-[var(--border-weak-base)] bg-transparent hover:border-[var(--border-base,#c9cdd4)]")}>
+                    <div key={o.value} role="radio" aria-checked={on} aria-disabled={o.disabled} tabIndex={o.disabled ? -1 : 0}
+                      onClick={() => !o.disabled && setScope(o.value)}
+                      onKeyDown={(e) => { if (!o.disabled && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setScope(o.value) } }}
+                      className={cx("flex items-start gap-3 rounded-[12px] border px-4 py-3 text-left transition-colors",
+                        o.disabled ? "cursor-not-allowed opacity-45" : "cursor-pointer",
+                        on ? "border-[#495DFF] bg-[rgba(73,93,255,0.04)]" : "border-[var(--border-weak-base)] hover:border-[var(--border-base,#c9cdd4)]")}>
                       <span className={cx("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border", on ? "border-[#495DFF]" : "border-[var(--border-base,#c9cdd4)]")}>
                         {on && <span className="size-2 rounded-full bg-[#495DFF]" />}
                       </span>
@@ -163,10 +178,11 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
                         </span>
                         <span className="text-[12px] leading-[18px] text-text-weak">{o.desc}</span>
                       </span>
-                    </button>
+                    </div>
                   )
                 })}
               </div>
+              {scope === "team" && cur !== "tenant" && <SpaceSelect spaces={spaces} picked={picked} setPicked={setPicked} stateOf={spaceState} selectable={selectable} />}
               {blockReason && <span className="flex items-center gap-2 text-[12px] text-[var(--orange-600)]">{blockReason}
                 {tenantPending && <BrandButton variant="text" size="small" onClick={() => { const r = store.records.find((x) => x.agentId === agent.id && x.scope === "tenant"); if (r) store.withdraw(r.id) }}>撤回审核</BrandButton>}
               </span>}
@@ -202,6 +218,11 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
           <div className="flex flex-col items-center gap-3 py-8 text-center" data-testid="publish-result">
             <Icon name="circle-check" className="size-12 text-[var(--green-600,#1a9b4b)]" />
             <span className="text-[18px] font-medium text-text-strong">{result === "active" ? "发布成功" : "已提交审核"}</span>
+            {spaceResult && <span className="text-[13px] text-text-weak">
+              {spaceResult.joined.length > 0 && `已加入：${spaceResult.joined.map(spaceName).join("、")}`}
+              {spaceResult.joined.length > 0 && spaceResult.reviewing.length > 0 && "；"}
+              {spaceResult.reviewing.length > 0 && `待空间管理员审核：${spaceResult.reviewing.map(spaceName).join("、")}`}
+            </span>}
                       </div>
         )}
         <div className="flex justify-end gap-3">
@@ -218,5 +239,49 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
         </div>
       </div>
     </Dialog>
+  )
+}
+
+/** 发布到空间：标准多选下拉，框内只显示本次新选的空间；已加入 / 审核中的空间在下拉中置灰，并在下方一行列出 */
+function SpaceSelect(props: { spaces: Array<{ id: string; name: string }>; picked: string[]; setPicked: (f: (p: string[]) => string[]) => void; stateOf: (id: string) => string | undefined; selectable: (id: string) => boolean }) {
+  const [open, setOpen] = useState(false)
+  const name = (id: string) => props.spaces.find((x) => x.id === id)?.name ?? id
+  const joined = props.spaces.filter((x) => props.stateOf(x.id) === "joined").map((x) => x.name)
+  const reviewing = props.spaces.filter((x) => props.stateOf(x.id) === "reviewing").map((x) => x.name)
+  const status = [joined.length ? `已加入：${joined.join("、")}` : "", reviewing.length ? `审核中：${reviewing.join("、")}` : ""].filter(Boolean).join("；")
+  const toggle = (id: string) => props.setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
+  return (
+    <div className="mt-2 flex flex-col gap-1.5" data-testid="space-picker">
+      <span className="text-[14px] font-medium text-text-strong">发布到空间<span className="ml-0.5 text-[var(--red-600,#d93026)]">*</span></span>
+      <DropdownMenu open={open} onOpenChange={setOpen} placement="bottom-start">
+        <DropdownMenu.Trigger className={cx("flex min-h-9 w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-[12px] border bg-transparent px-3 py-1.5 text-left", open ? "border-[#495DFF]" : "border-[var(--border-weak-base)] hover:border-[var(--border-base,#c9cdd4)]")}>
+          {props.picked.length ? props.picked.map((id) => (
+            <span key={id} className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-[var(--neutral-50)] px-2 text-[12px] text-text-strong">
+              {name(id)}
+              <span role="button" aria-label={`移除${name(id)}`} className="flex cursor-pointer" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); toggle(id) }}><Icon name="close-small" size="small" /></span>
+            </span>
+          )) : <span className="text-[13px] text-text-weak">选择要发布的空间</span>}
+          <Icon name="chevron-down" size="small" className="ml-auto opacity-60" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content style={{ minWidth: 320 }}>
+            {props.spaces.map((sp) => {
+              const st = props.stateOf(sp.id)
+              const can = props.selectable(sp.id)
+              const on = props.picked.includes(sp.id)
+              return (
+                <DropdownMenu.Item key={sp.id} disabled={!can} className="flex items-center gap-2 cursor-pointer" onSelect={(e) => { e.preventDefault(); toggle(sp.id) }}>
+                  <span className={cx("flex size-4 items-center justify-center rounded-[4px] border", on ? "border-[#495DFF] bg-[#495DFF]" : "border-[var(--border-base,#c9cdd4)]")}>{on && <Icon name="check-small" size="small" style={{ color: "#fff" }} />}</span>
+                  <span className="flex-1">{sp.name}</span>
+                  {st === "joined" && <span className="text-[12px] text-text-weak">已加入</span>}
+                  {st === "reviewing" && <span className="text-[12px] text-text-weak">审核中</span>}
+                </DropdownMenu.Item>
+              )
+            })}
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu>
+      {status && <span className="text-[12px] text-text-weak">{status}</span>}
+    </div>
   )
 }

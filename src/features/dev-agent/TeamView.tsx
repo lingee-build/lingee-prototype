@@ -9,6 +9,7 @@ import { TeamAvatar } from "./AgentPicker"
 import { useAgentLookup } from "./use-dev-agent"
 import { CodeTags } from "./parts"
 import { DescQuestions } from "@/features/agent-config/TagFields"
+import { ChangelogSection } from "@/features/agent-config/ChangelogSection"
 
 export interface TeamModel {
   id: string
@@ -21,6 +22,8 @@ export interface TeamModel {
   members: string[]
   triggers: string[]
   flows: DevTeamFlow[]
+  /** 更新日志（我创建的团队有；外部团队无） */
+  changelog?: Agent["changelog"]
 }
 
 /** 没有配置流程的团队：按成员顺序生成一条默认流程 */
@@ -35,7 +38,7 @@ export function teamModelOf(agent: Agent, version?: string): TeamModel {
   const members = t.steps.map((s) => s.agentId)
   return {
     id: agent.id, name: agent.name, desc: agent.desc, badge: "", version, tags: agent.tags ?? [], captain: t.captain, members,
-    triggers: (agent.exampleQuestions ?? []).filter(Boolean), flows: t.flows?.length ? t.flows : [defaultFlow(members, duties)],
+    triggers: (agent.exampleQuestions ?? []).filter(Boolean), changelog: agent.changelog, flows: t.flows?.length ? t.flows : [defaultFlow(members, duties)],
   }
 }
 export function externalTeamModel(id: string): TeamModel | undefined {
@@ -87,6 +90,7 @@ function Overview(props: { m: TeamModel; status?: ReactNode; onTrigger?: (q: str
           )
         })}
       </Section>
+      {props.m.changelog && <ChangelogSection changelog={props.m.changelog} />}
     </div>
   )
 }

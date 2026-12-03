@@ -68,6 +68,7 @@ export function AgentCardActions(props: { agent: Agent; onChanged: () => void })
               <>
                 {item("checklist", <EvaluationLabel />, () => dev.evaluate(agent))}
                 {item("submit-upload", "提交", () => void dev.publish(agent.id))}
+                {item("git-history", "发布记录", () => dev.records(agent))}
                 {item("export", "导出", () => dev.exportPkg(agent))}
                 <DropdownMenu.Item onSelect={() => dev.uninstall(agent)} className="group/delete flex items-center cursor-pointer gap-1" variant="destructive">
                   <Icon name="trash-16" size="small" className="group-hover/delete:text-[var(--text-on-error-base)]" />

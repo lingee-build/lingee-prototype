@@ -4,6 +4,7 @@ import { agentService } from "@/services"
 import type { Agent } from "@/mock/fixtures/dev"
 import { AgentDetailDialog } from "@/features/agent-config/AgentDetailDialog"
 import { availableAgents, useDevAgents, type PublishScope } from "@/stores/dev-agents"
+import { PublishRecordsDialog } from "./DevAgentTabs"
 import { DevPublishDialog } from "./DevPublishDialog"
 import { useNavigate } from "react-router"
 import { exportArtifactPackage } from "@/features/artifact-config/package-export"
@@ -52,6 +53,9 @@ export function useDevAgentActions(onChanged?: () => void) {
       if (agent.purpose === "devTeam") return void actions.openDetail(agent.id, "eval")
       dialog.close()
       navigate(`/dev/agent/${encodeURIComponent(agent.id)}/evaluation`, { state: { evaluationOnboarding: true } })
+    },
+    records(agent: Agent) {
+      dialog.show(() => <PublishRecordsDialog agent={agent} />)
     },
     exportPkg(agent: Agent) {
       void exportArtifactPackage("agent", agent.id)

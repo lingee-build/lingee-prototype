@@ -38,6 +38,8 @@ export const SPACES: TeamSpace[] = [
   // 与「协作开发 → 设置」中的空间一致；原型按空间管理员视角演示，当前用户是两个空间的管理员
   { id: "erp", name: "Lingee Build", adminName: "张乐", admins: ["teamAdmin"], members: ["teamAdmin"] },
   { id: "appdev", name: "苍穹应用开发", adminName: "张乐", admins: ["teamAdmin"], members: ["teamAdmin"] },
+  // 当前用户是成员但不是管理员的空间：发布到这里需要空间管理员审核
+  { id: "scm", name: "供应链交付空间", adminName: "周凯", admins: [], members: ["teamAdmin"] },
 ]
 export const spaceName = (id?: string) => SPACES.find((x) => x.id === id)?.name ?? "个人空间"
 

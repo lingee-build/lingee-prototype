@@ -44,9 +44,24 @@ export interface PublishLog {
   spaceId?: string
   at: string
   by: string
-  state: "published" | "reviewing" | "rejected" | "withdrawn"
+  state: "published" | "reviewing" | "rejected" | "withdrawn" | "removed"
+  reason?: string
 }
-export const LOG_STATE_LABEL: Record<PublishLog["state"], string> = { published: "已发布", reviewing: "待审核", rejected: "已驳回", withdrawn: "已撤回" }
+export const LOG_STATE_LABEL: Record<PublishLog["state"], string> = { published: "已发布", reviewing: "待审核", rejected: "已驳回", withdrawn: "已撤回", removed: "已移出" }
+
+/** 空间发布申请：发布到具体空间，由该空间管理员审核；审核通过即加入空间。管理员本人发布到自己管理的空间直接加入 */
+export interface SpaceRequest {
+  id: string
+  agentId: string
+  spaceId: string
+  version: string
+  state: "reviewing" | "joined" | "rejected" | "removed"
+  reason?: string
+  note?: string
+  submitter: string
+  at: string
+}
+export const SPACE_STATE_LABEL: Record<SpaceRequest["state"], string> = { reviewing: "审核中", joined: "已加入", rejected: "已驳回", removed: "已移出" }
 
 export interface Install {
   agentId: string
@@ -133,6 +148,12 @@ interface DevAgentState {
   revoke: (recordId: string) => void
   install: (agentId: string) => void
   spaceLinks: Record<string, string[]>
+  spaceRequests: SpaceRequest[]
+  /** 发布到选定空间：生成新版本，已加入的空间直接用新版本；新选的空间生成审核申请（管理员自己的空间直接加入） */
+  publishToSpaces: (input: { agentId: string; spaceIds: string[]; note?: string; submitter: string }) => { joined: string[]; reviewing: string[] }
+  approveSpace: (requestId: string) => void
+  rejectSpace: (requestId: string, reason: string) => void
+  removeFromSpace: (spaceId: string, agentId: string) => void
   linkSpace: (spaceId: string, agentId: string) => void
   unlinkSpace: (spaceId: string, agentId: string) => void
   /** 管理员把已有的开发智能体 / 团队直接添加到空间 */
@@ -141,6 +162,15 @@ interface DevAgentState {
   bindSession: (sessionId: string, info: SessionAgent) => void
   reset: () => void
 }
+
+const seedRequests = (): SpaceRequest[] => [
+    { id: "q1", agentId: "report-dev-expert", spaceId: "erp", version: "1.0.0", state: "reviewing", note: "支持凭证类报表取数", submitter: "赵工", at: "2026-11-25T08:00:00Z" },
+    { id: "q2", agentId: "voucher-plugin-dev", spaceId: "erp", version: "1.0.0", state: "reviewing", note: "凭证插件生成后自动补单元测试", submitter: "钱工", at: "2026-11-26T03:00:00Z" },
+    { id: "q3", agentId: "team:scm-delivery", spaceId: "erp", version: "1.0.0", state: "reviewing", note: "规则 → 插件 → 测试", submitter: "孙工", at: "2026-11-26T04:00:00Z" },
+    { id: "q4", agentId: "erp-skill-expert", spaceId: "erp", version: "1.0.0", state: "joined", submitter: "张乐", at: "2026-11-24T09:00:00Z" },
+    { id: "q5", agentId: "pur-delivery-team", spaceId: "erp", version: "1.0.0", state: "joined", submitter: "张乐", at: "2026-11-26T08:00:00Z" },
+    { id: "q6", agentId: "pur-delivery-team", spaceId: "scm", version: "1.0.0", state: "rejected", reason: "成员「自动化测试专家」依赖未发布，请修复后重新提交", submitter: "张乐", at: "2026-11-26T09:00:00Z" },
+  ]
 
 const initial = () => ({
   // 原型只按空间管理员视角演示
@@ -154,12 +184,15 @@ const initial = () => ({
     { agentId: "team:erp-delivery", version: "1.0.0", installedAt: "2026-11-21T08:00:00Z" },
     { agentId: "team:general-app", version: "1.0.0", installedAt: "2026-11-22T08:00:00Z" },
   ],
+  spaceRequests: seedRequests(),
   /** 空间管理员添加的关联：只代表向空间成员开放安装，云端仍是同一份资产 */
-  spaceLinks: { erp: ["erp-skill-expert", "erp-bill-check", "report-dev-expert", "team:erp-delivery", "pur-delivery-team"], appdev: ["team:scm-delivery", "team:data"] } as Record<string, string[]>,
-  logs: seedRecords().flatMap((r): PublishLog[] => [
+  spaceLinks: { erp: ["erp-skill-expert", "erp-bill-check", "team:erp-delivery", "pur-delivery-team"], appdev: ["team:data"] } as Record<string, string[]>,
+  logs: [
+    ...seedRequests().map((q): PublishLog => ({ id: `${q.id}-l`, agentId: q.agentId, version: q.version, scope: "team", spaceId: q.spaceId, at: q.at, by: q.submitter, state: q.state === "joined" ? "published" : q.state === "reviewing" ? "reviewing" : q.state === "rejected" ? "rejected" : "removed", reason: q.reason })),
+    ...seedRecords().filter((r) => r.scope !== "team").flatMap((r): PublishLog[] => [
     ...(r.activeVersion ? [{ id: `${r.id}-a`, agentId: r.agentId, version: r.activeVersion, scope: r.scope, spaceId: r.spaceId, at: r.updatedAt, by: "张乐", state: "published" as const }] : []),
     ...(r.pending ? [{ id: `${r.id}-p`, agentId: r.agentId, version: r.pending.version, scope: r.scope, spaceId: r.spaceId, at: r.pending.submittedAt, by: r.pending.submitter, state: r.pending.state === "rejected" ? "rejected" as const : "reviewing" as const }] : []),
-  ]),
+  ])],
   versions: { "pur-delivery-team": [{ version: "1.0.0", rev: 0 }], "erp-skill-expert": [{ version: "1.0.0", rev: 0 }] } as Record<string, Array<{ version: string; rev: number }>>,
   draftRev: {} as Record<string, number>,
   picked: undefined,
@@ -238,6 +271,50 @@ export const useDevAgents = create<DevAgentState>()((set, get) => {
       if (!version) return
       set((s) => ({ installs: [...s.installs.filter((x) => x.agentId !== agentId), { agentId, version, installedAt: now() }] }))
     },
+    publishToSpaces(input) {
+      const s = get()
+      const version = s.nextVersion(input.agentId)
+      const list = s.versions[input.agentId] ?? []
+      const versions = list.some((x) => x.version === version) ? s.versions : { ...s.versions, [input.agentId]: [...list, { version, rev: s.draftRev[input.agentId] ?? 0 }] }
+      // 一条版本线：空间共享记录只有一个最新生效版本，已加入的空间直接使用
+      const ex = s.records.find((r) => r.agentId === input.agentId && r.scope === "team")
+      const rec: PublishRecord = { ...(ex ?? { id: uid(), agentId: input.agentId, scope: "team" }), activeVersion: version, revoked: false, pending: undefined, updatedAt: now() }
+      const records = ex ? s.records.map((r) => (r === ex ? rec : r)) : [...s.records, rec]
+      const joined: string[] = [], reviewing: string[] = []
+      let reqs = s.spaceRequests.map((q) => (q.agentId === input.agentId && q.state === "reviewing" ? { ...q, version, at: now() } : q)) // 审核中的替换为最新版本
+      let links = s.spaceLinks
+      const logs: PublishLog[] = []
+      for (const spaceId of input.spaceIds) {
+        const direct = isAdmin(s.role, spaceId)
+        reqs = [{ id: uid(), agentId: input.agentId, spaceId, version, state: direct ? "joined" : "reviewing", note: input.note, submitter: input.submitter, at: now() }, ...reqs.filter((q) => !(q.agentId === input.agentId && q.spaceId === spaceId))]
+        if (direct) { links = { ...links, [spaceId]: [...new Set([...(links[spaceId] ?? []), input.agentId])] }; joined.push(spaceId) } else reviewing.push(spaceId)
+        logs.push({ id: uid(), agentId: input.agentId, version, scope: "team", spaceId, at: now(), by: input.submitter, state: direct ? "published" : "reviewing" })
+      }
+      set({ versions, records, spaceRequests: reqs, spaceLinks: links, logs: [...logs, ...s.logs] })
+      return { joined, reviewing }
+    },
+    approveSpace: (id) => set((s) => {
+      const q = s.spaceRequests.find((x) => x.id === id)
+      if (!q) return {}
+      return {
+        spaceRequests: s.spaceRequests.map((x) => (x.id === id ? { ...x, state: "joined" as const, at: now() } : x)),
+        spaceLinks: { ...s.spaceLinks, [q.spaceId]: [...new Set([...(s.spaceLinks[q.spaceId] ?? []), q.agentId])] },
+        logs: s.logs.map((l) => (l.agentId === q.agentId && l.spaceId === q.spaceId && l.state === "reviewing" ? { ...l, state: "published" as const } : l)),
+      }
+    }),
+    rejectSpace: (id, reason) => set((s) => {
+      const q = s.spaceRequests.find((x) => x.id === id)
+      if (!q) return {}
+      return {
+        spaceRequests: s.spaceRequests.map((x) => (x.id === id ? { ...x, state: "rejected" as const, reason, at: now() } : x)),
+        logs: s.logs.map((l) => (l.agentId === q.agentId && l.spaceId === q.spaceId && l.state === "reviewing" ? { ...l, state: "rejected" as const, reason } : l)),
+      }
+    }),
+    removeFromSpace: (spaceId, agentId) => set((s) => ({
+      spaceLinks: { ...s.spaceLinks, [spaceId]: (s.spaceLinks[spaceId] ?? []).filter((x) => x !== agentId) },
+      spaceRequests: s.spaceRequests.map((q) => (q.agentId === agentId && q.spaceId === spaceId && q.state === "joined" ? { ...q, state: "removed" as const, at: now() } : q)),
+      logs: s.logs.map((l) => (l.agentId === agentId && l.spaceId === spaceId && l.state === "published" ? { ...l, state: "removed" as const } : l)),
+    })),
     linkSpace: (spaceId, agentId) => set((s) => ({ spaceLinks: { ...s.spaceLinks, [spaceId]: [...new Set([...(s.spaceLinks[spaceId] ?? []), agentId])] } })),
     unlinkSpace: (spaceId, agentId) => set((s) => ({ spaceLinks: { ...s.spaceLinks, [spaceId]: (s.spaceLinks[spaceId] ?? []).filter((x) => x !== agentId) } })),
     uninstall: (agentId) => set((s) => ({ installs: s.installs.filter((x) => x.agentId !== agentId), picked: s.picked?.agentId === agentId ? undefined : s.picked })),
