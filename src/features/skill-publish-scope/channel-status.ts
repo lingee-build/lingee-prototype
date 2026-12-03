@@ -60,7 +60,7 @@ export function channelStatusOf(skill: Skill, route: "enterprise" | "personal"):
       ? { text: "个人已提交，较已提交版本有变化" }
       : { text: "个人已提交，较已提交版本无变化" }
   }
-  if (skill.enterpriseStatus === "saved") return { text: "企业未提交" }
+  if (skill.enterpriseStatus === "saved") return { text: "企业待提交" }
   const desc = ENT_DESC[skill.enterpriseStatus]
   const basis = ENT_BASIS[skill.enterpriseStatus]
   return skill.entChanged

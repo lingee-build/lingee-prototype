@@ -6,7 +6,7 @@ import { EvaluationTabLabel } from "@/features/evaluation/EvaluationTabLabel"
 import { ObjectEvaluationReport } from "@/features/evaluation/ObjectEvaluationReport"
 import { useEffect, useMemo, useState, type CSSProperties } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { BrandButton, CapsuleTag, ConfirmDialog, DropdownMenu, Empty, Icon, IconButton, Markdown, SegmentedControl, Tag, Tooltip, showToast, useDialog } from "@/ui"
+import { BrandButton, ConfirmDialog, DropdownMenu, Empty, Icon, IconButton, Markdown, SegmentedControl, showToast, useDialog } from "@/ui"
 import { useLocaleStore, useT } from "@/i18n"
 import { useSync } from "@/stores/sync"
 import type { Skill } from "@/mock/fixtures/dev"
@@ -15,7 +15,7 @@ import { sleep } from "@/mock/latency"
 import { consoleScopeService, skillService } from "@/services"
 import { isFirstSubmission } from "@/features/skill-publish-scope/SkillPublishScopeDialog"
 import { testBlockOf, useEnvScenario } from "@/features/env-source/env-scenario"
-import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
+import { SkillHeader, securityOf } from "@/features/skill-detail/SkillHeader"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { BatchDialog } from "@/features/skill-batch/BatchDialog"
 import { ValidationReport } from "@/features/skill-detail/CheckGroup"
@@ -30,41 +30,11 @@ const Spinner = () => (
   <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid", borderTopColor: "transparent", borderRadius: "50%", animation: "spin 1s linear infinite" }} />
 )
 
-/** 标题旁的状态标签：本地改过但云端有记录时显示「已保存」+ 云朵；已驳回时悬停看原因 */
-function StatusTag(props: { skill: Skill }) {
-  const t = useT()
-  const { skill } = props
-  const backend = skill.enterpriseStatus
-  const reason = skill.reason ? t("ui.tile.rejectionReason", { reason: skill.reason }) : ""
-  if (skill.entChanged && backend !== "saved")
-    return (
-      <Tooltip value={`${t(`kcode.skillDev.changedTip.${backend}`)}${backend === "rejected" && reason ? `\n${reason}` : ""}`} placement="top" gutter={4}>
-        <Tag type="normal" className="whitespace-nowrap shrink-0 cursor-pointer" style={{ background: "transparent" }}>
-          <Icon name="cloud" className="size-4 mr-1 inline-block" />
-          {t("kcode.agentDev.status.saved")}
-        </Tag>
-      </Tooltip>
-    )
-  if (backend === "rejected" && reason)
-    return (
-      <Tooltip value={reason} placement="top" gutter={4}>
-        <Tag type="error" className="whitespace-nowrap shrink-0 cursor-pointer">
-          <Icon name="info" className="size-4 text-[var(--danger-600)] mr-1 inline-block" />
-          {t("kcode.agentDev.status.rejected")}
-        </Tag>
-      </Tooltip>
-    )
-  return (
-    <Tag type={backend === "rejected" ? "error" : "normal"} className="whitespace-nowrap shrink-0" style={backend === "rejected" ? undefined : { background: "transparent" }}>
-      {t(`kcode.agentDev.status.${backend}`)}
-    </Tag>
-  )
-}
-
 /**
- * 技能产物抽屉：点会话里的技能卡片、或从技能开发页点「编辑」时打开。结构对齐线上的 kdskill-preview：
- * - 头部：标题 + 状态标签；右侧「撤回」（审核中才有）/「测试 ▾」（本地测试、云端测试）/「提交」
- * - 页签：概述 / 预览（SKILL.md）/ 检查（校验报告，6 组检查项）
+ * 技能产物抽屉：点会话里的技能卡片、或从技能开发页点「编辑」时打开。头部与技能详情弹窗共用 SkillHeader：
+ * - 标题行：「技能产物」；右侧「撤回」（审核中才有）/「测试 ▾」（本地测试、云端测试）/「提交」
+ * - 技能头部：图标 + 名称 + 企业状态标签 + 云标记 + 副标题，下方四格元数据卡（开发者 / 安全检测 / 更新时间 / 版本）
+ * - 页签：概述 / 预览（SKILL.md）/ 关联工具 / 检查（校验报告，6 组检查项）/ 评测
  * working：会话里模型还在输出时按钮不可用。
  */
 export function SkillDrawer(props: { id: string; working: boolean }) {
@@ -147,12 +117,11 @@ export function SkillDrawer(props: { id: string; working: boolean }) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="pt-3 pb-6 text-[16px] font-[600] leading-[24px] text-text-strong flex items-center justify-between px-6 shrink-0 gap-3">
+      <div className="pt-3 pb-3 text-[16px] font-[600] leading-[24px] text-text-strong flex items-center justify-between px-6 shrink-0 gap-3">
         <div className="flex-1 flex items-center gap-3 min-w-0">
           <span className="text-[20px] min-w-0 truncate" title={t("kcode.skillPreview.title")}>
             {t("kcode.skillPreview.title")}
           </span>
-          <StatusTag skill={skill} />
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {skill.enterpriseStatus === "submitted" && (
@@ -186,6 +155,8 @@ export function SkillDrawer(props: { id: string; working: boolean }) {
         </div>
       </div>
 
+      <SkillHeader skill={skill} detail={detail} security={securityOf(!!skill.inspect, report, t)} className="px-6 pb-4" />
+
       <div
         className="light-segmented flex items-center px-6 h-10 shrink-0"
       >
@@ -205,25 +176,7 @@ export function SkillDrawer(props: { id: string; working: boolean }) {
 
       <div className={`flex-1 min-h-0 overflow-y-auto no-scrollbar ${tab === "evaluation" ? "" : "py-6"}`} style={tab === "evaluation" ? undefined : { maskImage: FADE, WebkitMaskImage: FADE }}>
         {tab === "evaluation" && <ObjectEvaluationReport objectId={`skill:${skill.id}`} />}
-        {tab === "overview" && (
-          <>
-            <div className="flex gap-3 items-start px-6 pb-5">
-              <DynamicSkillIcon name={skill.displayName} size={60} />
-              <div className="flex flex-col min-w-0">
-                <div className="mt-1 flex gap-2 items-center min-w-0">
-                  <div className="truncate select-text text-[16px] font-[600] leading-[24px] text-text-strong" title={skill.displayName}>
-                    {skill.displayName}
-                  </div>
-                  <CapsuleTag className="shrink-0">{skill.category}</CapsuleTag>
-                </div>
-                <div className="mt-1">
-                  <span className="select-text text-[14px] text-[var(--text-tile-desc)] font-medium leading-[22px]">{skill.name}</span>
-                </div>
-              </div>
-            </div>
-            <OverviewTab skill={skill} detail={detail} />
-          </>
-        )}
+        {tab === "overview" && <OverviewTab skill={skill} detail={detail} />}
         {tab === "preview" && (
           <div className="px-6 select-text">
             <Markdown text={detail.content.replace(/^---\n[\s\S]*?\n---\n/, "")} className="skill-detail-markdown leading-relaxed" />
