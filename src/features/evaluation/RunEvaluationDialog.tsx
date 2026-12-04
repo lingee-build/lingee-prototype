@@ -25,6 +25,15 @@ export function RunEvaluationDialog({ objectId, qualityOnly, cases, sourceRun, n
   const models = useSync(s => s.models)
   const ready = useSync(s => s.ready)
   const [selection, setSelection] = useState(() => ({...initial, judging: !rerun && initial.execution === initial.judging ? models.find(model => model.id !== initial.execution)?.id ?? initial.judging : initial.judging}))
+  const modelSelectionEdited = useRef(false)
+  useEffect(() => {
+    if (rerun || !ready || !models.length || modelSelectionEdited.current) return
+    setSelection(current => {
+      const execution = current.execution || defaults.execution || models[0].id
+      const judging = current.judging || (models.find(model => model.id !== execution)?.id || defaults.judging || execution)
+      return current.execution === execution && current.judging === judging ? current : { execution, judging }
+    })
+  }, [rerun,ready,models,defaults.execution,defaults.judging])
   const [concurrency, setConcurrency] = useState(sourceRun?.concurrency ?? 5)
   const [additional, setAdditional] = useState<string[]>([])
   const [starting, setStarting] = useState(false)
@@ -107,11 +116,11 @@ export function RunEvaluationDialog({ objectId, qualityOnly, cases, sourceRun, n
           </div>) : (["execution", "judging"] as const).map(role => <EvaluationModelSelect key={role}
             label={role==="execution"?"执行模型":"判定模型"}
             multiple={role==="execution" ? [selection.execution,...additional].filter(Boolean) : undefined}
-            onMultipleChange={ids=>{setSelection(current=>({...current,execution:ids[0]||""}));setAdditional(ids.slice(1))}}
+            onMultipleChange={ids=>{modelSelectionEdited.current=true;setSelection(current=>({...current,execution:ids[0]||""}));setAdditional(ids.slice(1))}}
             value={selection[role]} models={models} disabled={starting || !ready}
             defaultId={defaults[role]} defaultLabel={t(`proto.eval.models.${role}Default`)}
             error={modelError(selection[role])}
-            onChange={id => { setSelection(current => ({ ...current, [role]: id })); setError("") }} />)}
+            onChange={id => { modelSelectionEdited.current=true; setSelection(current => ({ ...current, [role]: id })); setError("") }} />)}
           <div className="eval-model-field eval-concurrency-field"><label htmlFor="eval-concurrency">并发数</label><div className="eval-concurrency-stepper"><button type="button" aria-label="减少并发数" disabled={starting||concurrency<=1} onClick={()=>setConcurrency(n=>n-1)}>−</button><input id="eval-concurrency" aria-label="并发数" inputMode="numeric" value={concurrency} disabled={starting} onChange={e=>setConcurrency(Math.max(1,Math.min(5,Math.trunc(Number(e.target.value))||1)))}/><button type="button" aria-label="增加并发数" disabled={starting||concurrency>=5} onClick={()=>setConcurrency(n=>n+1)}>+</button></div></div>
 
           </div>

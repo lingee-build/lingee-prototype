@@ -1,0 +1,23 @@
+// Pages 生产构建隔离验证；不改用户浏览器数据，不重启服务。
+import fs from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const base=process.env.PROTOTYPE_URL || 'https://lingee-build.github.io/lingee-prototype',out=process.env.PAGES_OUTPUT || process.cwd()+'/outputs/pages-verification-20261205';await fs.mkdir(out,{recursive:true});
+const browser=await chromium.launch({channel:'chrome',headless:true});
+const context=await browser.newContext({viewport:{width:1560,height:990},timezoneId:'Asia/Shanghai'});const page=await context.newPage();page.setDefaultTimeout(15000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+try {
+ await page.goto(base+'/dev/skill/sale-order-management-eval-demo/evaluation');
+ await page.locator('input[type=password],.eval-case-toggle').first().waitFor();
+ if(await page.locator('input[type=password]').count()){await page.locator('form input').first().fill('zhangle');await page.locator('input[type=password]').fill('kingdee');await page.locator('form button').last().click()}
+ await page.locator('.eval-case-toggle').waitFor();assert.match(await page.locator('.eval-case-list').innerText(),/EC-20261114-0006/);assert.equal(await page.locator('.eval-case-toggle').count(),1);
+ await page.getByRole('tab',{name:/评测报告/}).click();await page.getByRole('button',{name:'查看报告 ER-20261114-203105',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:/查看报告 ER-/}).count(),2);
+ await page.getByRole('button',{name:'查看报告 ER-20261114-203105',exact:true}).click();
+ const frame=page.frameLocator('.eval-report-frame');await frame.locator('canvas').first().waitFor({state:'attached'});await page.waitForTimeout(600);
+ console.log('TOC',await frame.locator('.report-toc-fab').allTextContents());
+ const toc=frame.locator('.report-toc-fab');assert.equal(await toc.count(),1);if(await toc.count()){const rect=await toc.boundingBox();const box=await page.locator('.eval-report-frame').boundingBox();assert.ok(rect.y>box.y+box.height*.35&&rect.y<box.y+box.height*.65);await toc.click();await page.screenshot({path:out+'/online-narrow-toc.png'});await page.keyboard.press('Escape')}
+ await page.goto(base+'/dev/skill');await page.getByText('销售订单管理（评测演示）',{exact:true}).first().click();await page.getByRole('tab',{name:'评测 Beta',exact:false}).click();await page.locator('.eval-overview').waitFor();assert.match(await page.locator('.eval-overview').innerText(),/100/);await page.waitForTimeout(650);await page.screenshot({path:out+'/online-skill-detail.png'});
+ await page.goto(base+'/p/workspace/session/ses_sales_eval_complete');await page.locator('[data-action=evaluate-session]').waitFor();await page.screenshot({path:out+'/online-local-test.png'});await page.getByRole('button',{name:'去评测',exact:true}).click();await page.getByText('本地测试会话',{exact:false}).first().waitFor();await page.screenshot({path:out+'/online-local-test-evaluation.png'});await page.getByText('本地测试会话',{exact:false}).first().click();await page.locator('[data-action=evaluate-session]').waitFor();
+ await page.goto(base+'/dev/skill/sale-order-management-eval-demo/evaluation');await page.locator('.eval-selection-bar input').check();await page.locator('.eval-case-run-button').click();const data=JSON.parse(await page.locator('.cm-content').innerText());assert.deepEqual(data,{order:{no:'XSDD-240817-000013',amount:'5.00'},product:{name:'绿茶',qty:'2',amount:'4.00'}});
+ await page.locator('#eval-mcp-source').click();await page.getByRole('menuitemradio').first().click();await page.getByRole('button',{name:'开始评测',exact:true}).click();await page.getByRole('dialog',{name:'确认开始评测',exact:true}).waitFor({state:'hidden'});await page.getByRole('button',{name:'返回报告列表',exact:true}).click();await page.locator('.eval-report-card').filter({hasText:'ER-0001'}).locator('[data-status=ended]').waitFor({timeout:45000});assert.equal(await page.locator('.eval-report-card').count(),3);assert.equal(await page.getByRole('button',{name:'查看报告 ER-20261114-203105',exact:true}).count(),1);assert.equal(await page.getByRole('button',{name:'查看报告 ER-20261114-203710',exact:true}).count(),1);console.log('AFTER START',(await page.locator('.eval-build-panel').innerText()).slice(-2500));await page.screenshot({path:out+'/online-new-run.png'});
+ assert.deepEqual(errors,[]);await fs.writeFile(out+'/flow-result.json',JSON.stringify({url:base,viewport:{width:1560,height:990},case:'EC-20261114-0006',reports:[91,100],diyJson:data,pageErrors:errors,scope:'Pages 原型模拟流程，独立浏览器上下文'},null,2));
+} catch(e){await page.screenshot({path:out+'/flow-failure.png'});console.error((await page.locator('body').innerText()).slice(-3000));throw e}finally{await browser.close()}
