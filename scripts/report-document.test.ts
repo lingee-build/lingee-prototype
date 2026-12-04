@@ -44,7 +44,7 @@ test("离线报告安全显示不可信的对象名与实际输出", () => {
 test("全用例性能表与指标口径相符，缺失的观测值不作为零消耗", () => {
   const html = buildReportDocument(run)
   const table = html.split('id="metrics"')[1].split("</table>")[0]
-  expect(table.match(/<th(?:\s[^>]*)?>/g)).toHaveLength(20)
+  expect(table.match(/<th(?:\s[^>]*)?>/g)).toHaveLength(4)
   expect(table).toContain("<td>—</td>")
   expect(buildReportDocument({...run,results:[]}).includes("已评分 0/0")).toBe(true)
 })

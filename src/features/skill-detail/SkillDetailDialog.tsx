@@ -83,7 +83,7 @@ export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab;
           <div
             className="light-segmented flex items-center px-6 pb-3 shrink-0"
           >
-            <SegmentedControl
+            <SegmentedControl layout="scroll"
               value={tab}
               onChange={value => setTab(value as DetailTab)}
               items={[

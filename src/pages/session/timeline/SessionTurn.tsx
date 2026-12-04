@@ -13,7 +13,7 @@ import { WorkflowChangeCard } from "@/features/workflow/proposals"
 
 /** 一轮对话 = 一条用户消息 + 其后的助手回复。结构对齐 kcode-ui 的 session-turn */
 /** 一段正文：普通文字走 Markdown，其中的 :::render:kind {...}::: 指令渲染成产物卡片 */
-const TextPart = memo(function TextPart(props: { text: string; breaks?: boolean; metadata?: string; onCardClick?: CardClick; onEvaluate?: () => void }) {
+const TextPart = memo(function TextPart(props: { text: string; breaks?: boolean; metadata?: string; onCardClick?: CardClick; evaluationBusy?: boolean; onEvaluate?: () => void }) {
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
@@ -46,7 +46,7 @@ const TextPart = memo(function TextPart(props: { text: string; breaks?: boolean;
           <IconButton variant="ghost" icon={copied ? "check" : "copy"} className="w-7 h-7" aria-label={copied ? "已复制" : "复制回复"}
             onClick={() => void navigator.clipboard.writeText(props.text).then(() => setCopied(true)).catch(() => setCopied(false))} />
           <Tooltip value="去评测 · 关联整个测试会话" placement="top" gutter={4}>
-            <IconButton variant="ghost" icon="checklist" className="w-7 h-7" aria-label="去评测" data-action="evaluate-session"
+            <IconButton variant="ghost" icon={props.evaluationBusy ? "loading" : "checklist"} disabled={props.evaluationBusy} className="w-7 h-7" aria-label="去评测" data-action="evaluate-session"
               onMouseDown={event => event.preventDefault()} onClick={props.onEvaluate} />
           </Tooltip>
         </span>
@@ -56,7 +56,7 @@ const TextPart = memo(function TextPart(props: { text: string; breaks?: boolean;
   )
 })
 
-export function SessionTurn(props: { user: Message; assistants: Message[]; last?: boolean; preserveLineBreaks?: boolean; working: boolean; onCardClick?: CardClick; onEvaluate?: (messageId: string) => void }) {
+export function SessionTurn(props: { user: Message; assistants: Message[]; last?: boolean; preserveLineBreaks?: boolean; working: boolean; onCardClick?: CardClick; evaluationBusy?: boolean; onEvaluate?: (messageId: string) => void }) {
   const t = useT()
   const parts = props.assistants.flatMap((message) => message.parts)
   const { process, final } = splitFinalParts(parts, props.assistants.some(message => message.time.completed === undefined))
@@ -84,7 +84,7 @@ export function SessionTurn(props: { user: Message; assistants: Message[]; last?
                   </TurnProcessGroup>}
                   {final.map((part, index) => part.type === "text" && <TextPart key={part.id} text={part.text} breaks={props.preserveLineBreaks}
                     metadata={metadata || undefined} onCardClick={props.onCardClick}
-                    onEvaluate={props.onEvaluate && !props.working && index === final.length - 1
+                    evaluationBusy={props.evaluationBusy} onEvaluate={props.onEvaluate && !props.working && index === final.length - 1
                       ? () => props.onEvaluate?.(props.user.id) : undefined} />)}
                 </div>
               </div>

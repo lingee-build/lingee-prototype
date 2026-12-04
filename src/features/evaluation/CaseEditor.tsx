@@ -1,4 +1,3 @@
-import { sessionAttachmentTip } from "./attachment-help"
 import { AttachmentRow } from "./AttachmentRow"
 import { flushSync } from "react-dom"
 import { TurnCard } from "./TurnCard"
@@ -62,7 +61,7 @@ function ExpectedAnswer({ label, checks, onChange }: {
   const answer = natural.map(check => check.text).filter(text => text.trim()).join("\n")
   return <section className="eval-check-editor" aria-label={label}>
     <h3 className="eval-section-title">{label}</h3>
-    <p className="eval-muted">写下本轮预期结果，多项要求可分行填写。</p>
+    <p className="eval-muted">填写预期结果，多项要求可分行填写。</p>
     <div className="eval-standard-field" data-kind="natural">
       <StandardInput rows={3} aria-label={label} value={answer} onChange={event => {
         const text = event.target.value
@@ -91,6 +90,18 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
   currentDraft.current = draft
   const turns = turnsOf(draft).map((t, i, list) => ({ ...t, checks: [...checksOf(t, i && t.inherit ? list[0].expected : undefined), ...(list.length === 1 ? draft.checks || [] : [])].map(simplifyCheck) }))
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => Object.fromEntries(turns.map((t, i) => [t.id, i === 0])))
+  const pointerStart = useRef<{id:number;index:number;x:number;y:number} | undefined>(undefined)
+  const [drag,setDrag] = useState<{index:number;target:number;x:number;y:number}>()
+  const dragRef = useRef(drag);dragRef.current=drag
+  function finishDrag(cancelled = false) {
+    const active=dragRef.current
+    if (!cancelled && active && active.index !== active.target) {
+      const items=[...turnsOf(currentDraft.current)]
+      const [item]=items.splice(active.index,1);items.splice(active.target,0,item)
+      items[0]={...items[0],inherit:false};update({...currentDraft.current,turns:items})
+    }
+    pointerStart.current=undefined;dragRef.current=undefined;setDrag(undefined)
+  }
   const allExpanded = turns.every(t => expanded[t.id] ?? true)
   const hasTurnErrors = (turn: typeof turns[number]) => [
     `${turn.id}-input`, ...turn.checks.map(c => c.id),
@@ -101,7 +112,14 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
     const next = [...turns]; [next[index], next[index + delta]] = [next[index + delta], next[index]]
     next[0] = { ...next[0], inherit: false }; update({ ...draft, turns: next })
   }
-  return <form ref={formRef} className="eval-form" noValidate onSubmit={e => {
+  return <form ref={formRef} className="eval-form" noValidate onPointerMove={event=>{
+    const start=pointerStart.current
+    if (!start || start.id !== event.pointerId || !dragRef.current && Math.hypot(event.clientX-start.x,event.clientY-start.y)<6) return
+    event.preventDefault()
+    const cards=[...event.currentTarget.querySelectorAll<HTMLElement>('[data-turn-index]')]
+    const closest=cards.map((node,index)=>({index,distance:Math.abs(event.clientY-(node.getBoundingClientRect().top+node.offsetHeight/2))})).sort((a,b)=>a.distance-b.distance)[0]
+    const next={index:start.index,target:closest?.index ?? start.index,x:event.clientX+12,y:event.clientY+12};dragRef.current=next;setDrag(next)
+  }} onPointerUp={()=>finishDrag()} onPointerCancel={()=>finishDrag(true)} onSubmit={e => {
     e.preventDefault()
     if (uploadingCount > 0 || e.currentTarget.querySelector('input[type="file"]:disabled')) return
     const fields = Array.from(e.currentTarget.querySelectorAll('textarea[required], input[required], input[data-check-field]')) as (HTMLInputElement | HTMLTextAreaElement)[]
@@ -135,27 +153,33 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
     const validation = caseValidation(draft)
     if (validation) { setErrors({ ...nextErrors, checks: validation }); return }
     const normalized = turns.map(t => ({ ...t, inherit: false, expected: t.checks.map(checkDescription).join("；") }))
-    save({ ...draft, name: draft.name.trim(), input: turns[0].input, expected: normalized[0].expected, turns: normalized, checks: turns.length === 1 ? [] : draft.checks?.map(simplifyCheck), demo: false })
+    if (draft.attachments?.length) normalized[0].attachments = [...new Map([...draft.attachments,...normalized[0].attachments].map(file=>[file.id,file])).values()]
+    save({ ...draft, attachments: [], name: draft.name.trim(), input: turns[0].input, expected: normalized[0].expected, turns: normalized, checks: turns.length === 1 ? [] : draft.checks?.map(simplifyCheck), demo: false })
   }} onInput={e => { const el = e.target as HTMLInputElement
     if (!el.setCustomValidity) return
     el.setCustomValidity("")
     if (el.value.trim()) setErrors(prev => { const next = { ...prev }; delete next[el.id]; return next }) }}>
-    <h3>{editing ? "编辑用例" : "新增用例"}</h3>
-    <p className="eval-muted">先填写名称、用户输入和至少一个检查点。附件、澄清回复和多轮对话按需添加。</p>
-    <div className="eval-case-identity"><label>用例名称<input {...fieldProps("name", "用例名称", "请填写用例名称，不能仅包含空格。")} name="case-name" required placeholder="例如：缺少单号时先询问" value={draft.name} onChange={e => update({ ...draft, name: e.target.value })} />{fieldError("name")}</label>{draft.businessId && <label>来源用例 ID<input readOnly value={draft.businessId} /></label>}{draft.sourceProject && <label>来源项目<input readOnly value={draft.sourceProject} /></label>}{draft.difficulty!==undefined && <label>难度<input aria-label="难度" value={draft.difficulty} onChange={e=>update({...draft,difficulty:e.target.value})}/>{/^(L?4|专家)$/i.test(draft.difficulty) && <small>L4 专家难度按原值保留，不改变八维标尺。</small>}</label>}</div>
-    <AttachmentInput onUploadingChange={onUploadingChange} label="会话附件" tip={sessionAttachmentTip} files={draft.attachments || []} onChange={attachments => update({ ...currentDraft.current, attachments })} />
-    <div className="eval-toolbar"><h3>对话轮次（{turns.length}）</h3><div className="eval-actions">{turns.length > 1 && <Button variant="ghost" onClick={() => setExpanded(Object.fromEntries(turns.map(t => [t.id, !allExpanded])))}>{allExpanded ? "全部折叠" : "全部展开"}</Button>}</div></div>
+    <header className="eval-editor-header">
+      <Button type="button" variant="ghost" icon="chevron-left" className="eval-editor-back" aria-label="返回用例列表" title="返回用例列表" disabled={uploadingCount > 0} onClick={cancel} />
+      <div className="eval-grow"><input className="eval-editor-name" {...fieldProps("name", "用例名称", "请填写用例名称，不能仅包含空格。")} required title={draft.name} placeholder="例如：缺少单号时先询问" value={draft.name} onChange={e => update({...draft,name:e.target.value})}/>{fieldError("name")}
+        <div className="eval-editor-meta"><span className="eval-muted">{draft.code && `${draft.code} · `}{turns.length} 轮对话</span>{turns.length > 1 && <Button variant="ghost" onClick={() => setExpanded(Object.fromEntries(turns.map(t => [t.id,!allExpanded])))}>{allExpanded ? "全部折叠" : "全部展开"}</Button>}</div>
+      </div>
+      <div className="eval-paired-actions eval-editor-actions"><BrandButton type="button" variant="secondary" disabled={uploadingCount > 0} onClick={cancel}>取消</BrandButton><BrandButton type="submit" variant="primary" disabled={uploadingCount > 0}>保存</BrandButton></div>
+    </header>
+    {(draft.sourceProject || draft.difficulty !== undefined) && <div className="eval-case-identity">{draft.sourceProject && <label>来源项目<input readOnly value={draft.sourceProject}/></label>}{draft.difficulty !== undefined && <label>难度<input aria-label="难度" value={draft.difficulty} onChange={e=>update({...draft,difficulty:e.target.value})}/>{/^(L?4|专家)$/i.test(draft.difficulty) && <small>L4 专家难度按原值保留，不改变八维标尺。</small>}</label>}</div>}
     {turns.map((turn, index) => <TurnCard key={turn.id} turnId={turn.id} number={index + 1} input={turn.input}
+      reorder={{index,compact:!!drag,active:drag?.index===index,target:drag?.target===index&&drag.index!==index}}
+      handle={turns.length > 1 && <span className="eval-turn-grip" aria-disabled={uploadingCount > 0} title="拖动调整轮次顺序" onPointerDown={event=>{if(event.button!==0 || !event.isPrimary || uploadingCount > 0)return;pointerStart.current={id:event.pointerId,index,x:event.clientX,y:event.clientY};formRef.current?.setPointerCapture(event.pointerId)}}><span className="eval-grip-dots" aria-hidden="true"/></span>}
       meta={(expanded[turn.id] ?? true) ? "" : [turn.attachments.length && `附件 ${turn.attachments.length}`, turn.rules.length && `澄清回复 ${turn.rules.length}`, turn.checks.length && "已填写标准答案"].filter(Boolean).join(" · ")}
       status={!(expanded[turn.id] ?? true) && hasTurnErrors(turn) ? <span className="eval-field-error">有未填项</span> : null}
       open={expanded[turn.id] ?? true} toggle={() => setExpanded(prev => ({ ...prev, [turn.id]: !(prev[turn.id] ?? true) }))}
-      actions={turns.length > 1 ? <><Button variant="ghost" disabled={!index} onClick={() => move(index, -1)}>上移</Button><Button variant="ghost" disabled={index === turns.length - 1} onClick={() => move(index, 1)}>下移</Button>{turns.length > 1 && <Button variant="ghost" className="eval-danger-action" onClick={() => confirmDelete(`删除第 ${index + 1} 轮对话？`, "将移除本轮输入、附件、澄清回复及标准，保存用例后生效。", () => { const next = turnsOf(currentDraft.current).filter(t => t.id !== turn.id); if (next.length) { next[0] = { ...next[0], inherit: false }; update({ ...currentDraft.current, turns: next }) } })}>删除轮次</Button>}</> : undefined}>
-      <AttachmentInput onUploadingChange={onUploadingChange} label="附件" files={turn.attachments} onChange={attachments => { const i = turnsOf(currentDraft.current).findIndex(t => t.id === turn.id); if (i >= 0) setTurn(i, { attachments }) }}>
+      actions={turns.length > 1 ? <><Button variant="ghost" className="eval-turn-move" aria-disabled={!index} aria-label="上移" title="上移" onClick={() => {if(index)move(index,-1)}}><Icon name="arrow-up" size="small"/></Button><Button variant="ghost" className="eval-turn-move" data-direction="down" aria-disabled={index === turns.length - 1} aria-label="下移" title="下移" onClick={() => {if(index<turns.length-1)move(index,1)}}><Icon name="arrow-up" size="small"/></Button>{turns.length > 1 && <Button variant="ghost" icon="trash-16" aria-label="删除轮次" title="删除轮次" onClick={() => confirmDelete(`删除第 ${index + 1} 轮对话？`, "将移除本轮输入、附件、澄清回复及标准，保存用例后生效。", () => { const next = turnsOf(currentDraft.current).filter(t => t.id !== turn.id); if (next.length) { next[0] = { ...next[0], inherit: false }; update({ ...currentDraft.current, turns: next }) } })}></Button>}</> : undefined}>
+      <AttachmentInput onUploadingChange={onUploadingChange} label="附件" files={index === 0 ? [...draft.attachments ?? [],...turn.attachments] : turn.attachments} onChange={attachments => { const i = turnsOf(currentDraft.current).findIndex(t => t.id === turn.id); if (i >= 0) update({...currentDraft.current,attachments: i === 0 ? [] : currentDraft.current.attachments,turns:turnsOf(currentDraft.current).map((item,n)=>n===i?{...item,attachments}:item)}) }}>
         <StandardInput className="eval-user-input" rows={2} {...fieldProps(`${turn.id}-input`, "用户输入", `请填写第 ${index + 1} 轮的用户输入，不能仅包含空格。`)} required value={turn.input} onChange={e => setTurn(index, { input: e.target.value })} />{fieldError(`${turn.id}-input`)}
       </AttachmentInput>
       {Object.entries(turn.sourceFields||{}).map(([key,value])=><label className="eval-source-field" key={key}><span>{key}{/^(turn|session):/.test(key) && <small>来源字段仅作预期材料，需要核对的要求请写入标准答案。</small>}</span><StandardInput aria-label={key} value={value} onChange={e=>setTurn(index,{sourceFields:{...turn.sourceFields,[key]:e.target.value}})}/></label>)}
-      <section className="eval-clarification-section"><div className="eval-toolbar"><div className="eval-field-heading"><h3 className="eval-section-title">澄清回复</h3></div><Button variant="ghost" className="eval-add-action" icon="plus-small" onClick={() => setTurn(index, { rules: [...turn.rules, { id: crypto.randomUUID(), match: "", responses: [""] }] })}>添加澄清回复</Button></div>
-      <p className="eval-muted">技能或智能体追问时，让评测按这里的配置自动回答，无需你在运行时逐条回复。</p>
+      <section className="eval-clarification-section eval-clarification-edit"><div className="eval-toolbar"><div className="eval-field-heading"><h3 className="eval-section-title">澄清规则{turn.rules.length > 0 && <span className="eval-section-count">（{turn.rules.length}）</span>}</h3></div><Button variant="ghost" className="eval-add-action eval-clarification-add" icon="plus-small" onClick={() => setTurn(index, { rules: [...turn.rules, { id: crypto.randomUUID(), match: "", responses: [""] }] })}>添加澄清规则</Button></div>
+      <div className="eval-clarification-hint"><Icon name="info" size="small"/><span>如果模型提出了对应的追问，评测会按顺序发送这里填写的答案。</span></div>
       {turn.rules.length > 0 && <div className="eval-clarification-list">
         <div className="eval-clarification-columns" aria-hidden="true"><span /><span>预期追问</span><span>自动回复</span><span /></div>
         {turn.rules.map((rule, ruleIndex) => <section className="eval-clarification-row" key={rule.id} aria-label={`澄清回复 ${ruleIndex + 1}`}>
@@ -190,14 +214,15 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
         </section>)}
       </div>}
       </section>
-      <ExpectedAnswer label={turns.length > 1 ? "本轮标准答案" : "标准答案"} checks={turn.checks} onChange={checks => turns.length === 1 ? update({ ...currentDraft.current, checks: [], turns: [{ ...turn, checks, inherit: false }] }) : setTurn(index, { checks, inherit: false })} />
+      <ExpectedAnswer label="标准答案" checks={turn.checks} onChange={checks => turns.length === 1 ? update({ ...currentDraft.current, checks: [], turns: [{ ...turn, checks, inherit: false }] }) : setTurn(index, { checks, inherit: false })} />
     </TurnCard>)}
     <Button variant="ghost" className="eval-add-turn eval-add-action" icon="plus-small" onClick={() => {
       const id = crypto.randomUUID()
       flushSync(() => { update({ ...draft, checks: turns.length === 1 ? [] : draft.checks, turns: [...turns, { id, input: "", expected: "", attachments: [], rules: [] }] }); setExpanded(prev => ({ ...prev, [id]: true })) })
       formRef.current?.querySelector<HTMLTextAreaElement>(`[data-turn-id="${id}"] textarea`)?.focus()
     }}>添加一轮对话</Button>
+    {drag && <div className="eval-turn-drag-preview" style={{left:drag.x,top:drag.y,width:Math.min(400,formRef.current?.clientWidth ?? 400)}}><span className="eval-grip-dots"/><strong>第 {drag.index+1} 轮</strong><span className="eval-turn-drag-input">{turns[drag.index]?.input.trim().split('\n')[0] || "尚未填写用户输入"}</span></div>}
     {errors.checks && <p className="eval-field-error" role="alert">{errors.checks}</p>}
-    <div className="eval-actions eval-form-footer"><BrandButton type="submit" variant="primary" disabled={uploadingCount > 0}>保存</BrandButton>{uploadingCount > 0 && <span role="status" className="eval-muted">附件上传中，请等待完成后保存</span>}<Button variant="ghost" onClick={cancel}>取消</Button></div>
+
   </form>
 }

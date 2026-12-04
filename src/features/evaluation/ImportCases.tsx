@@ -45,7 +45,48 @@ export function ImportCases({ objectId, close, onImported }: { objectId: string;
       setIssues([error instanceof Error ? error.message : "无法读取导入文件，请检查文件是否损坏或加密。"])
     } finally { setBusy(false) }
   }
-  return <section className="eval-import" aria-label="导入用例">
+  const confirmationFooter = <footer className="eval-import-footer"><div className="eval-import-footer-actions"><Button variant="primary" disabled={busy || !candidates.length} onClick={async () => {
+        if (!preview || locked.current) return
+        locked.current = true; setBusy(true); setIssues([])
+        const before = useEvaluation.getState().cases[objectId]
+        const saved: EvalAttachment[] = []
+        try {
+          if (cleanupPending.current.length) { await removeEvaluationAttachments(cleanupPending.current); cleanupPending.current = [] }
+          const { attachmentImportIssues } = await import("@/services/evaluation-import")
+          const ids = new Set((before ?? []).map(item => item.businessId).filter(Boolean))
+          const items = structuredClone(mode === "overwrite"
+            ? preview.cases
+            : preview.cases.filter(item => !item.businessId || !ids.has(item.businessId)))
+          const importing = new Set(items.map(item => item.id))
+          const references = preview.references.filter(ref => importing.has(ref.caseId))
+          const errors = attachmentImportIssues({ ...preview, references }, files)
+          if (errors.length) { setIssues(errors.map(e => `评测用例 · 第 ${e.row} 行 · ${e.field}：${e.message}`)); return }
+          for (const name of new Set(references.flatMap(r => r.names))) saved.push(await saveAttachment(files.find(f => f.name === name)!))
+          for (const ref of references) {
+            const c = items.find(c => c.id === ref.caseId)!
+            const attachments = ref.names.map(name => saved.find(f => f.name === name)!)
+            if (ref.turnId) c.turns!.find(t => t.id === ref.turnId)!.attachments = attachments
+            else c.attachments = [...(c.attachments||[]),...attachments.filter(a=>!c.attachments?.some(x=>x.id===a.id))]
+          }
+          for(const c of items)for(const t of c.turns||[]) t.attachments=t.attachments.filter(a=>!c.attachments?.some(x=>x.id===a.id))
+          const latest = useEvaluation.getState().cases[objectId]
+          if (mode === "overwrite" && (latest !== before))
+            throw Error("当前用例列表已变化，请重新预览后确认覆盖。")
+          const next = mode === "overwrite" ? items : [
+            ...(latest ?? []),
+            ...items.filter(c => !c.businessId || !latest?.some(e => e.businessId === c.businessId)),
+          ]
+          if (!saveCases(objectId, next, mode === "overwrite")) throw Error("用例保存失败，请重试")
+          onImported()
+        } catch (e) {
+          cleanupPending.current = [...new Set([...cleanupPending.current, ...saved.map(f => f.id)])]
+          let cleanupError = ""
+          try { await removeEvaluationAttachments(cleanupPending.current); cleanupPending.current = [] }
+          catch { cleanupError = "新存附件清理尚未完成，请恢复本地存储后重试；重试会先清理残留附件。" }
+          setIssues([e instanceof Error ? e.message : "保存失败，请重试", cleanupError].filter(Boolean))
+        } finally { locked.current = false; setBusy(false) }
+      }}>{mode === "overwrite" ? "确认覆盖导入" : "确认增量导入"}</Button></div></footer>
+  return <section className="eval-import" aria-label="导入用例"><div className="eval-import-scroll">
     <Button variant="ghost" className="eval-return-to-list" disabled={busy} onClick={close}><Icon name="arrow-left" size="small" />返回用例列表</Button>
     <header><h3>导入用例</h3><p className="eval-import-intro">核对预览后确认导入。</p></header>
     <section className="eval-import-files" aria-label="用例文件">
@@ -126,46 +167,6 @@ export function ImportCases({ objectId, close, onImported }: { objectId: string;
         <p role="status">{mode === "overwrite" ? `将替换当前全部用例。 (${existing.length})` : `预计跳过的已有用例 (${skipped})`}</p>
         {candidates.map(c => <details className="eval-import-preview" key={c.id}><summary><Icon name="chevron-down-16" size="small"/><strong>{c.name}</strong><span className="eval-muted">{turnsOf(c).length} 轮</span></summary><CaseDetail value={c} embedded /></details>)}
       </section>
-      <footer className="eval-import-footer"><Button variant="primary" disabled={busy || !candidates.length} onClick={async () => {
-        if (locked.current) return
-        locked.current = true; setBusy(true); setIssues([])
-        const before = useEvaluation.getState().cases[objectId]
-        const saved: EvalAttachment[] = []
-        try {
-          if (cleanupPending.current.length) { await removeEvaluationAttachments(cleanupPending.current); cleanupPending.current = [] }
-          const { attachmentImportIssues } = await import("@/services/evaluation-import")
-          const ids = new Set((before ?? []).map(item => item.businessId).filter(Boolean))
-          const items = structuredClone(mode === "overwrite"
-            ? preview.cases
-            : preview.cases.filter(item => !item.businessId || !ids.has(item.businessId)))
-          const importing = new Set(items.map(item => item.id))
-          const references = preview.references.filter(ref => importing.has(ref.caseId))
-          const errors = attachmentImportIssues({ ...preview, references }, files)
-          if (errors.length) { setIssues(errors.map(e => `评测用例 · 第 ${e.row} 行 · ${e.field}：${e.message}`)); return }
-          for (const name of new Set(references.flatMap(r => r.names))) saved.push(await saveAttachment(files.find(f => f.name === name)!))
-          for (const ref of references) {
-            const c = items.find(c => c.id === ref.caseId)!
-            const attachments = ref.names.map(name => saved.find(f => f.name === name)!)
-            if (ref.turnId) c.turns!.find(t => t.id === ref.turnId)!.attachments = attachments
-            else c.attachments = [...(c.attachments||[]),...attachments.filter(a=>!c.attachments?.some(x=>x.id===a.id))]
-          }
-          for(const c of items)for(const t of c.turns||[]) t.attachments=t.attachments.filter(a=>!c.attachments?.some(x=>x.id===a.id))
-          const latest = useEvaluation.getState().cases[objectId]
-          if (mode === "overwrite" && (latest !== before))
-            throw Error("当前用例列表已变化，请重新预览后确认覆盖。")
-          const next = mode === "overwrite" ? items : [
-            ...(latest ?? []),
-            ...items.filter(c => !c.businessId || !latest?.some(e => e.businessId === c.businessId)),
-          ]
-          if (!saveCases(objectId, next, mode === "overwrite")) throw Error("用例保存失败，请重试")
-          onImported()
-        } catch (e) {
-          cleanupPending.current = [...new Set([...cleanupPending.current, ...saved.map(f => f.id)])]
-          let cleanupError = ""
-          try { await removeEvaluationAttachments(cleanupPending.current); cleanupPending.current = [] }
-          catch { cleanupError = "新存附件清理尚未完成，请恢复本地存储后重试；重试会先清理残留附件。" }
-          setIssues([e instanceof Error ? e.message : "保存失败，请重试", cleanupError].filter(Boolean))
-        } finally { locked.current = false; setBusy(false) }
-      }}>{mode === "overwrite" ? "确认覆盖导入" : "确认增量导入"}</Button></footer></>}
-  </section>
+      </>}
+  </div>{preview && !preview.errors.length && attachmentsReady && confirmationFooter}</section>
 }

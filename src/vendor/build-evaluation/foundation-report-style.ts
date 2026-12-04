@@ -3,12 +3,13 @@ import { reportGradeStyle } from "./report-grade-style"
 // 灵基 Build 报告样式，供内嵌报告和离线 HTML 共用。
 export const foundationReportStyle = `:root {
   color-scheme: light dark;
-  --primary: #2456cf;
+  --brand-blue: #495dff;
+  --primary: var(--brand-blue);
   --success: #287554;
   --warning: #805617;
   --danger: #a03749;
   --bg: #f5f7fa;
-  --summary-bg: #f0f6ff;
+  --summary-bg: color-mix(in srgb, var(--brand-blue) 7%, var(--card-bg));
   --card-bg: #ffffff;
   --text: #17243a;
   --text-secondary: #526175;
@@ -17,17 +18,32 @@ export const foundationReportStyle = `:root {
   --success-tint: color-mix(in srgb, var(--success) 7%, var(--card-bg));
   --warning-tint: color-mix(in srgb, var(--warning) 8%, var(--card-bg));
   --danger-tint: color-mix(in srgb, var(--danger) 7%, var(--card-bg));
+  --scrollbar-thumb: color-mix(in srgb, var(--text) 16%, transparent);
+  --scrollbar-active: color-mix(in srgb, var(--text) 28%, transparent);
   --sidebar-w: 240px;
 }
 @media(prefers-color-scheme:dark) {
   :root {
-    --primary:#a2c3ff; --success:#8ad7b5; --warning:#efb476; --danger:#ffa3af;
-    --bg:#182230; --card-bg:#111a26; --summary-bg:#172b45; --text:#edf3fc; --text-secondary:#b4c4d8;
+    --primary:color-mix(in srgb, var(--brand-blue) 72%, var(--text)); --success:#8ad7b5; --warning:#efb476; --danger:#ffa3af;
+    --bg:#182230; --card-bg:#111a26; --text:#edf3fc; --text-secondary:#b4c4d8;
     --border:#314257;
 
   }
 }
 * { margin:0; padding:0; box-sizing:border-box; }
+::-webkit-scrollbar { width:6px; height:6px; }
+::-webkit-scrollbar-thumb {
+  background-color:var(--scrollbar-thumb);
+  background-clip:padding-box;
+  border:1px solid transparent;
+  border-radius:4px;
+}
+::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active { background-color:var(--scrollbar-active); }
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner { background:transparent; }
+::-webkit-scrollbar-button { display:none; }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width:thin; scrollbar-color:var(--scrollbar-thumb) transparent; }
+}
 body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif; background:var(--card-bg); color:var(--text); line-height:1.7; font-size: 14px; -webkit-font-smoothing: antialiased; }
 
 /* ===== Sidebar ===== */
@@ -166,9 +182,8 @@ tr:hover { background: var(--bg); }
   display: inline-block; font-size: 12px; font-weight: 600; color: var(--warning);
   background: var(--warning-tint); border: 1px solid var(--border); border-radius: 4px; padding: 2px 10px; margin-left: 8px;
 }
-.perf-record-table td { font-size: 12px; padding: 5px 8px; text-align: left; }
-.perf-record-table td.val { text-align: right; font-family: 'Consolas', 'Monaco', monospace; font-weight: 400; }
-.perf-record-table tr:last-child td { background: var(--warning-tint); }
+.perf-record-table :is(th, td) { font-size: 12px; padding: 5px 8px; text-align: left; }
+.perf-record-table td.val { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ===== Case-level issues ===== */
 .case-issue { border-left: 3px solid var(--warning); background: var(--warning-tint); padding: 8px 12px; margin-bottom: 8px; border-radius: 0 6px 6px 0; font-size: 12.5px; line-height: 1.7; }

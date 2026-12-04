@@ -37,7 +37,6 @@
 [data-component="dialog"] [data-slot="dialog-content"].eval-run-dialog { max-height: calc(100dvh - 32px); }
 [data-component="dialog"] [data-slot="dialog-content"].eval-run-dialog [data-slot="dialog-body"] { overflow-y: auto; }
 .eval-run-dialog form { padding: 0 20px 20px; font-size: 14px; line-height: 1.6; }
-.eval-run-context { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 6px 12px; margin: 0 0 14px; }
 .eval-run-context dt { color: var(--text-weak); }
 .eval-run-context dd { margin: 0; overflow-wrap: anywhere; }
 .eval-run-note { margin: 0 0 16px; color: var(--text-weak); font-size: 12px; overflow-wrap: anywhere; }

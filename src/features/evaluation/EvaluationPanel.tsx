@@ -1,3 +1,7 @@
+import {evaluationCaseExportFilename} from "@/vendor/build-evaluation/presentation"
+import { prepareEvaluationReportPackage } from "@/services/evaluation-report-package"
+import { EvaluationReportDownload } from "./EvaluationReportDownload"
+import { removeEvaluationReport } from "@/services/evaluation-reports"
 import { isInLatestReportBatch, latestReportForExecutionModel } from "@/vendor/build-evaluation/report-batch"
 import type { EvaluationParameters } from "@/services/evaluation-placeholders"
 import { caseContentKey } from "@/services/evaluation"
@@ -85,6 +89,27 @@ const sources: Source[] = ["none", "tenant", "thirdParty", "personal"]
 export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, embedded }: { embedded?: { initialRunId?: string; repairSessionId?: string }; objectId: string; name: string; heading?: ReactNode; onEnvironmentChange?: (environment: EvalEnvironment | undefined) => void }) {
   const split = useEvaluationSplit()
   const reportSurface = useRef<HTMLDivElement>(null)
+  const downloadRequest = useRef(0)
+  const [preparingDownload,setPreparingDownload] = useState(false)
+  useEffect(() => () => { downloadRequest.current++ }, [objectId])
+  async function previewReportZip(run: EvalRun) {
+    if (preparingDownload) return
+    const request = ++downloadRequest.current
+    const href = window.location.href
+    const snapshot = structuredClone(run)
+    const archivedAt = reportArchive[run.id]?.savedAt
+    setPreparingDownload(true)
+    try {
+      if (document.fullscreenElement === reportSurface.current) await document.exitFullscreen()
+      const contents = await prepareEvaluationReportPackage(snapshot,archivedAt ?? Date.now())
+      if (request !== downloadRequest.current || window.location.href !== href) return
+      dialog.show(() => <EvaluationReportDownload run={snapshot} archivedAt={archivedAt} contents={contents} close={dialog.close} />)
+    } catch { if (request === downloadRequest.current) setNotice("下载失败，请重新打开下载预览。") }
+    finally { if (request === downloadRequest.current) setPreparingDownload(false) }
+  }
+  const [reportArchive, setReportArchive] = useState<Record<string, { savedAt: number; objectId: string; run: EvalRun }>>(() => { try { return JSON.parse(localStorage.getItem("lingee.eval-archives.v1") || "{}") } catch { return {} } })
+  const [exportingCases,setExportingCases] = useState(false)
+  const [reportDeleteError,setReportDeleteError] = useState<{runId:string;message:string}>()
   const [fullscreen, setFullscreen] = useState(false)
   const [expandedRetest, setExpandedRetest] = useState<string>()
   useEffect(()=>{ const update=()=>setFullscreen(!!reportSurface.current && document.fullscreenElement === reportSurface.current); document.addEventListener("fullscreenchange",update);return()=>document.removeEventListener("fullscreenchange",update) },[])
@@ -134,7 +159,8 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
   const state = useEvaluation()
   const dialog = useDialog()
   const currentCases = state.cases[objectId] || []
-  const runs = state.runs[objectId] || []
+  const liveRuns = state.runs[objectId] || []
+  const runs = [...liveRuns, ...Object.values(reportArchive).filter(item => item.objectId === objectId).map(item => item.run).filter(run => !liveRuns.some(live => live.id === run.id))].sort((a,b) => b.started-a.started)
   const baseline = useMemo(() => {
     const previous = new Map<string, EvalCase>()
     for (const run of state.runs[objectId] ?? [])
@@ -454,20 +480,19 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     if (!saveCases(objectId, [...cases, sample, ...next.filter(c => c.outcome !== "blocked"), { ...structuredClone(next[0]), id: crypto.randomUUID(), name: "判定服务超时（业务执行成功）", demoJudgingFailure: "timeout", demoJudgingDelayMs: 3000 }, ...failures, ...clarificationFailures])) return
     setNotice("已添加 9 条示例用例", true)
   }
-  async function exportReviewBundle(run: EvalRun) {
+  async function exportDiagnostic(run: EvalRun) {
     if (isActiveRun(run)) return
     try {
       const {default: JSZip} = await import("jszip")
       const zip = new JSZip()
-      zip.file("评测报告.html", buildReportDocument(run, t))
-      zip.file("运行快照.json", JSON.stringify(run, null, 2))
-      zip.file("用例快照.json", JSON.stringify(run.caseSnapshot || {cases:runCases(run)}, null, 2))
-      zip.file("说明.txt", "内部复核资料包 · 原型模拟数据\n包含冻结用例、逐轮执行证据、八维评分与运行配置；不是 Foundation 接口上传包。对外归档请使用 HTML 报告。")
+      zip.file("diagnostic.json", JSON.stringify({code:run.code,status:run.status,startedAt:run.started,endedAt:run.ended,concurrency:run.concurrency,models:run.models,source:"prototype",engineLogsAvailable:false}, null, 2))
+      zip.file("summary.md", `# 评测诊断\n\n报告 ${run.code}，状态 ${run.status}。原型仅保存本地模拟执行记录。`)
+      zip.file("timeline.jsonl", run.results.map(item => JSON.stringify({caseId:item.id,code:item.code,status:item.status,timing:item.timing})).join("\n"))
       const url = URL.createObjectURL(await zip.generateAsync({type:"blob"}))
-      const a = document.createElement("a"); a.href=url; a.download=`${run.code || run.id}-内部复核资料.zip`; a.click()
+      const a = document.createElement("a"); a.href=url; a.download=`evaluation-diagnostic-${run.code || run.id}.zip`; a.click()
       setTimeout(()=>URL.revokeObjectURL(url),1000)
-      setNotice("已导出内部复核资料包（原型模拟数据）。",true)
-    } catch { setNotice("复核资料包导出失败，请重试。") }
+      setNotice("诊断日志已导出。",true)
+    } catch { setNotice("诊断日志导出失败，请重试。") }
   }
   function exportReport(run: EvalRun) {
     if (isActiveRun(run)) return
@@ -477,7 +502,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     a.href = url
     a.download = `${run.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_")}-评测报告-${run.code || runFileTime(run.started)}.html`
     a.click()
-    setNotice("如需归档，可在 Foundation 的「上传评测报告」选择 HTML 原件，并按接收方要求填写关联信息。", true)
+    setNotice("报告已下载。", true)
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   const status = (value: string) => (
@@ -494,7 +519,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     const label = <>重新运行 <Icon name="chevron-down" size="small" /></>
     return <DropdownMenu placement="bottom-end">
       <DropdownMenu.Trigger asChild>
-        <Button variant={primary ? "primary" : outlined ? "secondary" : "ghost"} size="large" className="eval-menu-trigger" disabled={busy}>{label}</Button>
+        <Button variant={primary ? "primary" : "secondary"} size="large" className="eval-menu-trigger eval-report-rerun" disabled={busy}>{label}</Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={fullscreen ? reportSurface.current : undefined}><DropdownMenu.Content>
         {!run.stopRequestedAt && run.results.some(r=>r.demoQualityFailure && r.reviewTrace && r.quality?.state==="评分未完成") && <DropdownMenu.Item onSelect={()=>{configureRun(runCases(run),"all",run);setRunSetup(previous=>previous?{...previous,qualityOnly:true,cases:previous.cases.filter(c=>run.results.some(r=>r.id===c.id && r.quality?.state==="评分未完成"))}:previous)}}>使用原证据恢复评分</DropdownMenu.Item>}
@@ -514,27 +539,48 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       <Button variant={variant} className="eval-repair-action" disabled={openingRepair} onClick={() => void repair(run)}>{variant === "ghost" ? "修复" : "分析并修复"}</Button>
     </Tooltip>
   }
+  function deleteReport(run: EvalRun) {
+    setReportDeleteError(undefined)
+    dialog.show(() => <ConfirmDialog title="删除报告？" description={`确认删除 ${run.code}？删除后无法恢复，已归档或下载的报告保留。`} confirmText="确认删除" cancelText="取消" variant="danger" onConfirm={() => {
+      try { removeEvaluationReport(objectId, run.id); if (current?.id === run.id) openView({section:"reports"}) }
+      catch (error) { setReportDeleteError({runId:run.id,message:error instanceof Error ? error.message : "删除失败"}) }
+    }} />)
+  }
+  function archiveReport(run: EvalRun) {
+    const next = {...reportArchive, [run.id]: { savedAt: Date.now(), objectId, run: structuredClone(run) }}
+    try {
+      localStorage.setItem("lingee.eval-archives.v1", JSON.stringify(next))
+      setReportArchive(next)
+    } catch { setNotice("归档失败，请检查浏览器存储。") }
+  }
   const currentActions = current && (
-                <div className="eval-actions eval-current-actions">
-                  {retestReturn && <Button variant="secondary" onClick={() => openView({section:"runs",runId:retestReturn.id,report:true})}>返回本次复测</Button>}
-                  <DropdownMenu placement="bottom-end"><DropdownMenu.Trigger asChild><button type="button" className="eval-menu-trigger">更多 <Icon name="chevron-down" size="small" /></button></DropdownMenu.Trigger><DropdownMenu.Portal container={fullscreen ? reportSurface.current : undefined}><DropdownMenu.Content>
-                    <DropdownMenu.Item onSelect={() => viewRunCases(current.id, "report")}>查看用例</DropdownMenu.Item>
-                    <DropdownMenu.Item disabled={isActiveRun(current)} onSelect={() => exportReport(current)}>下载报告</DropdownMenu.Item>
-                    <DropdownMenu.Item disabled={isActiveRun(current)} onSelect={() => void exportReviewBundle(current)}>内部复核资料包</DropdownMenu.Item>
-                  </DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu>
-
-                  {current.awaitingContinueAt && !current.stopRequestedAt && <Button variant="secondary" onClick={()=>continueRun(objectId,current.id)}>继续评测</Button>}
-                  {current.status === "stop_unconfirmed" && <Button variant="secondary" onClick={()=>{cancelRun(objectId,current.id);setNotice("已在原型执行器中核实终止；保留此前记录。真实环境须以实际执行器和账单状态为准。",true)}}>刷新运行状态</Button>}
-                  {repairAction(current, "secondary")}
-                  {isActiveRun(current) ? (
-                    <Button variant="secondary" disabled={["stopping", "stop_unconfirmed"].includes(current.status)} onClick={() => requestCancelRun(objectId, current.id)}>{current.stopRequestedAt || ["stopping", "stop_unconfirmed"].includes(current.status) ? "已请求结束" : "结束本次评测"}</Button>
-                  ) : (
-                    <>
-
-                      {rerunMenu(current, true)}
-                    </>
-                  )}
-                </div>
+    <div className="eval-actions eval-current-actions eval-report-actions">
+      {retestReturn && <Button variant="secondary" onClick={() => openView({section:"runs",runId:retestReturn.id,report:true})}>返回本次复测</Button>}
+      {isActiveRun(current) ? <Button variant="secondary" disabled={["stopping","stop_unconfirmed"].includes(current.status)} onClick={() => requestCancelRun(objectId,current.id)}>结束本次评测</Button> : <>
+        <div className="eval-archive-action">
+          <div className="eval-action-with-help" data-primary="true"><Button variant="primary" size="large" className="eval-report-archive" onClick={() => archiveReport(current)}><Icon name="archive" size="small" />归档报告</Button><Tooltip value="将本次报告和冻结用例归档，供项目回看。"><button type="button" className="eval-action-help-trigger" aria-label="归档报告说明"><Icon name="help" size="small" /></button></Tooltip></div>
+          <div className="eval-archive-feedback">{reportArchive[current.id] && <span className="eval-archive-status" role="status"><Icon name="circle-check" size="small" />报告已归档</span>}</div>
+        </div>
+        {rerunMenu(current)}
+        {repairAction(current, "secondary")}
+      </>}
+      {current.awaitingContinueAt && <Button variant="primary" onClick={() => continueRun(objectId,current.id)}>继续评测</Button>}
+      <DropdownMenu placement="bottom-end">
+        <DropdownMenu.Trigger className="eval-menu-trigger eval-report-detail-more">更多 <Icon name="chevron-down" size="small" /></DropdownMenu.Trigger>
+        <DropdownMenu.Portal container={fullscreen ? reportSurface.current : undefined}><DropdownMenu.Content>
+          <DropdownMenu.Item onSelect={() => viewRunCases(current.id,"report")}>查看用例</DropdownMenu.Item>
+          <DropdownMenu.Sub>
+            <DropdownMenu.SubTrigger disabled={isActiveRun(current)}>下载报告 <Icon name="chevron-right" size="small" /></DropdownMenu.SubTrigger>
+            <DropdownMenu.Portal container={fullscreen ? reportSurface.current : undefined}><DropdownMenu.SubContent>
+              <DropdownMenu.Item onSelect={() => exportReport(current)}>下载 HTML</DropdownMenu.Item>
+              <DropdownMenu.Item disabled={preparingDownload} onSelect={() => void previewReportZip(current)}>下载完整 ZIP</DropdownMenu.Item>
+            </DropdownMenu.SubContent></DropdownMenu.Portal>
+          </DropdownMenu.Sub>
+          <DropdownMenu.Item onSelect={() => void exportDiagnostic(current)}>导出诊断日志</DropdownMenu.Item>
+        </DropdownMenu.Content></DropdownMenu.Portal>
+      </DropdownMenu>
+      {document.fullscreenEnabled && <Button variant="ghost" className="eval-report-fullscreen-toggle" aria-label={fullscreen ? "退出全屏" : "全屏"} title={fullscreen ? "退出全屏" : "全屏"} onClick={() => { void (fullscreen ? document.exitFullscreen() : reportSurface.current?.requestFullscreen()) }}><Icon name={fullscreen ? "fullscreen-exit" : "fullscreen-enter"} size="small" className="eval-fullscreen-icon" /></Button>}
+    </div>
   )
 
   return (
@@ -553,10 +599,86 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
           configureRun(scope ? saved.filter(c => scope.includes(c.id)) : saved, scope ? "selected" : "all", undefined, 0, sessionId)
         }} onViewRun={run => openView({ section: "runs", runId: run.id, report: !isActiveRun(run) })} />}
     {chatOpen && <EvaluationSplitter {...split.splitter} />}
-    <section className="eval-panel eval-build-panel report-grade-theme" data-view={section} aria-label="评测工作区">
+    <section className="eval-panel eval-build-panel eval-scrollbars report-grade-theme" data-view={section} data-importing={importOpen || undefined} aria-label="评测工作区">
       {activeRun && !current && <div className="eval-context-strip" role="status">{activeRun.code} 正在运行 <Button variant="ghost" onClick={() => openView({ section: "runs", runId: activeRun.id, report: true })}>查看进度</Button></div>}
-      {!embedded && <header className="eval-panel-header"><SessionToggleButton collapsed={!chatOpen} onToggle={() => setChatPreference(!chatOpen)} />{heading || <span>{name}</span>}</header>}
-      {runSetup && <RunEvaluationDialog objectId={objectId} cases={runSetup.cases} sourceRun={runSetup.original} qualityOnly={runSetup.qualityOnly} name={name} count={runSetup.cases.length} scope={tr(`models.${runSetup.scope}`)}
+<div className="eval-list-chrome" data-pinned={!current && !editorOpen && !importOpen || undefined}>      {!embedded && !current && <header className="eval-panel-header"><SessionToggleButton collapsed={!chatOpen} onToggle={() => setChatPreference(!chatOpen)} />{heading || <span>{name}</span>}</header>}<div className="eval-list-chrome-content">      {!embedded && !current && !editorOpen && <div className="eval-tabs">
+        <SegmentedControl className="dev-page-tabs" aria-label="评测页签" value={section}
+          items={[{value:"cases",label:`评测用例 (${currentCases.length})`,disabled:editorOpen},{value:"runs",label:`评测报告 (${runs.length})`,disabled:editorOpen}]}
+          onChange={value => {
+            setImportOpen(false)
+            if (value === "cases") { setCaseSearch(""); setCasePage(1) }
+            openView({ section: value === "cases" ? "cases" : "reports" })
+          }} />
+      </div>}
+{!editorOpen && !importOpen && !current && !historical && section === "cases" && <>              <div className="eval-case-controls" data-current={!historical || undefined}>
+              {!!cases.length && !historical && <input className="eval-case-search" type="search" aria-label="搜索用例名称或ID" placeholder="搜索用例名称或ID" value={caseSearch} onChange={e => { setCaseSearch(e.target.value); setCasePage(1); setSelected([]) }} />}
+              {!!cases.length && !historical && <div className="eval-toolbar eval-case-toolbar">
+                <div className="eval-actions eval-case-toolbar-actions">
+                  <div className="eval-action-with-help"><Button variant="secondary" size="large" className="eval-case-import-button" aria-label="导入用例" onClick={() => setImportOpen(true)}><svg className="eval-case-action-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-1M10 3v10.5m-3-3 3 3 3-3" /></svg>导入</Button><Tooltip value="导入 Excel 或 ZIP 用例，在预览中核对后保存；附件按原始文件名匹配。"><button type="button" className="eval-action-help-trigger" aria-label="导入用例说明"><Icon name="help" size="small" /></button></Tooltip></div>
+                  <Button variant="primary" size="large" className="eval-case-run-button" disabled={busy || !selectedCases.length} onClick={() => configureRun(selectedCases, "selected")}>
+                    <svg className="eval-case-action-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.6" /><path d="M8 6.8a.8.8 0 0 1 1.24-.67l4.3 3.2a.84.84 0 0 1 0 1.34l-4.3 3.2A.8.8 0 0 1 8 13.2z" /></svg>运行{selectedCases.length ? `（${selectedCases.length}）` : ""}
+                  </Button>
+                </div>
+              </div>}
+
+              </div>
+              {!!cases.length && !historical && <>
+                  <div className="eval-selection-bar"><label className="eval-check">
+                    <input
+                      type="checkbox"
+                      ref={node => { if (node) node.indeterminate = filteredCases.some(c => selected.includes(c.id)) && !filteredCases.every(c => selected.includes(c.id)) }}
+                      disabled={!cases.length}
+                      checked={!!filteredCases.length && filteredCases.every(c => selected.includes(c.id))}
+                      onChange={(e) => setSelected(e.target.checked ? filteredCases.map(c => c.id) : [])}
+                    />
+                    {caseSearch ? `筛选结果（${filteredCases.length}）` : tr("selectAll")}
+                  </label>
+
+                  {!!selectedCases.length && <><span aria-live="polite">已选 {selectedCases.length} 条</span><Button variant="ghost" onClick={() => setSelected([])}>取消选择</Button></>}
+                  {!!selectedCases.length && <div className="eval-selection-actions">
+                    <Button variant="ghost" className="eval-danger-action" onClick={() => removeCases(selectedCases.map(c => c.id))}>删除</Button>
+                    <Button variant="ghost" disabled={busy || exportingCases} onClick={async () => {
+                      if (exportingCases) return
+                      setExportingCases(true)
+                      try {
+                        const {exportEvaluationCases} = await import("@/services/evaluation-export")
+                        const blob = await exportEvaluationCases(selectedCases)
+                        const url = URL.createObjectURL(blob)
+                        const link = document.createElement("a")
+                        link.href=url
+                        link.download=evaluationCaseExportFilename("灵基Build",name,objectId.split(":").slice(1).join(":"),blob.type === "application/zip" ? "zip" : "xlsx")
+                        link.click()
+                        setTimeout(() => URL.revokeObjectURL(url),1000)
+                      } catch (error) { setNotice(error instanceof Error ? error.message : "用例导出失败") }
+                      finally { setExportingCases(false) }
+                    }}>导出</Button>
+                  </div>}
+                  </div>
+              </>}
+</>}{!editorOpen && !importOpen && !current && !historical && section === "runs" && <>              <div className="eval-date-filter" role="group" aria-label="运行记录筛选">
+                <EvaluationSelect id="eval-run-status" title="按运行状态筛选" label="运行状态" value={runStatusFilter}
+                  onChange={value => { setRunStatusFilter(value); setRunPage(1) }}
+                  options={[
+                    { value: "all", label: "全部状态" },
+                    { value: "active", label: "进行中" },
+                    { value: "needs_attention", label: "待处理" },
+                    { value: "ended", label: "已结束" },
+                  ]} />
+                <EvaluationSelect id="eval-run-range" title="按运行开始时间筛选" label="运行开始时间" value={runRangePreset} onChange={applyRunRange} options={[
+                  { value: "all", label: "全部时间" }, { value: "today", label: "今天" }, { value: "yesterday", label: "昨天" },
+                  { value: "7", label: "最近 7 天" }, { value: "30", label: "最近 30 天" }, { value: "custom", label: "自定义" },
+                ]} />
+                {runRangePreset === "custom" ? <div className="eval-custom-date-range">
+                <DatePicker label="开始日期" value={runStartDate} max={runEndDate || undefined} onChange={value => { setRunStartDate(value); setRunPage(1) }} />
+                <span className="eval-muted">至</span>
+                <DatePicker label="结束日期" value={runEndDate} min={runStartDate || undefined} onChange={value => { setRunEndDate(value); setRunPage(1) }} />
+                <Button variant="ghost" onClick={() => applyRunRange("all")}>清除筛选</Button>
+                </div> : runRangePreset !== "all" && <span className="eval-muted">{runStartDate} 至 {runEndDate}</span>}
+                <IconButton icon="refresh" variant="ghost" className="eval-report-refresh" title="刷新报告列表" aria-label="刷新报告列表" disabled={refreshingReports} aria-busy={refreshingReports} onClick={() => void refreshReports()} />
+              </div>
+              {invalidRunRange && <p id="eval-date-error" className="eval-field-error" role="alert">开始日期不能晚于结束日期</p>}
+</>}</div></div>
+      {runSetup && <RunEvaluationDialog objectId={objectId} cases={runSetup.cases} sourceRun={runSetup.original} qualityOnly={runSetup.qualityOnly} name={name} count={runSetup.cases.length} totalCaseCount={currentCases.length} scope={tr(`models.${runSetup.scope}`)}
         breakdown={runSetup.original && runSetup.scope === "unsuccessful" ? `未通过或未评分 ${runSetup.cases.length} 条（按八维质量结论筛选）` : undefined}
         version={runSetup.original ? `${runSetup.original.code || runTitle(runSetup.original.started)}` : "当前用例"}
         originalModels={runSetup.original?.models} initial={runSetup.initial} defaults={runSetup.defaults} rerun={!!runSetup.original} missingCount={runSetup.missingCount}
@@ -569,15 +691,6 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       <div aria-live="polite" className="eval-muted">
         {notice.text}
       </div>
-      {!embedded && <div className="eval-tabs">
-        <SegmentedControl className="dev-page-tabs" aria-label="评测页签" value={section}
-          items={[{value:"cases",label:`评测用例 (${currentCases.length})`,disabled:editorOpen},{value:"runs",label:`评测报告 (${runs.length})`,disabled:editorOpen}]}
-          onChange={value => {
-            setImportOpen(false)
-            if (value === "cases") { setCaseSearch(""); setCasePage(1) }
-            openView({ section: value === "cases" ? "cases" : "reports" })
-          }} />
-      </div>}
       {importOpen ? <ImportCases objectId={objectId} close={() => setImportOpen(false)} onImported={() => { setImportOpen(false); setSelected([]); setCasePage(1) }} /> : locationError ? (
         <div className="eval-empty"><p role="alert">{locationError}</p></div>
       ) : editorOpen && draft && section === "cases" ? (
@@ -602,33 +715,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                 }}><Icon name="arrow-left" size="small" />{searchParams.get("caseFrom") === "list" ? "返回报告列表" : "返回报告详情"}</Button>
                 <h3>本次评测用例 <span className="eval-case-history-code">{historicalRun.code}</span></h3>
               </header>}
-              <div className="eval-case-controls" data-current={!historical || undefined}>
-              {!!cases.length && !historical && <div className="eval-toolbar eval-case-toolbar">
-                <div className="eval-actions eval-case-toolbar-actions">
-                  <Button variant="secondary" size="large" onClick={() => setImportOpen(true)}>导入用例</Button>
-                  <Button variant="primary" size="large" disabled={!busy && !cases.length} onClick={() => { if (activeRun) openView({ section: "runs", runId: activeRun.id }); else configureRun(selectedCases.length ? selectedCases : cases, selectedCases.length ? "selected" : "all") }}>
-                    {busy ? "查看当前运行" : selectedCases.length ? `运行选中（${selectedCases.length}）` : `运行全部（${cases.length}）`}
-                  </Button>
-                </div>
-              </div>}
-              {!!cases.length && !historical && <input className="eval-case-search" type="search" aria-label="搜索用例名称或编码" placeholder="搜索用例名称或编码" value={caseSearch} onChange={e => { setCaseSearch(e.target.value); setCasePage(1) }} />}
-              </div>
-              {!!cases.length && !historical && <>
-                  <div className="eval-selection-bar"><label className="eval-check">
-                    <input
-                      type="checkbox"
-                      ref={node => { if (node) node.indeterminate = selectedCases.length > 0 && selectedCases.length < cases.length }}
-                      disabled={!cases.length}
-                      checked={!!cases.length && selectedCases.length === cases.length}
-                      onChange={(e) => setSelected(e.target.checked ? cases.map(c => c.id) : [])}
-                    />
-                    {tr("selectAll")}
-                  </label>
 
-                  {!!selectedCases.length && <><span aria-live="polite">已选 {selectedCases.length} 条{selectionDetails ? `（${selectionDetails}）` : ""}</span><Button variant="ghost" onClick={() => setSelected([])}>取消选择</Button></>}
-                  <Button variant="ghost" className="eval-danger-action" disabled={!selectedCases.length} onClick={() => removeCases(selectedCases.map(c => c.id))}>删除</Button>
-                  </div>
-              </>}{caseSearch.trim() && !!cases.length && !selectedCases.length && !busy && <p className="eval-muted">运行范围包含搜索结果之外的用例，共 {cases.length} 条。</p>}
               {filteredCases.length ? (
                 <>
                   {visibleCases.map((c) => (
@@ -645,8 +732,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                         <button type="button" className="eval-list-name eval-title eval-case-toggle" aria-expanded={expandedCases.includes(c.id)} aria-controls={`case-content-${c.id}`} onClick={e => { if (e.detail > 0 && hasSelectedText(e.currentTarget)) return; setExpandedCases(ids => ids.includes(c.id) ? ids.filter(id => id !== c.id) : [...ids, c.id]) }}><Icon name="chevron-down-16" size="small" /><span className="eval-case-name" title={c.name}>{c.name}</span></button>
                         <div className="eval-current-meta eval-muted">{caseMeta(c)}</div>
                       </div>
-                      {!historical && <><Button variant="ghost" onClick={() => setDraft(draft?.id === c.id ? draft : structuredClone(c))}>{tr("edit")}</Button>
-                      <Button variant="ghost" className="eval-danger-action" onClick={() => removeCases([c.id])}>{tr("delete")}</Button></>}
+                      {!historical && <div className="eval-case-row-actions"><Tooltip value="编辑"><IconButton variant="ghost" size="large" iconSize="small" className="eval-neutral-icon-action" icon="pencil" aria-label="编辑" onClick={() => setDraft(draft?.id === c.id ? draft : structuredClone(c))} /></Tooltip><Tooltip value="删除"><IconButton variant="ghost" size="large" iconSize="small" className="eval-neutral-icon-action" icon="delete" aria-label="删除" onClick={() => removeCases([c.id])} /></Tooltip></div>}
                     </div>
                     {expandedCases.includes(c.id) && <div id={`case-content-${c.id}`} className="eval-history-content"><CaseDetail value={c} embedded history={historicalRun ? buildReportData(historicalRun).cases[historicalRun.results.findIndex(item => item.id === c.id)] : undefined} /></div>}
                     </div>
@@ -658,7 +744,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                     <Empty description="" />
                     <p className="eval-empty-description">在左侧对话中描述具体要求，AI 会帮你生成评测用例；也可以导入已有用例。</p>
                     <div className="eval-actions eval-empty-actions">
-                      <Button variant="secondary" size="large" onClick={() => setImportOpen(true)}>导入用例</Button>
+                      <div className="eval-action-with-help"><Button variant="secondary" size="large" className="eval-case-import-button" aria-label="导入用例" onClick={() => setImportOpen(true)}><svg className="eval-case-action-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-1M10 3v10.5m-3-3 3 3 3-3" /></svg>导入</Button><Tooltip value="导入 Excel 或 ZIP 用例，在预览中核对后保存；附件按原始文件名匹配。"><button type="button" className="eval-action-help-trigger" aria-label="导入用例说明"><Icon name="help" size="small" /></button></Tooltip></div>
                     </div>
                   </> : <Empty description={cases.length ? "未找到匹配的用例" : "还没有评测用例"} />}
                 </div>
@@ -690,28 +776,6 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
           )}
           {section === "runs" && !historical && !current && (
             <>
-              <div className="eval-date-filter" role="group" aria-label="运行记录筛选">
-                <EvaluationSelect id="eval-run-status" title="按运行状态筛选" label="运行状态" value={runStatusFilter}
-                  onChange={value => { setRunStatusFilter(value); setRunPage(1) }}
-                  options={[
-                    { value: "all", label: "全部状态" },
-                    { value: "active", label: "进行中" },
-                    { value: "needs_attention", label: "待处理" },
-                    { value: "ended", label: "已结束" },
-                  ]} />
-                <EvaluationSelect id="eval-run-range" title="按运行开始时间筛选" label="运行开始时间" value={runRangePreset} onChange={applyRunRange} options={[
-                  { value: "all", label: "全部时间" }, { value: "today", label: "今天" }, { value: "yesterday", label: "昨天" },
-                  { value: "7", label: "最近 7 天" }, { value: "30", label: "最近 30 天" }, { value: "custom", label: "自定义" },
-                ]} />
-                {runRangePreset === "custom" ? <div className="eval-custom-date-range">
-                <DatePicker label="开始日期" value={runStartDate} max={runEndDate || undefined} onChange={value => { setRunStartDate(value); setRunPage(1) }} />
-                <span className="eval-muted">至</span>
-                <DatePicker label="结束日期" value={runEndDate} min={runStartDate || undefined} onChange={value => { setRunEndDate(value); setRunPage(1) }} />
-                <Button variant="ghost" onClick={() => applyRunRange("all")}>清除筛选</Button>
-                </div> : runRangePreset !== "all" && <span className="eval-muted">{runStartDate} 至 {runEndDate}</span>}
-                <IconButton icon="refresh" variant="ghost" className="eval-report-refresh" title="刷新报告列表" aria-label="刷新报告列表" disabled={refreshingReports} aria-busy={refreshingReports} onClick={() => void refreshReports()} />
-              </div>
-              {invalidRunRange && <p id="eval-date-error" className="eval-field-error" role="alert">开始日期不能晚于结束日期</p>}
               {!filteredRuns.length && !invalidRunRange && (
                 <div className="eval-empty">
                   <Empty description={runStartDate || runEndDate || runStatusFilter !== "all" ? "暂无符合筛选条件的运行记录" : "还没有运行记录，先到“评测用例”选择用例并运行"} />
@@ -740,7 +804,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                     </button>
                     <span className="eval-status" data-status={!isActiveRun(run) ? "ended" : run.status}>{run.awaitingContinueAt ? "待继续" : !isActiveRun(run)?"已结束":run.status==="stop_unconfirmed"?"运行状态待确认":run.status==="judging"?"评分中":status(run.status)}</span>
                     {isInLatestReportBatch(batch, latest) && <span className="eval-report-latest">{run.models?.execution ? `${evaluationModelText(run.models.execution)} · 最新` : "最新"}</span>}
-                    {run.sourceRunId && !run.recovery && <span className="eval-report-latest eval-report-retest">复测</span>}
+                    {reportArchive[run.id] && <span className="eval-report-latest">已归档</span>}{run.sourceRunId && !run.recovery && <span className="eval-report-latest eval-report-retest">复测</span>}
                     {isActiveRun(run) && <strong className="eval-report-completion">已结束 {finishedCaseCount(run)}/{run.results.length}</strong>}
                   </div>
                   {isActiveRun(run) && run.results.length > 0 && <ReportProgress run={run} inList onCase={id => openView({section:"runs",runId:run.id,resultId:id,report:true})} />}
@@ -754,10 +818,13 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                     </div>
                   </div>
                   <div className="eval-report-details">
-                    <div className="eval-report-models">{run.models?.execution && <span title={run.models.execution.name}>执行模型 <strong>{evaluationModelText(run.models.execution)}</strong></span>}{run.models?.judging && <span title={run.models.judging.name}>判定模型 {evaluationModelText(run.models.judging)}</span>}</div>
+                    <div className="eval-report-models">{run.models?.execution && <span title={run.models.execution.name}>执行模型 {evaluationModelText(run.models.execution)}</span>}{run.models?.judging && <span title={run.models.judging.name}>判定模型 {evaluationModelText(run.models.judging)}</span>}</div>
                     <div className="eval-muted eval-report-metadata"><button className="eval-report-case-link" onClick={()=>viewRunCases(run.id,"list")}>{run.results.length} 条用例</button><span title="秒（包含中断及等待）">总耗时 {run.ended === undefined && !isActiveRun(run) ? "—" : `${Math.round(Math.max(0, (run.ended ?? durationNow) - run.started) / 1000)} 秒`}</span><span>总点数 {billing.knownTotal?.toFixed(2) ?? "未记录"}{billing.knownTotal !== null && !billing.complete && " · 统计未完整"}</span></div>
                   </div>
-                  <div className="eval-run-actions eval-report-secondary"><span className="eval-report-time">{runTitle(run.started)}</span>{repairAction(run,"ghost")}{!isActiveRun(run) && rerunMenu(run,false,true)}<Button variant="primary" size="large" className="eval-report-open" onClick={()=>openView({section:"runs",runId:run.id,report:!isActiveRun(run)})}>{isActiveRun(run)?"查看进度":"查看报告"}</Button></div>
+                  <div className="eval-run-actions eval-report-secondary"><span className="eval-report-time">{runTitle(run.started)}</span>{repairAction(run,"ghost")}<DropdownMenu placement="bottom-end"><DropdownMenu.Trigger className="eval-menu-trigger" aria-label={`更多 ${run.code}`}><Icon name="dot-grid" size="small" /></DropdownMenu.Trigger>
+                    <DropdownMenu.Portal><DropdownMenu.Content>{!isActiveRun(run) && <DropdownMenu.Item onSelect={() => requestRerun(run)}>重新运行全部（{run.results.length}）</DropdownMenu.Item>}
+                    <DropdownMenu.Item disabled={isActiveRun(run) || !liveRuns.some(item => item.id === run.id)} className="eval-report-delete-item" onSelect={() => deleteReport(run)}>删除</DropdownMenu.Item>
+                    <DropdownMenu.Item onSelect={() => void exportDiagnostic(run)}>导出诊断日志</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu><Button variant="primary" size="large" className="eval-report-open" onClick={()=>openView({section:"runs",runId:run.id,report:!isActiveRun(run)})}>{isActiveRun(run)?"查看进度":"查看报告"}</Button></div>{reportDeleteError?.runId === run.id && <p className="eval-report-delete-error" role="alert"><strong>报告删除失败</strong><span>{reportDeleteError.message}</span></p>}
                 </div>
                 )
               })}
@@ -773,17 +840,16 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
           )}
           {current && section === "runs" && (
             <div className="eval-report-surface" ref={reportSurface}>
-              <div className="eval-report-toolbar">
-                <Button variant="ghost" className="eval-return-to-list" onClick={()=>openView({section:"reports"})}><Icon name="arrow-left" size="small"/>返回报告列表</Button>
-                {document.fullscreenEnabled && <Button variant="ghost" className="eval-report-fullscreen-toggle" aria-label={t(fullscreen ? "wiki.mermaid.exitFullscreen" : "wiki.mermaid.fullscreen")} title={t(fullscreen ? "wiki.mermaid.exitFullscreen" : "wiki.mermaid.fullscreen")} onClick={()=>{void (fullscreen ? document.exitFullscreen() : reportSurface.current?.requestFullscreen())}}><Icon name={fullscreen?"fullscreen-exit":"fullscreen-enter"} size="small" className="eval-fullscreen-icon"/></Button>}
-              </div>
               <section className="eval-report-preview eval-report-unified">
                 <header className="eval-report-cover"><div className="eval-report-title-row">
-                  <div className="eval-report-identity">
-                    <h2>{name} 评测报告</h2>
+                  <div className="eval-report-title-group">
+                    <Button variant="ghost" icon="arrow-left" className="eval-report-back" aria-label="返回报告列表" title="返回报告列表" onClick={() => openView({section:"reports"})} />
+                    <div className="eval-report-identity">
+                    <h2>{name}</h2>
                     <div className="eval-report-identity-meta"><span className="eval-report-identity-code">{current.code}</span>
                       {!isActiveRun(current) && <span className="eval-status" data-status="ended">已结束</span>}
                     </div>
+                  </div>
                   </div>
                   {currentActions}
                 </div>
@@ -791,7 +857,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                 </header>
                 {current.awaitingContinueAt && <p className="eval-notice" role="status">运行恢复后等待确认，已取得的证据保持不变。点击“继续评测”执行剩余用例。</p>}
                 {current.status==="cancelled" && <p className="eval-notice">本地评测已停止，活动名额已释放。远端请求和计费的未知状态仍保留，不代表远端已确认结束。</p>}
-                {!retestSource || !!retestReturn || current.status !== "completed" || current.recovery ? <div className="eval-report-tools" /> :
+                {!retestSource || !!retestReturn || current.status !== "completed" || current.recovery ? null :
                   <EvaluationRetestComparison key={`retest-${current.id}`} source={retestSource} current={current}
                     open={expandedRetest === current.id} onToggle={() => setExpandedRetest(expandedRetest === current.id ? undefined : current.id)}
                     onSource={id => openView({section:"runs",runId:retestSource.id,resultId:id,report:true,retestReturn:current.id})}

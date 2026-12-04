@@ -1,7 +1,8 @@
+import {evaluationWorkbookFormats,evaluationWorkbookCaseSheets,evaluationWorkbookHeader,evaluationWorkbookHasNoTurnCriteria} from "@/vendor/build-evaluation/workbook-format"
 import JSZip from "jszip"
 import ExcelJS from "exceljs"
 import { type EvalCase, type EvalTurn } from "./evaluation"
-export const importHeaders = ["用例ID", "对话脚本（逐轮）", "每轮关键验证点（标准答案）", "澄清规则", "turn附件", "session附件"]
+export const importHeaders: readonly string[] = evaluationWorkbookFormats.zh.headers
 export interface ImportIssue { row: number; field: string; message: string }
 export interface ImportPreview { cases: EvalCase[]; errors: ImportIssue[]; ignored: { field: string; rows: number[] }[]; references: { row: number; field: string; names: string[]; caseId: string; turnId?: string }[] }
 export function parseClarification(value: string): EvalTurn["rules"] {
@@ -39,13 +40,13 @@ export async function parseEvaluationWorkbook(data: ArrayBuffer): Promise<Import
   const book = await loadEvaluationWorkbook(data)
   const result: ImportPreview = { cases: [], errors: [], ignored: [], references: [] }
   const fail = (row: number, field: string, message: string) => result.errors.push({ row, field, message })
-  const sheet = book.getWorksheet("评测用例总表") || book.getWorksheet("问题集")
+  const sheet = evaluationWorkbookCaseSheets.map(name => book.getWorksheet(name)).find(Boolean)
   if (!sheet || (sheet.rowCount > 10001 || sheet.columnCount>256)) { fail(1, "表结构", sheet ? "最多支持 10000 行数据" : "缺少“评测用例总表”，请使用共用问题集模板"); return result }
   const headers = new Map<string, number>()
   const unsupported: { field: string; index: number; rows: number[] }[] = []
   for (let index = 1; index <= sheet.columnCount; index++) {
     const cell = sheet.getRow(1).getCell(index)
-    const h = cell.text.trim()
+    const h = evaluationWorkbookHeader(cell.text)
     if (!importHeaders.includes(h)) {
       unsupported.push({ field: h || cell.address.replace(/1$/, ""), index, rows: [] })
       continue
@@ -53,7 +54,7 @@ export async function parseEvaluationWorkbook(data: ArrayBuffer): Promise<Import
     if (headers.has(h)) fail(1, h, "列名重复")
     headers.set(h, index)
   }
-  for (const h of importHeaders) if (!headers.has(h)) fail(1, h, "模板缺少此列")
+  for (const h of importHeaders.slice(0,4)) if (!headers.has(h)) fail(1, h, "模板缺少此列")
   if (result.errors.length) return result
   const seen = new Set<string>()
   let current: EvalCase | undefined
@@ -67,17 +68,17 @@ export async function parseEvaluationWorkbook(data: ArrayBuffer): Promise<Import
       if (!["string","number"].includes(typeof cell.value)) { fail(r,h,"请填写文本或数字，不能使用公式"); return "" }
       return String(cell.value).trim()
     }
-    const [id,input,expected,clarification,turnFiles,sessionFiles] = importHeaders.map(value)
+    const [id,input,expected,clarification,turnFiles] = importHeaders.map(value)
     if (id === '不清楚每一列含义时，请查看"模版规则说明"sheet' && !input) continue
     for (const column of unsupported) {
       const cell = row.getCell(column.index)
       if (cell.isMerged && cell.master.address !== cell.address) continue
       if (cell.value != null && (typeof cell.value !== "string" || cell.value.trim())) column.rows.push(r)
     }
-    if (![id,input,expected,clarification,turnFiles,sessionFiles].some(Boolean)) continue
+    if (![id,input,expected,clarification,turnFiles].some(Boolean)) continue
     if (id) {
-      if (seen.has(id)) fail(r,"用例ID",id+" 在本文件中重复")
-      seen.add(id)
+      if (seen.has(id.toLowerCase())) fail(r,"用例ID",id+" 在本文件中重复")
+      seen.add(id.toLowerCase())
 
       current = { id:crypto.randomUUID(),businessId:id,name:input || id,input,expected:"",source:"none",outcome:"passed",turns:[],checks:[],attachments:[] }
       result.cases.push(current)
@@ -86,16 +87,17 @@ export async function parseEvaluationWorkbook(data: ArrayBuffer): Promise<Import
     if (!current) continue
     const issue = (field: string, message: string) => fail(r,field,current!.businessId+"："+message)
     if (!input) issue("对话脚本（逐轮）","缺少本轮输入")
-    const standard = expected || current.turns!.at(-1)?.expected || ""
-    if (!standard) issue("每轮关键验证点（标准答案）","请填写可核对的预期")
+    const noCriteria = evaluationWorkbookHasNoTurnCriteria(expected)
+    const standard = noCriteria ? "" : expected || [...current.turns!].reverse().find(turn => turn.expected)?.expected || ""
+    if (!noCriteria && !standard) issue("每轮关键验证点（标准答案）","请填写可核对的预期")
     const turn: EvalTurn = { id:crypto.randomUUID(),input,expected:standard,checks:standard?[{id:crypto.randomUUID(),kind:"natural",text:standard,required:true,files:[]}]:[],rules:[],attachments:[] }
     try { turn.rules = parseClarification(clarification) } catch(e) { issue("澄清规则",e instanceof Error?e.message:"请检查规则") }
     current.turns!.push(turn)
     if(current.turns!.length>100)issue("对话脚本（逐轮）","每条用例最多支持 100 轮")
     const names = (s:string) => [...new Set(s.split(/[,，\n]/).map(n=>n.trim()).filter(Boolean))]
-    if (sessionFiles) result.references.push({row:r,field:"session附件",names:names(sessionFiles),caseId:current.id})
-    if (turnFiles) result.references.push({row:r,field:"turn附件",names:names(turnFiles),caseId:current.id,turnId:turn.id})
+    if (turnFiles) result.references.push({row:r,field:"附件",names:names(turnFiles),caseId:current.id,turnId:turn.id})
   }
+  for (const item of result.cases) if (!item.turns?.some(turn => turn.checks?.length)) fail(2,"每轮关键验证点（标准答案）",item.businessId+"：每条用例至少配置一条标准")
   result.ignored = unsupported.filter(column => column.rows.length).map(({ field, rows }) => ({ field, rows }))
   if (!result.cases.length && !result.errors.length) fail(2,"用例ID","没有可导入用例")
   return result

@@ -1,6 +1,6 @@
 /* React 组件外壳适配；视觉主体来自 vendor/build-evaluation/evaluation.css。 */
 .eval-panel { --eval-gutter:24px; background:var(--background-page); }
-.eval-report-unified .eval-report-cover { margin:0; border:0; background:transparent; }
+.eval-report-unified .eval-report-cover { margin:0; border:0; background:transparent; padding-block-end:16px; }
 .eval-report-frame { min-height:400px; }
 .eval-report-progress progress { display:block; width:100%; height:5px; accent-color:var(--button-primary-bg); margin-top:8px; }
 .eval-report-progress ul { max-height:260px; overflow:auto; padding:8px; }
@@ -50,6 +50,16 @@
 .eval-tabs .dev-page-tabs[data-component="segmented-control"] [data-slot="segmented-control-item"]:hover:not(:disabled):not([data-selected]) {
   background-color: var(--neutral-50);
 }
-.eval-json-editor .cm-editor:not(.cm-focused):not(:has(.cm-placeholder)) :is(.cm-activeLine, .cm-activeLineGutter) {
-  background-color: transparent;
+
+.eval-json-editor { --code-font-size: 13px; }
+
+.eval-run-dialog { --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+.eval-json-token-property { color: var(--syntax-property); }
+.eval-json-token-string { color: var(--syntax-string); }
+.eval-json-token-primitive { color: var(--syntax-primitive); }
+.eval-json-token-punctuation { color: var(--syntax-punctuation); }
+
+[data-component="dialog-overlay"].eval-run-overlay { background:var(--dialog-overlay, rgba(0,0,0,.45)); }
+@media (pointer: fine) {
+  .eval-form .eval-editor-actions > [data-component] { height:32px; min-height:32px; }
 }

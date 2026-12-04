@@ -12,17 +12,19 @@
   {
     "source": "packages/core/src/evaluation/report-html.ts",
     "file": "report-html.ts",
-    "sha256": "f0c945889c7509427f7f7425d7bca836a17633c3fe1f454e5399ccad5e570dc0"
+    "sha256": "a8fa26967259ed533438273adaa6246cfc6cdae3a97ac91be1848dc5fab30aca",
+    "upstreamSha256": "5a890cac33579926c45b803a0de0619b12a7e29edac79f0bb656fd66e31e73ac",
+    "adaptation": "保留已确认的窄版目录中部位置并更新 CSP"
   },
   {
     "source": "packages/core/src/evaluation/presentation.ts",
     "file": "presentation.ts",
-    "sha256": "df6c63ddfdb35554cf432abcaaf7545c02f83e5b6bb9763837639cf40644c116"
+    "sha256": "2e64149fbe4a27172bb11c6432c204de54ab68c8bf6b79189db7f375725c6827"
   },
   {
     "source": "packages/core/src/evaluation/foundation-quality-scale.ts",
     "file": "foundation-quality-scale.ts",
-    "sha256": "7a603c174b618500c9c7f6c3ec20f0d48000f8f0a8c5fe4db59e33803b542fa0"
+    "sha256": "0d743f59c66f5c40925a96e1338c708bbe4b71386e347b7d509c2685df9a7005"
   },
   {
     "source": "packages/core/src/evaluation/foundation-chart-LICENSE.md",
@@ -37,12 +39,12 @@
   {
     "source": "packages/core/src/evaluation/outcome.ts",
     "file": "outcome.ts",
-    "sha256": "82b604e63ecb41b5a22af307f19f2cb8589fa74de5d216f2caf74bb511ded208"
+    "sha256": "eb6bcbed66eaea5b0027e1e2928cc8292ac9d1a6bd42a2a3287373651a2ae89c"
   },
   {
     "source": "packages/core/src/evaluation/foundation-report-style.ts",
     "file": "foundation-report-style.ts",
-    "sha256": "881addc249e84dbc57645b345ca5899d627f9d0af6550d63dcfc00f84d5850d0"
+    "sha256": "56d40ec7c0eb72fa20854cdeec26fb12ce287da66c85654a5ca2907f2a33a1d9"
   },
   {
     "source": "packages/core/src/evaluation/export-text.ts",
@@ -52,12 +54,14 @@
   {
     "source": "packages/core/src/evaluation/quality-report.ts",
     "file": "quality-report.ts",
-    "sha256": "dec5797f53d3412e6688b4050fe72e687b9f86ffb59c61c5b308ea76a759a7c6"
+    "sha256": "6a8ba61de99459426fac3e53a8d33daf66def4554aac0590bab287a07c5675de"
   },
   {
     "source": "packages/core/src/evaluation/foundation-report-runtime.ts",
     "file": "foundation-report-runtime.ts",
-    "sha256": "eb58525e7eabffeb14431db037bb733688f7ecd7dfaa5cae9489c86172185f70"
+    "sha256": "440b084666e5af1b64bf69497849ea37a033a0d3a24d478ad4d49ee83f265c33",
+    "upstreamSha256": "e4effb3426511f18c3a62dbf2dfff1f2fd47b7a1872ab83bf595bcf90a7ce325",
+    "adaptation": "保留已确认的窄版目录中部位置并更新 CSP"
   },
   {
     "source": "packages/core/src/evaluation/evidence-fields.ts",
@@ -67,16 +71,58 @@
   {
     "source": "packages/kcode-web/src/pages/evaluation.css",
     "file": "evaluation.css",
-    "sha256": "8da0609dacdea1810650ab47e4dd473bf1fdeb49535922be4e85d7613d46db7d"
+    "sha256": "b57517581ac5132e2ff2e8e8aab809f4df9dd6f8089dbf3763b233bcdeaf3910"
   },
   {
     "source": "packages/core/src/evaluation/placeholders.ts",
     "file": "placeholders.ts",
-    "sha256": "a5b3866a535b4051431514cd46586d768665c3c5f3f7da2cca8fec5465f90c37"
+    "sha256": "595d279adf6ed941c876a4776b2d5e008a28dfb88f1167ac016658a95371f4e4"
   },
   {
     "source": "packages/core/src/evaluation/placeholder-preview.ts",
     "file": "placeholder-preview.ts",
-    "sha256": "65526134537d8b2317541b28669d6db9df158faf1b1e70e9b70c447e6c354c8f"
+    "sha256": "2e562d767ad601a3b70073807037c6f99563d3b2e4cfd62daa17ecb99139dfb4"
+  },
+  {
+    "file": "report-scale-copy.json",
+    "source": "packages/core/src/evaluation/report-scale-copy.json",
+    "sha256": "122c35bc4266ba290a6848efb4ba2b62d0249d923a0d2ee41e80f0c250d0e950"
+  },
+  {
+    "file": "report-text.ts",
+    "source": "packages/core/src/evaluation/report-text.ts",
+    "sha256": "87f90c73b83e5dbd4887d201251fef7e321b5a08d093dcaaf2ef6cb1b4ea21e9"
+  },
+  {
+    "file": "contracts.ts",
+    "source": "packages/core/src/evaluation/contracts.ts",
+    "sha256": "0c9d7186f7ef91bd8dae7b3c7cca36b3a6a5ef7d3f0576d9e693a5ee78c2a815",
+    "upstreamSha256": "0277d7d5b20147cdfd58c731bf62b3cd07d92a4f78cd39d48f22bfae1555b33a",
+    "adaptation": "内联仅供类型使用的 WorkspaceSample，避免引入服务端依赖"
+  },
+  {
+    "file": "code-editor-theme.ts",
+    "source": "packages/kcode-ui/src/components/code-editor/theme.ts",
+    "sha256": "5a32883cf5e00e94af6de7ce5f4aa765e2c2b21d7b34accd4fb14447db167297"
+  },
+  {
+    "file": "evaluation-en.ts",
+    "source": "packages/core/src/evaluation/evaluation-en.ts",
+    "sha256": "764869605715355d7d19f19401e43ec91629292556fe6fb21212fc8f5fcd87c0"
+  },
+  {
+    "file": "evaluation-zh.ts",
+    "source": "packages/core/src/evaluation/evaluation-zh.ts",
+    "sha256": "5c7f04179115c4894bbc1e126804b305d93523766579026d0a028bd36fe9d817"
+  },
+  {
+    "file": "evaluation-zht.ts",
+    "source": "packages/core/src/evaluation/evaluation-zht.ts",
+    "sha256": "deef943b2913bb999c111c1f7e9f0cf8b35df4f2846f25aa501edf59e6612ee0"
+  },
+  {
+    "source": "packages/core/src/evaluation/workbook-format.ts",
+    "file": "workbook-format.ts",
+    "sha256": "cdbbab890316190236569dca7d0c8ef5b9dd1cb3f32682e2d8ac392f1acb0fc2"
   }
 ]

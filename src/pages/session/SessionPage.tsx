@@ -115,6 +115,7 @@ export function Component() {
   }, [anchor, loaded])
 
   const openingEvaluation = useRef(false)
+  const [evaluationOpening,setEvaluationOpening] = useState(false)
   async function openEvaluationFromTest(anchorMessageId: string) {
     if (!session?.localTest || openingEvaluation.current) return
     const objectId = session.localTest.objectId
@@ -122,6 +123,7 @@ export function Component() {
     const object = kind === "skill" ? devStore.skills.find(item => item.id === id)?.displayName : devStore.agents.find(item => item.id === id)?.name
     if (!object) return
     openingEvaluation.current = true
+    setEvaluationOpening(true)
     let createdId: string | undefined
     try {
       const existing = Object.values(useEvaluationConversations.getState().items).find(value =>
@@ -141,6 +143,7 @@ export function Component() {
       showToast({ variant: "error", title: error instanceof Error ? error.message : "无法打开评测会话" })
     } finally {
       openingEvaluation.current = false
+      setEvaluationOpening(false)
     }
   }
 
@@ -203,7 +206,7 @@ export function Component() {
                       <Icon name="chevron-left" size="small" />
                     </button>
                   ) : undefined}
-                  onEvaluate={session.localTest ? id => void openEvaluationFromTest(id) : undefined}
+                  evaluationBusy={evaluationOpening} onEvaluate={session.localTest ? id => void openEvaluationFromTest(id) : undefined}
                   titleActions={repairTarget ? <div className={previewOpen ? "" : "pr-28"}><Button variant="ghost" className="eval-session-action" icon="arrow-left" onClick={() => returnUrl && navigate(returnUrl)}>返回评测</Button></div> : undefined}
                   titleDescription={repairTarget ? <div className="eval-repair-reference">
                     <span>本次修复依据：{repairRun ? <button type="button" className="text-text-brand hover:underline cursor-pointer" onClick={openRepairReport} aria-label={`查看报告 ${repairRun.code}`}>{repairRun.code}</button> : "报告不可用"}</span>

@@ -83,7 +83,7 @@ export function EvaluationRetestComparison({ source, current, open, onToggle, on
   return <>
     <div className="eval-report-tools"><div className="eval-retest-heading" data-expanded={open}>
       <button type="button" className="eval-retest-disclosure" aria-expanded={open} aria-controls={id} onClick={onToggle}>
-        <span>复测对比</span><span className="eval-retest-headline">{count ? `${count} 条结果有变化` : "评测结果无变化"}{!!missed.length && ` · 未复测 ${missed.length}`}{!!reasons.length && " · 分数不可直接比较"}</span>
+        <span>复测对比</span><span className="eval-retest-headline">{count ? `${count} 条结果有变化` : "评测结果无变化"}{!!missed.length && ` · 未复测 ${missed.length}`}</span>
         <Icon name="chevron-down" size="small" />
       </button>
       <Button variant="ghost" className="eval-diff-link eval-retest-source-code" aria-label={`打开来源报告 ${source.code}`} onClick={() => onSource()}>来源报告 {source.code}</Button>
@@ -97,7 +97,7 @@ export function EvaluationRetestComparison({ source, current, open, onToggle, on
         <span>未复测 <strong>{missed.length}</strong></span>
       </div>
       {source.objectContentSummary !== current.objectContentSummary && <p className="eval-diff-note">复测使用了新版被测对象</p>}
-      {!!reasons.length && <p className="eval-muted">分数不可直接比较 · {reasons.join(" · ")}</p>}
+      {!!reasons.length && <p className="eval-diff-note">{reasons.join("；")}。两次分数可分别查看，页面省略分差。</p>}
       <div className="eval-diff-toolbar">
         {!visible.length && <p className="eval-diff-note" role="status">暂无变化或待排查问题</p>}
         {canFilter && <Button variant="secondary" className="eval-diff-filter" aria-pressed={!showAll} onClick={() => setShowAll(value => !value)}><span className="eval-diff-filter-indicator" aria-hidden="true" />仅看变化和问题</Button>}

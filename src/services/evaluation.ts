@@ -299,6 +299,15 @@ export function assignCaseCodes<T extends EvalCase>(cases: T[], registry: Record
     return { ...item, code: registry[item.id] }
   })
 }
+/** 报告写入失败时回退内存，保持列表与持久存储一致。 */
+export function replaceEvaluationReports(key: string, reports: EvalRun[]) {
+  const previous = useEvaluation.getState().runs
+  useEvaluation.setState({runs:{...previous,[key]:reports}})
+  if (storageWriteSucceeded) return true
+  useEvaluation.setState({runs:previous,error:true})
+  return false
+}
+
 export function saveCases(key: string, cases: EvalCase[], overwrite = false) {
   if (evaluationObjectUnavailable(key)) return false
   const previous = useEvaluation.getState()

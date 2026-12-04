@@ -10,21 +10,10 @@ import { TurnCard } from "./TurnCard"
 
 
 type ReportCase = ReportHtmlData["cases"][number]
-type ReportCriterion = ReportCase["content"]["criteria"][number]
+type ReportCriterion = ReportCase["content"]["turns"][number]["criteria"][number]
 
 function reportCheck(criterion: ReportCriterion): EvalCheck {
-  const kind = criterion.kind === "keyword" || criterion.kind === "regex" || criterion.kind === "file"
-    ? criterion.kind : "natural"
-  const operator = criterion.mode && Object.prototype.hasOwnProperty.call(checkOperators, criterion.mode)
-    ? criterion.mode as EvalCheck["operator"] : undefined
-  return {
-    id: criterion.id,
-    kind,
-    operator,
-    text: criterion.values?.join("、") ?? criterion.pattern ?? criterion.path ?? criterion.description ?? "",
-    required: true,
-    files: [],
-  }
+  return { id: criterion.id, kind: "natural", text: criterion.description ?? "", required: true, files: [] }
 }
 
 const names = { natural: "语义判断", keyword: "关键词匹配", regex: "正则匹配", file: "文件存在性" }
@@ -57,7 +46,7 @@ export function CaseDetail({ value, history, embedded = false, edit, editLabel =
   return <div className="eval-conversation eval-case-detail" aria-label="用例详情">
     {!embedded && <div className="eval-toolbar"><h3>{value.code} {value.name}</h3>{edit && <BrandButton variant="primary" disabled={editDisabled} onClick={edit}>{editLabel}</BrandButton>}</div>}
     <Attachments files={value.attachments || []} label="会话附件" />
-    <div className="eval-toolbar"><h3>对话轮次（{rounds.length}）</h3>{rounds.length > 1 && <Button variant="ghost" onClick={() => setCollapsed(allOpen ? rounds.map(r => r.id) : [])}>{allOpen ? "全部折叠" : "全部展开"}</Button>}</div>
+    {rounds.length > 1 && <div className="eval-toolbar"><h3>对话轮次（{rounds.length}）</h3><Button variant="ghost" onClick={() => setCollapsed(allOpen ? rounds.map(r => r.id) : [])}>{allOpen ? "全部折叠" : "全部展开"}</Button></div>}
     {rounds.map((turn, i) => {
       const evidence = history?.evidence.find(item => item.turn === i)
       const unsent = !!history && (!evidence || evidence.endReason === "placeholder_error")
@@ -67,7 +56,7 @@ export function CaseDetail({ value, history, embedded = false, edit, editLabel =
       const reportTurn = history?.content.turns[i]
       const input = unsent ? turn.input : evidence?.input ?? reportTurn?.input ?? turn.input
       const checks = reportTurn
-        ? [...reportTurn.criteria, ...(rounds.length === 1 ? history?.content.criteria ?? [] : [])].map(reportCheck)
+        ? reportTurn.criteria.map(reportCheck)
         : [...checksOf(turn), ...(rounds.length === 1 ? value.checks || [] : [])]
       const rules = reportTurn?.clarifications.map((rule, index) => ({
         id: `${turn.id}-${index}`, match: rule.question, responses: rule.answers,

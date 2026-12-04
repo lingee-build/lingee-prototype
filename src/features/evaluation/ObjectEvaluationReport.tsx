@@ -26,7 +26,7 @@ export function ObjectEvaluationReport({ objectId, open }: { objectId: string; o
   const rate = report ? passRate(report.cases) : null
   const status = run?.awaitingContinueAt ? "待继续" : run?.status === "stop_unconfirmed" ? "运行状态待确认" :
     run?.status === "judging" ? "评分中" : run?.status === "stopping" ? "停止处理中" : run && isActiveRun(run) ? "运行中" : "已结束"
-  return <section className="eval-overview bg-surface-skill-info" aria-label="评测" aria-busy={loading}>
+  return <section className="eval-overview" aria-label="评测" aria-busy={loading}>
     <div className="eval-overview-summary">
       <div className="eval-overview-heading">
         <h3>最近一次评测</h3>

@@ -141,3 +141,22 @@ test("已有普通开发对话参与报告修复后，删除对象只清除报�
   expect(db.messages.some(m => m.id === message.id)).toBe(true)
   expect(repairs.getState().links[ordinary.id]).toBeUndefined()
 })
+
+test('删除单份报告检查复测引用，并在存储失败时保留原记录', async () => {
+  const {removeEvaluationReport}=await import('../src/services/evaluation-reports')
+  saveCases('skill:single',[sample])
+  const id=startRun('skill:single','Single',[sample])!
+  expect(()=>removeEvaluationReport('skill:single',id)).toThrow('尚未结束')
+  cancelRun('skill:single',id)
+  const original=useEvaluation.getState().runs['skill:single'][0]
+  useEvaluation.setState({runs:{'skill:single':[original,{...original,id:'retest',sourceRunId:id,code:'ER-retest'}]}})
+  expect(()=>removeEvaluationReport('skill:single',id)).toThrow('复测报告')
+  removeEvaluationReport('skill:single','retest')
+  failStorage=true
+  expect(()=>removeEvaluationReport('skill:single',id)).toThrow('删除失败')
+  expect(useEvaluation.getState().runs['skill:single']).toHaveLength(1)
+  failStorage=false
+  removeEvaluationReport('skill:single',id)
+  await useEvaluation.persist.rehydrate()
+  expect(useEvaluation.getState().runs['skill:single']).toHaveLength(0)
+})

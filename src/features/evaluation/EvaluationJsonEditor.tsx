@@ -1,26 +1,25 @@
+import {editorBaseTheme as appearance} from "@/vendor/build-evaluation/code-editor-theme"
 import { useEffect, useRef } from "react"
 import { defaultKeymap, history, historyKeymap, indentMore } from "@codemirror/commands"
 import { json } from "@codemirror/lang-json"
-import { bracketMatching, indentOnInput, foldGutter, foldKeymap, HighlightStyle, syntaxHighlighting } from "@codemirror/language"
+import { bracketMatching, indentOnInput, foldGutter, foldKeymap } from "@codemirror/language"
 import { EditorState } from "@codemirror/state"
-import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder } from "@codemirror/view"
-import { tags } from "@lezer/highlight"
+import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder, MatchDecorator, Decoration, ViewPlugin } from "@codemirror/view"
 
-const appearance = EditorView.theme({
-  "&": { height: "100%", backgroundColor: "var(--background-base)", color: "var(--text-base)" },
-  "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { fontFamily: "var(--font-family-mono, monospace)", fontSize: "13px", lineHeight: "24px", fontFeatureSettings: "var(--font-family-mono--font-feature-settings)" },
-  ".cm-content": { paddingBlock: "4px" },
-  ".cm-gutters": { backgroundColor: "var(--background-stronger)", color: "var(--text-weaker)", border: "none" },
-  ".cm-lineNumbers .cm-gutterElement": { minWidth: "4ch", padding: "0 8px 0 12px" },
-  ".cm-foldGutter .cm-gutterElement": { display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "0 4px" },
-  ".cm-foldMarker": { display: "flex", alignItems: "center", height: "24px", cursor: "pointer" },
+// 显式的 JSON token 装饰与编辑器共用 View 实例，避免开发服务中依赖预构建
+// 和语言包各自持有不同 Lezer tag 身份时丢失高亮；不改变原文或选择状态。
+const tokens = new MatchDecorator({
+  regexp: /"(?:[^"\\]|\\.)*"|-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|\b(?:true|false|null)\b|[{}\[\],:]/g,
+  decoration: (match, view, pos) => Decoration.mark({class: match[0].startsWith('"')
+    ? /^\s*:/.test(view.state.doc.sliceString(pos + match[0].length, pos + match[0].length + 80)) ? 'eval-json-token-property' : 'eval-json-token-string'
+    : /^[{}\[\],:]$/.test(match[0]) ? 'eval-json-token-punctuation' : 'eval-json-token-primitive'}),
 })
-const colors = syntaxHighlighting(HighlightStyle.define([
-  { tag: tags.string, color: "var(--syntax-string)" },
-  { tag: tags.propertyName, color: "var(--syntax-property)" },
-  { tag: [tags.number, tags.bool, tags.null], color: "var(--syntax-primitive)" },
-]))
+const jsonTokens = ViewPlugin.fromClass(class {
+  decorations
+  constructor(view: EditorView) { this.decorations = tokens.createDeco(view) }
+  update(update: import("@codemirror/view").ViewUpdate) { this.decorations = tokens.updateDeco(update, this.decorations) }
+}, {decorations: instance => instance.decorations})
+
 
 function foldMarker(open: boolean) {
   const marker = document.createElement("span")
@@ -43,7 +42,7 @@ export function EvaluationJsonEditor({ value, invalid, onChange }: {
     const view = new EditorView({
       parent: host.current,
       state: EditorState.create({ doc: initial.current, extensions: [
-        appearance, colors, json(), lineNumbers(), foldGutter({ markerDOM: foldMarker }), history(), drawSelection(),
+        appearance, jsonTokens, json(), lineNumbers(), foldGutter({ markerDOM: foldMarker }), history(), drawSelection(),
         bracketMatching(), indentOnInput(), highlightActiveLine(), highlightActiveLineGutter(), EditorView.lineWrapping,
         placeholder('{"customer": {"code": "C001"}}'),
         EditorView.contentAttributes.of({

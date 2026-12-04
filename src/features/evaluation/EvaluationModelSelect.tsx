@@ -17,7 +17,7 @@ export function EvaluationModelSelect({ label, hint, value, models, onChange, er
   const ordered = [...models.filter(model => model.modelLevel), ...models.filter(model => !model.modelLevel)]
   const choose = (model: Model) => { if(multiple) { onMultipleChange?.(multiple.includes(model.id)?multiple.filter(id=>id!==model.id):[...multiple,model.id]);return } onChange(model.id); setOpen(false) }
   return <div className="eval-model-field">
-    <label id={`${id}-label`} htmlFor={`${id}-trigger`}>{label}</label>
+    <label id={`${id}-label`} htmlFor={`${id}-trigger`}>{label}{multiple && <span className="eval-model-label-hint">多选</span>}</label>
     <DropdownMenu open={open} onOpenChange={setOpen} placement="bottom-start" gutter={6}>
       <DropdownMenu.Trigger asChild>
         <button type="button" id={`${id}-trigger`} className="eval-model-trigger" disabled={disabled}

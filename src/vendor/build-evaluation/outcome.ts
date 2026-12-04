@@ -60,15 +60,21 @@ export function scoringFailureReason(reason: string, translate: (value: string) 
   const status = /\bEVALUATION_MAAS_HTTP_([1-5]\d{2})\b/.exec(reason)?.[1]
   if (status?.startsWith("5")) return `${translate("评分服务暂不可用")} (HTTP ${status})`
   if (status) return `HTTP ${status}`
+  if (/\bEVALUATION_QUALITY_RECEIPT_UNKNOWN\b/.test(reason)) return translate("评分请求的结果无法确认，可使用原证据补评。")
   if (/timeout|timed out/i.test(reason)) return translate("评分服务超时")
   if (/SyntaxError.*JSON|JSON Parse error/i.test(reason)) return translate("评分模型返回的结果格式有误，无法读取分数。")
   const validation = reason.replace(/^(?:ZodError|Error):\s*/, "").trim()
   if (/^\[\s*\{/.test(validation) && /"code"\s*:/.test(validation) && /"path"\s*:\s*\[/.test(validation)) {
+    if (/"path"\s*:\s*\[\s*"analysis"\s*,\s*"evidenceRefs"(?:\s*,|\s*\])/.test(validation)) {
+      return translate("评分结果缺少有效的结论证据引用（analysis.evidenceRefs）。")
+    }
     if (/"deductions"\s*,\s*\d+\s*,\s*"(?:points|problem)"/.test(validation)) {
       return translate("评分模型返回的扣分值或问题描述缺失或格式有误，本次评分未采纳。")
     }
     return translate("评分模型返回的结果格式有误，无法读取分数。")
   }
+  if (/\bEVALUATION_QUALITY_ANALYSIS_EVIDENCE_INVALID\b/.test(reason))
+    return translate("评分结果缺少有效的结论证据引用（analysis.evidenceRefs）。")
   const mismatch = /EVALUATION_QUALITY_INVALID · (Q[1-8]) 得分与扣分明细不符/.exec(reason)?.[1]
   if (mismatch) return `${mismatch} ${translate("得分与扣分明细不一致，本次评分未采纳。")}`
   return exportText(reason.replace(/^Error: EVALUATION_QUALITY_INVALID · /, "")).trim()

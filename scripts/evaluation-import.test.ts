@@ -15,12 +15,12 @@ test("两份原件：模板的说明行不是用例；掷骰子保留四个来�
   expect(sample.errors).toEqual([]); expect(sample.cases.map(c=>c.turns?.length)).toEqual([1,1,1,2])
   expect(sample.cases[2].businessId).toBe('FD-RD-003'); expect(sample.cases[2].turns![0].rules[0].responses[0]).toContain("随机")
 })
-test("空预期继承最近填写的答案；忽略 L4 并保留附件归属，阻止缺件和重名",async()=>{
+test("空预期继承最近填写的答案；忽略 L4 和旧会话附件，保留逐轮附件归属，阻止缺件和重名",async()=>{
   const result=await edit(s=>{s.getCell("C7").value="继续";s.getCell("C8").value="再继续";s.getCell("D7").value="新的预期";s.getCell("D6").value=null;s.getCell("B5").value="L4";s.getCell("G5").value="会话.csv";s.getCell("F6").value="本轮.csv,本轮.csv"})
   expect(result.errors).toEqual([]);const c=result.cases[3];expect(c.difficulty).toBeUndefined();expect(c.turns![1].expected).toBe(c.turns![0].expected);expect(c.turns![3].expected).toBe("新的预期")
-  expect(result.references.map(r=>[r.names,r.caseId,r.turnId])).toEqual([[["会话.csv"],c.id,undefined],[["本轮.csv"],c.id,c.turns![1].id]])
+  expect(result.references.map(r=>[r.names,r.caseId,r.turnId])).toEqual([[["本轮.csv"],c.id,c.turns![1].id]])
   const files=["会话.csv","本轮.csv"].map(n=>new File(["x"],n))
-  expect(attachmentImportIssues(result,files)).toEqual([]);expect(attachmentImportIssues(result,[])).toHaveLength(2);expect(attachmentImportIssues(result,[...files,files[1]])[0].row).toBe(6)
+  expect(attachmentImportIssues(result,files)).toEqual([]);expect(attachmentImportIssues(result,[])).toHaveLength(1);expect(attachmentImportIssues(result,[...files,files[1]])[0].row).toBe(6)
 })
 test("不接受错误表头、无主续行、公式、重复 ID、错误澄清及无法保留的执行控制",async()=>{
   for (const [address,value,row] of [["A1","用例编号",1],["A2",null,2],["C2",{formula:"1+1", result:2},2],["A3","FD-RD-001",3],["E4","{}",4]] as const) {
@@ -52,4 +52,17 @@ test("Foundation 三种澄清回复格式导入后保留题目层级", async () 
   })
   expect(parsed.errors).toEqual([])
   expect(parsed.cases[0].turns![0].rules.map(rule => rule.responses)).toEqual([["甲"], ["甲", "乙"], [["甲", "乙"], "2025Q1"]])
+})
+
+
+test("最新五列表导出可再导入，续轮无单独验证点不继承错误标准",async()=>{
+  const {exportEvaluationCases}=await import('../src/services/evaluation-export')
+  const first=(await parseEvaluationWorkbook(await file('foundation-question-set.xlsx'))).cases[0]
+  const value={...first,turns:[first.turns![0],{...first.turns![0],id:'no-checks',input:'继续',expected:'',checks:[]}]}
+  const exported=await exportEvaluationCases([value])
+  const result=await parseEvaluationWorkbook(await exported.arrayBuffer())
+  expect(result.errors).toEqual([])
+  expect(result.cases[0].turns).toHaveLength(2)
+  expect(result.cases[0].turns![0].checks).toHaveLength(1)
+  expect(result.cases[0].turns![1].checks).toHaveLength(0)
 })

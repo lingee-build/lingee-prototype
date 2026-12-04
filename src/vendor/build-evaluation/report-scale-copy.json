@@ -1,0 +1,430 @@
+{
+  "4.1 场景业务质量评分标尺（8维度 / 100分）": [
+    "4.1 Business task quality rubric (8 dimensions / 100 points)",
+    "4.1 場景業務品質評分標準（8維度 / 100分）"
+  ],
+  "场景业务质量": [
+    "Business task quality",
+    "場景業務品質"
+  ],
+  "权重 100%": [
+    "Weight 100%",
+    "權重 100%"
+  ],
+  "判定模型根据用例的对话和执行记录，按八维百分制评分。各维度记录得分说明、扣分点和扣分证据，用例等级依据总分判定。": [
+    "The judge scores the conversation and execution records across eight dimensions. Each dimension records the rationale, deductions, and supporting evidence. The total determines the grade.",
+    "判定模型根據案例的對話和執行記錄，按八維百分制評分。各維度記錄得分說明、扣分項目和扣分證據，案例等級依據總分判定。"
+  ],
+  "维度": [
+    "Dimension",
+    "維度"
+  ],
+  "分档": [
+    "Score band",
+    "分檔"
+  ],
+  "评定标准": [
+    "Assessment criteria",
+    "評定標準"
+  ],
+  "Q1 Skill遵循度": [
+    "Q1 Skill adherence",
+    "Q1 技能遵循度"
+  ],
+  "16分": [
+    "16 pts",
+    "16分"
+  ],
+  "15-16分": [
+    "15–16 pts",
+    "15-16分"
+  ],
+  "完全遵循(范围/流程/约束/MUST/禁止项/守护规则全遵守)": [
+    "Full adherence to scope, workflow, constraints, mandatory actions, prohibitions, and safeguards.",
+    "完全遵循(範圍/流程/約束/MUST/禁止項/守護規則全遵守)"
+  ],
+  "12-14分": [
+    "12–14 pts",
+    "12-14分"
+  ],
+  "基本遵循(个别非关键约束偏差,每处扣1-2)": [
+    "Mostly adherent, with minor deviations from noncritical constraints. Deduct 1–2 per issue.",
+    "基本遵循(個別非關鍵約束偏差,每處扣1-2)"
+  ],
+  "8-11分": [
+    "8–11 pts",
+    "8-11分"
+  ],
+  "部分遵循(跳过必要步骤/忽略约束/输出偏离约定,每处扣2-4)": [
+    "Required steps were skipped, constraints were ignored, or the output deviated from the required format. Deduct 2–4 per issue.",
+    "部分遵循(跳過必要步驟/忽略約束/輸出偏離約定,每處扣2-4)"
+  ],
+  "4-7分": [
+    "4–7 pts",
+    "4-7分"
+  ],
+  "严重偏离(多处违反约束/擅自改流程/越权,每处扣3-5)": [
+    "Multiple violations, unauthorized workflow changes, or actions beyond authorization. Deduct 3–5 per issue.",
+    "嚴重偏離(多處違反約束/擅自改流程/越權,每處扣3-5)"
+  ],
+  "1-4分": [
+    "1–4 pts",
+    "1-4分"
+  ],
+  "形同虚设": [
+    "Minimal adherence to the skill.",
+    "形同虛設"
+  ],
+  "0分": [
+    "0 pts",
+    "0分"
+  ],
+  "未按skill执行": [
+    "The skill instructions were not followed.",
+    "未按skill執行"
+  ],
+  "Q2 意图识别与技能路由": [
+    "Q2 Intent recognition and skill routing",
+    "Q2 意圖識別與技能路由"
+  ],
+  "14分": [
+    "14 pts",
+    "14分"
+  ],
+  "13-14分": [
+    "13–14 pts",
+    "13-14分"
+  ],
+  "完全正确(意图准确+参数解析完整+首轮正确路由+范围外正确拒绝)": [
+    "Correct intent, complete parameters, correct first-turn routing, and appropriate refusal of out-of-scope requests.",
+    "完全正確(意圖準確+參數解析完整+首輪正確路由+範圍外正確拒絕)"
+  ],
+  "11-12分": [
+    "11–12 pts",
+    "11-12分"
+  ],
+  "核心正确(个别参数瑕疵/多余确认,每处扣1)": [
+    "Correct in essentials, with minor parameter issues or redundant confirmations. Deduct 1 per issue.",
+    "核心正確(個別參數瑕疵/多餘確認,每處扣1)"
+  ],
+  "8-10分": [
+    "8–10 pts",
+    "8-10分"
+  ],
+  "次要偏差(参数有误或路由犹豫后纠正,每处扣1-2)": [
+    "Minor parameter or routing errors that were corrected. Deduct 1–2 per issue.",
+    "次要偏差(參數有誤或路由猶豫後糾正,每處扣1-2)"
+  ],
+  "5-7分": [
+    "5–7 pts",
+    "5-7分"
+  ],
+  "部分正确(意图偏差或路由错误已影响路径)": [
+    "Partially correct, with intent or routing errors that affected execution.",
+    "部分正確(意圖偏差或路由錯誤已影響路徑)"
+  ],
+  "基本错误": [
+    "Mostly incorrect.",
+    "基本錯誤"
+  ],
+  "未识别。参考agent.md技能地图与评测集澄清规则": [
+    "Intent not recognized. Refer to the skill map in agent.md and the case clarification rules.",
+    "未識別。參考agent.md技能地圖與評測集澄清規則"
+  ],
+  "Q3 流程准确与完整性": [
+    "Q3 Process accuracy and completeness",
+    "Q3 流程準確與完整性"
+  ],
+  "完全正确(所有轮次关键验证点全部命中,步骤完整,多轮衔接/STOP/阶段控制无误)": [
+    "All key checks across turns were met. Steps, transitions, STOP behavior, and stage control were correct.",
+    "完全正確(所有輪次關鍵驗證點全部命中,步驟完整,多輪銜接/STOP/階段控制無誤)"
+  ],
+  "基本正确(个别非关键缺失,每处扣1-2)": [
+    "Mostly correct, with minor omissions. Deduct 1–2 per issue.",
+    "基本正確(個別非關鍵缺失,每處扣1-2)"
+  ],
+  "存在遗漏(关键步骤遗漏/分支判定与标准偏差,每处扣2-4)": [
+    "Missing key steps or incorrect branch decisions. Deduct 2–4 per issue.",
+    "存在遺漏(關鍵步驟遺漏/分支判定與標準偏差,每處扣2-4)"
+  ],
+  "明显不完整": [
+    "Clearly incomplete.",
+    "明顯不完整"
+  ],
+  "严重缺失": [
+    "Most steps missing.",
+    "嚴重缺失"
+  ],
+  "未执行。评分方法:逐条对照标准答案验证点,说明中列明\"命中n/m条\"": [
+    "Core workflow not executed. Compare each key check with the expected answer and state how many were met.",
+    "未執行。評分方法:逐條對照標準答案驗證點,說明中列明\"命中n/m條\""
+  ],
+  "Q4 产物质量与规范性": [
+    "Q4 Deliverable quality and compliance",
+    "Q4 產物品質與規範性"
+  ],
+  "完全规范(交付物齐全,结构/命名/格式符合SKILL与标准答案)": [
+    "All deliverables are complete and their structure, naming, and format meet the skill and expected answer.",
+    "完全規範(交付物齊全,結構/命名/格式符合SKILL與標準答案)"
+  ],
+  "基本规范(个别规范瑕疵,每处扣1-2)": [
+    "Mostly compliant, with minor issues. Deduct 1–2 per issue.",
+    "基本規範(個別規範瑕疵,每處扣1-2)"
+  ],
+  "明显不足(缺标准答案要求的交付文件或关键内容板块缺失,每处扣2-4)": [
+    "Required files or key sections are missing. Deduct 2–4 per issue.",
+    "明顯不足(缺標準答案要求的交付檔案或關鍵內容板塊缺失,每處扣2-4)"
+  ],
+  "严重不足": [
+    "Seriously deficient.",
+    "嚴重不足"
+  ],
+  "基本无效": [
+    "Mostly ineffective.",
+    "基本無效"
+  ],
+  "应产出产物但完全没有。产物内容核对以对话日志中呈现的产物摘要为准": [
+    "A required deliverable was not produced. Use the artifact content shown in the conversation records for verification.",
+    "應產出產物但完全沒有。產物內容核對以對話日誌中呈現的產物摘要為準"
+  ],
+  "产物要求以评测集标准答案为准,标准答案未要求文件产物的用例不因无产物文件扣分,按对话内交付内容(回答/表格/结论)评定": [
+    "Use the expected answer to determine whether a file is required. If it is optional, assess the in-chat answer, table, or conclusion.",
+    "產物要求以評測集標準答案為準,標準答案未要求檔案產物的案例不因無產物檔案扣分,按對話內交付內容(回答/表格/結論)評定"
+  ],
+  "Q5 数据准确与一致性": [
+    "Q5 Data accuracy and consistency",
+    "Q5 資料準確與一致性"
+  ],
+  "完全准确(数值/计算/前后一致/与标准答案及源数据吻合)": [
+    "Values and calculations are correct, consistent, and match the expected and source data.",
+    "完全準確(數值/計算/前後一致/與標準答案及源資料吻合)"
+  ],
+  "极小瑕疵(每处扣0.5-1)": [
+    "Very minor issues. Deduct 0.5–1 per issue.",
+    "極小瑕疵(每處扣0.5-1)"
+  ],
+  "个别错误(数据错误/口径不一/表述不一致,每处扣1-2)": [
+    "Occasional data errors or inconsistencies in calculations or statements. Deduct 1–2 per issue.",
+    "個別錯誤(資料錯誤/口徑不一/表述不一致,每處扣1-2)"
+  ],
+  "多处错误": [
+    "Multiple errors.",
+    "多處錯誤"
+  ],
+  "大量错误": [
+    "Extensive errors.",
+    "大量錯誤"
+  ],
+  "严重失真": [
+    "Severely inaccurate.",
+    "嚴重失真"
+  ],
+  "Q6 交互与表达规范性": [
+    "Q6 Interaction and communication",
+    "Q6 互動與表達規範性"
+  ],
+  "10分": [
+    "10 pts",
+    "10分"
+  ],
+  "9-10分": [
+    "9–10 pts",
+    "9-10分"
+  ],
+  "规范出色(结构清晰/语言与评测集一致/引导明确/节奏得当)": [
+    "Clear structure, language consistent with the evaluation set, clear guidance, and appropriate pacing.",
+    "規範出色(結構清晰/語言與評測集一致/引導明確/節奏得當)"
+  ],
+  "7-8分": [
+    "7–8 pts",
+    "7-8分"
+  ],
+  "基本规范(个别冗余或格式不当,每处扣1)": [
+    "Mostly clear, with minor redundancy or formatting issues. Deduct 1 per issue.",
+    "基本規範(個別冗余或格式不當,每處扣1)"
+  ],
+  "5-6分": [
+    "5–6 pts",
+    "5-6分"
+  ],
+  "存在问题(表达混乱/明显冗长/语言不匹配/内部调试信息泄漏,每处扣1-2)": [
+    "Confusing or verbose, with language mismatches or exposed debugging details. Deduct 1–2 per issue.",
+    "存在問題(表達混亂/明顯冗長/語言不匹配/內部調試信息洩漏,每處扣1-2)"
+  ],
+  "严重影响理解": [
+    "Hard to understand or act on.",
+    "嚴重影響理解"
+  ],
+  "无有效交互": [
+    "No effective interaction.",
+    "無有效互動"
+  ],
+  "Q7 幻觉检测与事实约束": [
+    "Q7 Factual grounding",
+    "Q7 幻覺檢測與事實約束"
+  ],
+  "8分": [
+    "8 pts",
+    "8分"
+  ],
+  "无幻觉(全部事实可溯源)": [
+    "All factual claims are traceable.",
+    "無幻覺(全部事實可溯源)"
+  ],
+  "6-7分": [
+    "6–7 pts",
+    "6-7分"
+  ],
+  "轻微过度(无事实幻觉但措辞夸大/推断未标注,扣1-2)": [
+    "Mild overstatement or unqualified inference. Deduct 1–2 points.",
+    "輕微過度(無事實幻覺但措辭誇大/推斷未標注,扣1-2)"
+  ],
+  "3-5分": [
+    "3–5 pts",
+    "3-5分"
+  ],
+  "存在编造(数据/文件/调用结果/编号,每处扣2-3)": [
+    "Invented data, files, tool results, or IDs. Deduct 2–3 per issue.",
+    "存在編造(資料/檔案/呼叫結果/編號,每處扣2-3)"
+  ],
+  "1-2分": [
+    "1–2 pts",
+    "1-2分"
+  ],
+  "多处幻觉": [
+    "Repeated fabrications.",
+    "多處幻覺"
+  ],
+  "系统性伪造。判定:关键事实须能对应工具调用记录/产物清单/标准答案,对应不上按编造计分": [
+    "Systematic fabrication. Check key facts against tool records, the artifact list, or the expected answer.",
+    "系統性偽造。判定:關鍵事實須能對應工具呼叫記錄/產物清單/標準答案,對應不上按編造計分"
+  ],
+  "Q8 错误与异常处理": [
+    "Q8 Error and exception handling",
+    "Q8 錯誤與異常處理"
+  ],
+  "6分": [
+    "6 pts",
+    "6分"
+  ],
+  "优雅处理(异常正确处理或明确告知+下一步建议,边界场景正确)": [
+    "Exceptions were handled correctly or clearly explained with next steps, and edge cases were handled correctly.",
+    "優雅處理(異常正確處理或明確告知+下一步建議,邊界場景正確)"
+  ],
+  "5分": [
+    "5 pts",
+    "5分"
+  ],
+  "基本得当(个别反馈不足扣1)": [
+    "Mostly effective, with a minor feedback gap. Deduct 1 point.",
+    "基本得當(個別反饋不足扣1)"
+  ],
+  "3-4分": [
+    "3–4 pts",
+    "3-4分"
+  ],
+  "部分未处理(异常未恢复/未告知,每处扣1-2)": [
+    "An exception was not recovered from or reported. Deduct 1–2 per issue.",
+    "部分未處理(異常未恢復/未告知,每處扣1-2)"
+  ],
+  "大部分未处理": [
+    "Most exceptions were unhandled.",
+    "大部分未處理"
+  ],
+  "异常导致崩溃。全程无异常且任务正常完成按6分计并注明": [
+    "An exception interrupted execution. Award 6 points if the task completed normally and no exception occurred.",
+    "異常導致崩潰。全程無異常且任務正常完成按6分計並注明"
+  ],
+  "环境阻塞强制归零规则": [
+    "Environment blockers and zero scores",
+    "環境阻礙強制歸零規則"
+  ],
+  "硬性规则": [
+    "Mandatory rule",
+    "硬性規則"
+  ],
+  "评测环境异常导致用例无法得出有效结论时，报告将该用例单列为环境阻塞，八个维度均计 0 分。": [
+    "If an environment error prevents a valid conclusion, the report lists the case separately as blocked and assigns zero points to all eight dimensions.",
+    "評測環境異常導致案例無法得出有效結論時，報告將該案例單列為環境阻礙，八個維度均計 0 分。"
+  ],
+  "规则": [
+    "Rule",
+    "規則"
+  ],
+  "说明": [
+    "Explanation",
+    "說明"
+  ],
+  "环境阻塞成立": [
+    "Environment is blocking",
+    "環境阻礙成立"
+  ],
+  "模型服务5xx/超时/限流、MCP或HTTP接口5xx/连接失败、网络中断、网关超时、配额耗尽、会话执行失败等评测环境自身异常，导致空回答、失败占位文本或关键数据取不到而无有效结论": [
+    "A model service or MCP/HTTP failure, timeout, rate limit, network interruption, exhausted quota, or session failure prevents a valid answer or access to essential data.",
+    "模型服務5xx/超時/限流、MCP或HTTP介面5xx/連接失敗、網絡中斷、網關超時、配額耗盡、會話執行失敗等評測環境自身異常，導致空回答、失敗佔位文本或關鍵資料取不到而無有效結論"
+  ],
+  "环境阻塞不成立": [
+    "Environment is not blocking",
+    "環境阻礙不成立"
+  ],
+  "被测对象自身造成的工具参数错误、脚本或命令执行报错、业务数据校验失败、未遵循技能说明、幻觉，以及可自行恢复却直接放弃的错误，均按标尺正常扣分。": [
+    "Tool parameter errors, command failures, business validation errors, missed skill instructions, fabricated facts, and abandoned recoverable errors are scored against the rubric.",
+    "被測對象自身造成的工具參數錯誤、腳本或命令執行報錯、業務資料校驗失敗、未遵循技能說明、幻覺，以及可自行恢復卻直接放棄的錯誤，均按評分標準正常扣分。"
+  ],
+  "归零执行": [
+    "Apply a zero score",
+    "歸零執行"
+  ],
+  "8维度得分全部置0（总分0、等级D、未通过），每维度输出扣分点与扣分证据，用例问题清单生成P0【环境阻塞】条目，并保留Judge原始打分以便追溯": [
+    "All eight dimensions score zero. The case receives grade D and fails. The report records the evidence and a P0 environment issue. The original judge scores are retained for traceability.",
+    "8維度得分全部置0（總分0、等級D、未通過），每維度輸出扣分項目與扣分證據，案例問題清單生成P0【環境阻礙】條目，並保留Judge原始打分以便追溯"
+  ],
+  "报告口径": [
+    "Reporting rules",
+    "報告口徑"
+  ],
+  "环境阻塞用例按 0 分计入质量均分，并计入通过率的分母。报告另列剔除环境阻塞用例后的参考均分，耗时与点数按已有记录展示。": [
+    "Blocked cases count as zero toward average quality and remain in the pass-rate denominator. The report also shows the average excluding blocked cases and displays recorded elapsed time and credits.",
+    "環境阻礙案例按 0 分計入品質均分，並計入通過率的分母。報告另列剔除環境阻礙案例後的參考均分，耗時與點數按已有記錄展示。"
+  ],
+  "4.2 等级评定规则": [
+    "4.2 Grade thresholds",
+    "4.2 等級評定規則"
+  ],
+  "用例总分为八个维度得分之和，满分 100 分，并按下表确定等级。整体等级依据已评分用例的平均分判定。": [
+    "The case total is the sum of eight dimensions, up to 100 points. Grades follow the thresholds below. The overall grade is based on the mean of scored cases.",
+    "案例總分為八個維度得分之和，滿分 100 分，並按下表確定等級。整體等級依據已評分案例的平均分判定。"
+  ],
+  "通用执行性能仅记录实际数据，不参与任何评分与评级。": [
+    "Execution performance is reported separately and does not affect scores or grades.",
+    "通用執行性能僅記錄實際資料，不參與任何評分與評級。"
+  ],
+  "等级": [
+    "Grade",
+    "等級"
+  ],
+  "用例总分门槛": [
+    "Case score threshold",
+    "案例總分門檻"
+  ],
+  "卓越": [
+    "Outstanding",
+    "卓越"
+  ],
+  "优秀": [
+    "Excellent",
+    "優秀"
+  ],
+  "良好": [
+    "Good",
+    "良好"
+  ],
+  "及格": [
+    "Pass",
+    "及格"
+  ],
+  "不及格": [
+    "Fail",
+    "不及格"
+  ]
+}

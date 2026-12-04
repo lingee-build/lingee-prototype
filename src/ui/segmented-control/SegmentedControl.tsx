@@ -6,6 +6,7 @@ export interface SegmentedControlProps {
   onChange: (value: string) => void
   items: Array<{ value: string; label: ReactNode; disabled?: boolean }>
   size?: "normal" | "small"
+  layout?: "scroll"
   className?: string
   "aria-label"?: string
 }
@@ -29,7 +30,7 @@ export function SegmentedControl(props: SegmentedControlProps) {
   }, [props.value, props.items.length])
 
   return (
-    <div data-component="segmented-control" data-size={props.size || "normal"} data-orientation="horizontal" className={props.className}>
+    <div data-component="segmented-control" data-size={props.size || "normal"} data-orientation="horizontal" data-layout={props.layout} className={props.className}>
       <div data-slot="segmented-control-list" role="tablist" aria-label={props["aria-label"]} ref={list}>
         <div data-slot="segmented-control-indicator" style={indicator} />
         {props.items.map((item) => (

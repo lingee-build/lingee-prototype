@@ -83,7 +83,11 @@ function Sub({ gutter, ...rest }: ComponentProps<typeof Radix.Sub> & { placement
 
 function SubTrigger(props: ComponentProps<typeof Radix.SubTrigger>) {
   const ref = useKobalteState<HTMLDivElement>()
-  return <Radix.SubTrigger {...props} ref={ref} data-slot="dropdown-menu-sub-trigger" />
+  return <Radix.SubTrigger {...props} ref={ref} data-slot="dropdown-menu-sub-trigger" onPointerLeave={event => {
+    props.onPointerLeave?.(event)
+    // 子菜单经独立 Portal 挂载，允许指针穿过两层菜单之间的定位间隙。
+    if (event.currentTarget.getAttribute("aria-expanded") === "true") event.preventDefault()
+  }} />
 }
 
 function SubContent({ style, ...rest }: ComponentProps<typeof Radix.SubContent>) {
@@ -99,6 +103,7 @@ function SubContent({ style, ...rest }: ComponentProps<typeof Radix.SubContent>)
       style={
         {
           "--kb-menu-content-transform-origin": "var(--radix-dropdown-menu-content-transform-origin)",
+          pointerEvents: "auto",
           ...style,
         } as CSSProperties
       }

@@ -46,7 +46,7 @@ test("离线报告使用冻结结果、四节结构及性能记录", () => {
     "三、详细分析",
     "四、评分标准",
     "通过率 100.0%",
-    "通用执行性能记录",
+    "用例耗时与点数消耗",
     "金额为73.00",
   ])
     expect(html).toContain(text)
@@ -227,11 +227,11 @@ test("嵌入预览在执行期间使用运行时钟，结束后固定耗时并�
   }
   const preview = evaluationReportPreviewHtml(run, "", undefined, "embedded")
   expect(preview).toContain(`<dt>总耗时</dt><dd><span data-elapsed-since="${startedAt}">`)
-  expect(preview).toContain("<dt>总点数</dt><dd>10.00<small>统计未完整</small></dd>")
+  expect(preview).toContain("<dt>已统计点数</dt><dd>10.00<small>统计未完整</small></dd>")
   const final = evaluationReportPreviewHtml({
     ...run, state: "ended", endedAt: startedAt + 20_000, billing: { knownTotal: 15, complete: true },
   }, "", undefined, "embedded")
-  expect(final).toContain("<dt>总耗时</dt><dd>20.0 秒</dd>")
+  expect(final).toContain("<dt>总耗时</dt><dd>20秒</dd>")
   expect(final).toContain("<dt>总点数</dt><dd>15.00</dd>")
 })
 
@@ -255,7 +255,8 @@ test("雷达得分率使用未舍入的维度均分，同时保留分档和逐�
   expect(radarLabels[1]).toEqual(["意图识别与", "技能路由"])
   expect(html).toContain("<strong>掷出 5 点</strong>")
   expect(html).not.toContain("<img src=x")
-  expect(html).toContain("15-16完全遵循")
+  expect(html).toContain("15-16分")
+  expect(html).toContain("完全遵循")
 })
 
 test("评分超时的报告显示原因，有效零分仍绘图", () => {
@@ -294,7 +295,7 @@ test("下载版与页面共用报告基础信息和目录", () => {
   const page = evaluationReportPreviewHtml(run, name, undefined, "embedded")
   const header = (html: string) => html.slice(html.indexOf('<main class="main">'), html.indexOf('<section id="conclusion">'))
   const toc = (html: string) => html.slice(html.indexOf('<nav class="sidebar"'), html.indexOf('</nav>'))
-  expect(header(download)).toBe(header(page))
+  expect(header(download).replace(/<h1>.*?<\/h1>/, "")).toBe(header(page))
   expect(toc(download)).toBe(toc(page))
   expect(header(download)).toContain("<dt>类型</dt><dd>技能</dd>")
   expect(header(download)).toContain("生成时间")
@@ -302,7 +303,7 @@ test("下载版与页面共用报告基础信息和目录", () => {
 test("客户端直接展示运行配置和用量，评分结果集中在评测结论", () => {
   const html = evaluationReportPreviewHtml({...report, targetKind: "agent"}, "掷骰子", undefined, "embedded")
   const header = html.slice(html.indexOf('<main class="main">'), html.indexOf('<section id="conclusion">'))
-  for (const label of ["执行模型", "判定模型", "总耗时", "总点数", "执行耗时", "判定点数"]) {
+  for (const label of ["执行模型", "判定模型", "总耗时", "总点数", "执行点数", "判定点数"]) {
     expect(header).toContain(`<dt>${label}</dt>`)
   }
   expect(header).toContain("<dt>类型</dt><dd>智能体</dd>")
@@ -320,17 +321,17 @@ test("结论卡性能按逐用例均值汇总，与质量评分覆盖范围独�
     evidence: [{...report.cases[0].evidence[0], ...(i === 2 ? {} : {observation:{start:1000,end:i===0?3000:7000,calls:1,tools:i===0?1:9,toolSuccess:i===0?1:0}})}]
   }))
   const summary = summaryOf(evaluationReportHtml(run))
-  for (const text of ['通过率 <b>50.0%</b>','质量均分 <b>44.0/100</b>','平均E2E耗时 <b>4.0s</b>','平均工具成功率 <b>50.0%</b>','有效记录 2/3','已评分 2/3','环境阻塞 1','当前结论仅基于已评分用例。']) expect(summary.includes(text)).toBe(true)
+  for (const text of ['通过率 <b>50.0%</b>','质量均分 <b>44.0/100</b>','单用例平均执行耗时 <b>4秒</b>','有效记录 2/3','已评分 2/3','环境阻塞 1','当前结论仅基于已评分用例。']) expect(summary.includes(text)).toBe(true)
 })
 test("无观测不伪造性能；无工具调用按平台区分逐例与汇总", () => {
   const missing = summaryOf(evaluationReportHtml(report))
-  expect(missing.includes('平均E2E耗时 <b>—</b>')).toBe(true)
-  expect(missing.includes('平均工具成功率 <b>—</b>')).toBe(true)
+  expect(missing.includes('单用例平均执行耗时 <b>—</b>')).toBe(true)
+  expect(missing.includes('平均工具成功率')).toBe(false)
   const run = structuredClone(report)
   run.cases[0].evidence[0].observation = {start:1000,end:1000,calls:1,tools:0,toolSuccess:0}
   const summary = summaryOf(evaluationReportHtml(run))
-  expect(summary.includes('平均E2E耗时 <b>0.0s</b>')).toBe(true)
-  expect(summary.includes('平均工具成功率 <b>0.0%</b>')).toBe(true)
+  expect(summary.includes('单用例平均执行耗时 <b>0秒</b>')).toBe(true)
+  expect(summary.includes('平均工具成功率')).toBe(false)
 })
 test("多用例结论汇总实际问题和优势维度，并转义模型输出", () => {
   const run = structuredClone(report)

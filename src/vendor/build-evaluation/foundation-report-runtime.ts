@@ -34,6 +34,82 @@ toc.addEventListener("click", hideTocTooltip);
 document.addEventListener("scroll", hideTocTooltip, true);
 window.addEventListener("resize", hideTocTooltip);
 const tocButton = toc.querySelector(".report-toc-fab");
+const tocSections = toc.querySelector(".toc-sections");
+const tocLinks = Array.from(toc.querySelectorAll(".toc-link"));
+const floatingToc = matchMedia("(max-width: 900px)");
+let activeTocLink;
+let clickedTocPosition;
+let reportViewportTop = 0;
+let reportViewportBottom;
+let tocFrame = 0;
+let tocPositions;
+const reportMain = document.querySelector("main");
+
+function revealTocLink(link) {
+  if (!link?.getClientRects().length) return;
+  const scroller = floatingToc.matches ? tocSections : toc;
+  const linkBounds = link.getBoundingClientRect();
+  const viewport = scroller.getBoundingClientRect();
+  const top = viewport.top + scroller.clientTop;
+  const bottom = top + scroller.clientHeight;
+  if (linkBounds.top < top) scroller.scrollTop += linkBounds.top - top;
+  else if (linkBounds.bottom > bottom) scroller.scrollTop += linkBounds.bottom - bottom;
+}
+
+function setActiveTocLink(link) {
+  if (activeTocLink === link) return;
+  activeTocLink?.removeAttribute("aria-current");
+  activeTocLink = link;
+  if (!link) return;
+  link.setAttribute("aria-current", "location");
+  const section = link.closest("details");
+  if (section && !link.closest("summary")) section.open = true;
+  revealTocLink(link);
+}
+
+function updateTocPosition() {
+  tocFrame = 0;
+  if (clickedTocPosition && Math.abs(window.scrollY - clickedTocPosition.scrollY) < 1) return;
+  clickedTocPosition = undefined;
+  const scrollY = window.scrollY;
+  tocPositions ??= tocLinks.flatMap((link, index) => {
+    const target = document.getElementById(link.getAttribute("href").slice(1));
+    return target?.getClientRects().length
+      ? [{link, index, top: target.getBoundingClientRect().top + scrollY}]
+      : [];
+  }).sort((a, b) => a.top - b.top || a.index - b.index);
+  const marker = scrollY + reportViewportTop + 32;
+  const atBottom = scrollY > 0 &&
+    scrollY + document.documentElement.clientHeight >= document.documentElement.scrollHeight - 1;
+  let start = 0;
+  let end = tocPositions.length;
+  while (start < end) {
+    const middle = (start + end) >>> 1;
+    if (tocPositions[middle].top <= marker) start = middle + 1;
+    else end = middle;
+  }
+  setActiveTocLink((atBottom ? tocPositions.at(-1) : tocPositions[Math.max(0, start - 1)])?.link);
+}
+
+function scheduleTocPosition() {
+  if (!tocFrame) tocFrame = requestAnimationFrame(updateTocPosition);
+}
+
+function openFloatingToc() {
+  tocButton.setAttribute("aria-expanded", "true");
+  revealTocLink(activeTocLink);
+}
+window.addEventListener("scroll", scheduleTocPosition, {passive:true});
+function invalidateTocPosition() {
+  tocPositions = undefined;
+  scheduleTocPosition();
+}
+window.addEventListener("resize", invalidateTocPosition);
+if (reportMain && typeof ResizeObserver !== "undefined") new ResizeObserver(invalidateTocPosition).observe(reportMain);
+document.fonts?.ready.then(invalidateTocPosition);
+document.addEventListener("toggle", event => {
+  if (!toc.contains(event.target)) invalidateTocPosition();
+}, true);
 let tocPinned = false;
 let tocCloseTimer;
 function closeFloatingToc() {
@@ -44,7 +120,7 @@ function closeFloatingToc() {
   return true;
 }
 tocButton?.addEventListener("pointerenter", event => {
-  if (event.pointerType === "mouse") tocButton.setAttribute("aria-expanded", "true");
+  if (event.pointerType === "mouse") openFloatingToc();
 });
 toc.addEventListener("pointerenter", () => clearTimeout(tocCloseTimer));
 toc.addEventListener("pointerleave", event => {
@@ -64,7 +140,7 @@ tocButton?.addEventListener("click", event => {
   }
   clearTimeout(tocCloseTimer);
   tocPinned = true;
-  tocButton.setAttribute("aria-expanded", "true");
+  openFloatingToc();
 });
 document.addEventListener("pointerdown", event => {
   if (!toc.contains(event.target)) closeFloatingToc();
@@ -75,17 +151,27 @@ document.addEventListener("keydown", event => {
   if (closeFloatingToc() && toc.contains(document.activeElement)) tocButton.focus();
 });
 
+const embedded = window.parent !== window && document.body.classList.contains("embedded");
 const charts = new Map();
 function renderCharts() {
   const theme = getComputedStyle(document.documentElement);
   Chart.defaults.color = theme.getPropertyValue("--text-secondary").trim();
   Chart.defaults.borderColor = theme.getPropertyValue("--border").trim();
+  const cardBackground = theme.getPropertyValue("--card-bg").trim();
+  for (const [id, chart] of charts) {
+    if (chart.canvas.isConnected) continue;
+    chart.instance.destroy();
+    charts.delete(id);
+  }
   for (const canvas of document.querySelectorAll("canvas[data-chart]")) {
-    const config = JSON.parse(canvas.dataset.chart);
-    const signature = canvas.dataset.chart + Chart.defaults.color + Chart.defaults.borderColor;
+    const signature = canvas.dataset.chart + Chart.defaults.color + Chart.defaults.borderColor + cardBackground;
     const previous = charts.get(canvas.id);
     if (previous && previous.canvas === canvas && previous.signature === signature) continue;
     previous?.instance.destroy();
+    const config = JSON.parse(canvas.dataset.chart);
+    // Keep tick labels readable when a data point sits on the radial axis.
+    if (config.type === "radar") config.options.scales.r.ticks.textStrokeColor = cardBackground;
+    if (embedded) config.options = { ...config.options, animation: false };
     charts.set(canvas.id, {canvas, signature, instance: new Chart(canvas, config)});
   }
 }
@@ -99,13 +185,13 @@ document.addEventListener("click", event => {
     if (node.tagName === "DETAILS") node.open = true;
   }
   closeFloatingToc();
-  for (const entry of document.querySelectorAll("nav a")) {
-    if (entry.hash === link.hash) entry.setAttribute("aria-current","location");
-    else entry.removeAttribute("aria-current");
-  }
   target.tabIndex = -1;
   target.focus({preventScroll:true});
   target.scrollIntoView({block:"start"});
+  const tocLink = tocLinks.find(entry => entry.hash === link.hash);
+  clickedTocPosition = tocLink ? { scrollY: window.scrollY } : undefined;
+  if (tocLink) setActiveTocLink(tocLink);
+  else scheduleTocPosition();
 });
 document.addEventListener("click", event => {
   const entry = event.target.closest("[data-eval-session]");
@@ -115,19 +201,6 @@ document.addEventListener("click", event => {
   if (window.parent !== window) window.parent.postMessage({type:"evaluation-session-open", sessionId: entry.dataset.evalSession},"*");
 });
 let issueFilter = "all";
-let elapsedTimer;
-function updateElapsedClock() {
-  clearInterval(elapsedTimer);
-  const value = document.querySelector("[data-elapsed-since]");
-  if (!value) return;
-  const startedAt = Number(value.dataset.elapsedSince);
-  if (!Number.isFinite(startedAt)) return;
-  const tick = () => {
-    value.textContent = (Math.max(0, Date.now() - startedAt) / 1000).toFixed(1);
-  };
-  tick();
-  elapsedTimer = setInterval(tick, 1000);
-}
 function applyIssueFilter(root) {
   const buttons = Array.from(root.querySelectorAll("[data-issue-filter]"));
   if (!buttons.some(button => button.dataset.issueFilter === issueFilter)) issueFilter = "all";
@@ -143,33 +216,124 @@ document.addEventListener("click", event => {
   if (!button) return;
   issueFilter = button.dataset.issueFilter;
   applyIssueFilter(document);
+  invalidateTocPosition();
 });
-if (window.parent !== window && document.body.classList.contains("embedded")) {
+function reportReadingAnchor(main) {
+  const viewBottom = reportViewportBottom ?? window.innerHeight;
+  const line = Math.min(reportViewportTop + 32, viewBottom - 1);
+  const bounds = main.getBoundingClientRect();
+  const hit = document.elementFromPoint(bounds.left + bounds.width / 2, line)?.closest("[id]");
+  if (hit && main.contains(hit)) return hit;
+  const sections = main.querySelectorAll("section[id], h3[id], details.case-card[id], [id^='turn-']");
+  return Array.from(sections).find(section => {
+    const bounds = section.getBoundingClientRect();
+    return bounds.top >= line && bounds.top < viewBottom && bounds.height > 0;
+  });
+}
+
+function sessionButton(root, sessionId) {
+  return Array.from(root.querySelectorAll("[data-eval-session]"))
+    .find(button => button.dataset.evalSession === sessionId);
+}
+// Reuse stable report sections by ID and unkeyed siblings by their order.
+function patchReportChildren(current, incoming) {
+  const keyed = new Map();
+  const unkeyed = [];
+  for (const child of current.children) {
+    if (child.id) keyed.set(child.id, child);
+    else unkeyed.push(child);
+  }
+  let index = 0;
+  const children = Array.from(incoming.children, next => {
+    const previous = next.id ? keyed.get(next.id) : unkeyed[index++];
+    if (previous?.tagName !== next.tagName) return next;
+    if (previous.isEqualNode(next)) return previous;
+    if (next.matches("canvas[data-chart]") && previous.dataset.chart === next.dataset.chart) return previous;
+    if (!next.matches("#details, #overview, .grid-2, .grid-2 > .card, .chart-container, .chart-container-centered")) return next;
+    for (const name of previous.getAttributeNames()) {
+      if (!next.hasAttribute(name)) previous.removeAttribute(name);
+    }
+    for (const attribute of next.attributes) {
+      if (previous.getAttribute(attribute.name) !== attribute.value) previous.setAttribute(attribute.name, attribute.value);
+    }
+    patchReportChildren(previous, next);
+    return previous;
+  });
+  const retained = new Set(children);
+  for (const child of Array.from(current.children)) {
+    if (!retained.has(child)) child.remove();
+  }
+  let position = current.firstElementChild;
+  for (const child of children) {
+    if (child === position) position = position.nextElementSibling;
+    else current.insertBefore(child, position);
+  }
+}
+
+if (embedded) {
+  const focusSession = document.body.dataset.reportFocusSession;
+  if (focusSession) {
+    const button = sessionButton(document, focusSession);
+    if (button) {
+      const card = button.closest("details.case-card");
+      if (card) card.open = true;
+      const bounds = button.getBoundingClientRect();
+      // Scroll the report only. scrollIntoView can also move the containing workspace.
+      window.scrollTo({top:window.scrollY + bounds.top + (bounds.height - window.innerHeight) / 2,behavior:"instant"});
+    }
+  }
   window.addEventListener("message", event => {
     if (event.source !== window.parent) return;
-    if (event.data?.type === "evaluation-focus-case") {
-      const index = event.data.index;
+    const type = event.data?.type;
+    if (type === "evaluation-focus-session") {
+      if (focusSession) sessionButton(document, focusSession)?.focus({preventScroll:true});
+      return;
+    }
+    if (type === "evaluation-viewport") {
+      const { top, bottom } = event.data;
+      if (!Number.isFinite(top) || !Number.isFinite(bottom) || top < 0 || bottom <= top) return;
+      if (reportViewportTop !== top || reportViewportBottom !== bottom) {
+        reportViewportTop = top;
+        reportViewportBottom = bottom;
+        clickedTocPosition = undefined;
+        scheduleTocPosition();
+      }
+      const anchor = Math.max(top + 24, Math.min(top + (bottom - top) * 0.5, bottom - 32));
+      document.documentElement.style.setProperty("--report-toc-top", anchor + "px");
+      document.documentElement.style.setProperty("--report-toc-height", Math.max(0, anchor - top - 32) + "px");
+      return;
+    }
+    if (type === "evaluation-elapsed") {
+      const value = document.querySelector("[data-elapsed-since]");
+      if (value && Number(value.dataset.elapsedSince) === event.data.startedAt && typeof event.data.text === "string")
+        value.textContent = event.data.text;
+      return;
+    }
+    if (type === "evaluation-focus-case" || type === "evaluation-focus-turn") {
+      const { index, turn } = event.data;
       if (!Number.isSafeInteger(index) || index < 0) return;
       const card = document.getElementById("case-" + index);
       if (!card?.matches("details.case-card")) return;
+      clickedTocPosition = undefined;
+      scheduleTocPosition();
+      if (type === "evaluation-focus-turn") {
+        if (!Number.isSafeInteger(turn) || turn < 0) return;
+        const target = document.getElementById("turn-" + index + "-" + turn);
+        if (!target) return;
+        card.open = true;
+        target.tabIndex = -1;
+        target.focus({preventScroll:true});
+        target.scrollIntoView({block:"start"});
+        return;
+      }
       card.open = true;
       card.querySelector("summary")?.focus({preventScroll:true});
       card.scrollIntoView({block:"start"});
       return;
     }
-    if (event.data?.type === "evaluation-focus-session") {
-      const button = Array.from(document.querySelectorAll("[data-eval-session]"))
-        .find(entry => entry.dataset.evalSession === event.data.sessionId);
-      if (!button) return;
-      const card = button.closest("details.case-card");
-      if (card) card.open = true;
-      button.focus({preventScroll:true});
-      button.scrollIntoView({block:"center"});
-      return;
-    }
-    if (event.data?.type !== "evaluation-preview") return;
+    if (type !== "evaluation-preview") return;
     const next = new DOMParser().parseFromString(event.data.body,"text/html");
-    const main = document.querySelector("main");
+    const main = reportMain;
     const replacement = next.querySelector("main");
     if (!main || !replacement) return;
     const currentScroll = window.scrollY;
@@ -178,19 +342,38 @@ if (window.parent !== window && document.body.classList.contains("embedded")) {
       const key = el.id || el.querySelector("summary")?.textContent;
       if (open.has(key)) el.open = open.get(key);
     }
-    const focusedFilter = document.activeElement?.dataset.issueFilter;
+    const active = document.activeElement;
+    const focusedFilter = active?.dataset.issueFilter;
+    const focusedSession = active?.dataset.evalSession;
+    const focusedBounds = focusedSession ? active.getBoundingClientRect() : undefined;
+    const visibleFocus = focusedBounds && focusedBounds.bottom > reportViewportTop &&
+      focusedBounds.top < (reportViewportBottom ?? window.innerHeight);
+    const anchor = visibleFocus ? active : reportReadingAnchor(main);
+    const anchorTop = anchor?.getBoundingClientRect().top;
+    const previousElapsed = main.querySelector("[data-elapsed-since]");
+    const nextElapsed = replacement.querySelector("[data-elapsed-since]");
+    if (previousElapsed?.dataset.elapsedSince === nextElapsed?.dataset.elapsedSince && nextElapsed)
+      nextElapsed.textContent = previousElapsed.textContent;
     applyIssueFilter(replacement);
-    main.replaceWith(replacement);
-    updateElapsedClock();
+    patchReportChildren(main, replacement);
     if (focusedFilter) {
-      replacement.querySelector('[data-issue-filter="' + issueFilter + '"]')?.focus({preventScroll:true});
+      main.querySelector('[data-issue-filter="' + issueFilter + '"]')?.focus({preventScroll:true});
     }
     renderCharts();
-    window.scrollTo(0,currentScroll);
+    const restoredSession = focusedSession ? sessionButton(main, focusedSession) : undefined;
+    restoredSession?.focus({preventScroll:true});
+    const restoredAnchor = visibleFocus ? restoredSession : anchor?.id ? document.getElementById(anchor.id) : undefined;
+    const scrollTop = restoredAnchor && anchorTop !== undefined && restoredAnchor.getClientRects().length
+      ? window.scrollY + restoredAnchor.getBoundingClientRect().top - anchorTop
+      : currentScroll;
+    window.scrollTo({top:scrollTop,behavior:"instant"});
+    clickedTocPosition = undefined;
+    invalidateTocPosition();
+    window.parent.postMessage({type:"evaluation-preview-applied", updateId: event.data.updateId},"*");
   });
-  updateElapsedClock();
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderCharts);
-renderCharts();`
+renderCharts();
+scheduleTocPosition();`
 
-export const runtimeIntegrity = "sha256-01s0ojJfMPMIjFErED7RukUJMgpMPLK1GmGdBAQZuxE="
+export const runtimeIntegrity = "sha256-JZHIyPYl75j/2bLSo/cSpO+QdenyAEb+T1ACxL+c174="

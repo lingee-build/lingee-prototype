@@ -160,7 +160,7 @@ export function SkillDrawer(props: { id: string; working: boolean }) {
       <div
         className="light-segmented flex items-center px-6 h-10 shrink-0"
       >
-        <SegmentedControl
+        <SegmentedControl layout="scroll"
           value={tab}
           onChange={(value) => setTab(value as Tab)}
           items={[

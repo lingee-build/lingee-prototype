@@ -5,7 +5,8 @@ import { evaluationModelText } from '@/services/evaluation-models'
 import { evaluationReportPreviewHtml, type ReportHtmlData } from '@/vendor/build-evaluation/report-html'
 import { rubric, type Quality } from '@/vendor/build-evaluation/quality-report'
 
-const criterion = (c: EvalCheck) => ({id:c.id,kind:c.kind==='natural'?'semantic':c.kind||'semantic',description:c.text,mode:c.operator,pattern:c.kind==='regex'?c.text:undefined,path:c.kind==='file'?c.text:undefined})
+const criterion = (c: EvalCheck) => ({ id: c.id, kind: "semantic" as const, description: c.text })
+
 export function buildReportData(run: EvalRun): ReportHtmlData {
   if (run.buildReport) return run.buildReport
   const points = runPoints(run)
@@ -29,7 +30,7 @@ export function buildReportData(run: EvalRun): ReportHtmlData {
       return {code:r.code || `EC-${i+1}`,sessionId:rounds.some(t=>t.responseRecorded)?`prototype:${run.id}:${r.id}`:undefined,
         state:r.judging?'judging':['running','pending'].includes(r.status)?r.status:'ended',quality,reason:resultIssueSummary(r) || (['cancelled','skipped'].includes(r.status)?'本轮未执行或执行已停止':undefined),
         startedAt:r.timing?.started,endedAt:r.timing?.ended,executionCredits:credits.recorded?credits.execution:undefined,
-        content:{name:r.name,externalCaseId:r.businessId,attachments:(r.attachments||[]).map(a=>a.id),criteria:(r.checks||[]).map(criterion),turns:turnsOf(r).map(t=>({input:t.input,attachments:t.attachments.map(a=>a.id),criteria:checksOf(t).map(criterion),clarifications:t.rules.map(rule=>({question:rule.match,answers:rule.responses}))}))},
+        content:{name:r.name,externalCaseId:r.businessId,attachments:(r.attachments||[]).map(a=>a.id),criteria:(r.checks||[]).map(criterion),turns:turnsOf(r).map((t,index)=>({input:t.input,attachments:t.attachments.map(a=>a.id),criteria:[...checksOf(t), ...(index === 0 ? r.checks ?? [] : [])].map(criterion),clarifications:t.rules.map(rule=>({question:rule.match,answers:rule.responses}))}))},
         evidence:rounds.flatMap((t,j)=>t.responseRecorded || t.response || t.toolResult || t.clarification || t.placeholderError || t.checkResults?.length ? [{id:`evidence-${i}-${j}`,turn:j,complete:!!t.responseRecorded,reply:t.responseRecorded!==false && t.response ? t.response : null,
           artifacts:[...(r.reviewTrace?.artifact && j===rounds.length-1?[{path:'outputs/库存.csv',text:r.reviewTrace.artifact}]:[]),
             ...((t.toolResult || t.evidence || t.checkResults?.length || t.issue)?[{path:'执行证据（原型模拟）',text:[t.status==='skipped'?'已跳过：本轮未执行':'',t.issue?executionIssues[t.issue].reason:'',t.toolResult,t.evidence,...(t.checkResults||[]).map(c=>[c.actual,c.evidence].filter(Boolean).join('\n')),...(j===rounds.length-1?r.checkResults||[]:[]).map(c=>c.evidence)].filter(Boolean).join('\n')}]:[])],

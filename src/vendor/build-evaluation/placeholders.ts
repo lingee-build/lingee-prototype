@@ -17,6 +17,14 @@ export function hasPlaceholders(text: string) {
   return [...text.matchAll(tokens)].some(([raw, body]) => raw.startsWith("\\") || recognized(body))
 }
 
+export function customPlaceholderReferences(text: string) {
+  return Array.from(text.matchAll(tokens)).flatMap(({ 0: raw, 1: body, index }) =>
+    !raw.startsWith("\\") && recognized(body) && staticToken.test(body)
+      ? [{ raw, index, field: body.slice(7).replace(/^\./, "") || body }]
+      : [],
+  )
+}
+
 function lookup(data: unknown, path: string) {
   const parts = path.replace(/\[(\d+)\]/g, ".$1").split(".")
   let value = data
