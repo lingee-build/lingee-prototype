@@ -37,7 +37,7 @@ try {
  await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'放弃修改',exact:true}).click()
  await page.getByRole('tab',{name:/评测报告/}).click()
  const more=page.getByRole('button',{name:'更多 ER-20261114-203710',exact:true});await more.waitFor();assert.equal((await more.innerText()).trim(),'更多')
- await more.click();const unsuccessful=page.getByRole('menuitem',{name:'重跑未通过用例（0）',exact:true});await unsuccessful.waitFor();await page.waitForTimeout(250);assert.equal(await unsuccessful.getAttribute('aria-disabled'),'true');await page.screenshot({path:output+'/04-report-more.png'})
+ await more.click();const unsuccessful=page.getByRole('menuitem',{name:'重跑未通过或未评分用例（0）',exact:true});await unsuccessful.waitFor();await page.waitForTimeout(250);assert.equal(await unsuccessful.getAttribute('aria-disabled'),'true');await page.screenshot({path:output+'/04-report-more.png'})
  await page.keyboard.press('Escape');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='更多 ER-20261114-203710')
  await more.click();await page.getByRole('menuitem',{name:'重新运行全部（1）',exact:true}).click();await page.locator('.eval-run-dialog').waitFor();assert.equal(await page.locator('.eval-run-locked-value').count()>0,true);await page.keyboard.press('Escape')
  await more.click();await page.getByRole('menuitem',{name:'删除',exact:true}).click();await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'查看报告 ER-20261114-203710',exact:true}).click()

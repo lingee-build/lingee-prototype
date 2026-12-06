@@ -527,13 +527,13 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     return <>
         {unavailable && <div className="eval-rerun-unavailable" role="presentation">{unavailable}</div>}
         {!run.stopRequestedAt && run.results.some(r=>r.demoQualityFailure && r.reviewTrace && r.quality?.state==="评分未完成") && <HelpTooltip.Root delayDuration={150}><HelpTooltip.Trigger asChild><DropdownMenu.Item disabled={!!unavailable} aria-description={unavailable} onSelect={()=>{configureRun(runCases(run),"all",run);setRunSetup(previous=>previous?{...previous,qualityOnly:true,cases:previous.cases.filter(c=>run.results.some(r=>r.id===c.id && r.quality?.state==="评分未完成"))}:previous)}}><DropdownMenu.ItemLabel>使用原证据恢复评分</DropdownMenu.ItemLabel><Icon name="help" size="small" containerClass="eval-rejudge-help-icon" /></DropdownMenu.Item></HelpTooltip.Trigger><HelpTooltip.Portal container={fullscreen ? reportSurface.current : undefined}><HelpTooltip.Content className="eval-action-help eval-rejudge-help" side="top" sideOffset={6}>沿用原报告的执行证据和评分标准，补评评分未完成且证据足够的用例。不会重新执行用例。</HelpTooltip.Content></HelpTooltip.Portal></HelpTooltip.Root>}
-        <DropdownMenu.Item disabled={!!unavailable} aria-description={unavailable} onSelect={() => requestRerun(run)}>重新运行全部（{run.results.length}）</DropdownMenu.Item>
-        <DropdownMenu.Item disabled={!!unavailable || !unsuccessful.length} aria-description={unavailable} onSelect={() => requestRerun(run, true)}>重跑未通过用例（{unsuccessful.length}）</DropdownMenu.Item>
+        <DropdownMenu.Item disabled={!!unavailable} aria-description={unavailable} onSelect={() => requestRerun(run)}><DropdownMenu.ItemLabel>重新运行全部（{run.results.length}）</DropdownMenu.ItemLabel></DropdownMenu.Item>
+        <DropdownMenu.Item disabled={!!unavailable || !unsuccessful.length} aria-description={unavailable} onSelect={() => requestRerun(run, true)}><DropdownMenu.ItemLabel>重跑未通过或未评分用例（{unsuccessful.length}）</DropdownMenu.ItemLabel></DropdownMenu.Item>
     </>
   }
   function rerunMenu(run: EvalRun, primary = false, outlined = false) {
     const label = <>重新运行 <Icon name="chevron-down" size="small" /></>
-    return <DropdownMenu placement="bottom-end">
+    return <DropdownMenu placement="bottom-end" gutter={0}>
       <DropdownMenu.Trigger asChild>
         <Button variant={primary ? "primary" : "secondary"} size="large" className="eval-menu-trigger eval-report-rerun" disabled={busy}>{label}</Button>
       </DropdownMenu.Trigger>
@@ -579,7 +579,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
         {repairAction(current, "secondary")}
       </>}
       {current.awaitingContinueAt && <Button variant="primary" onClick={() => continueRun(objectId,current.id)}>继续评测</Button>}
-      <DropdownMenu placement="bottom-end">
+      <DropdownMenu placement="bottom-end" gutter={0}>
         <DropdownMenu.Trigger className="eval-menu-trigger eval-report-detail-more">更多 <Icon name="chevron-down" size="small" /></DropdownMenu.Trigger>
         <DropdownMenu.Portal container={fullscreen ? reportSurface.current : undefined}><DropdownMenu.Content>
           <DropdownMenu.Item onSelect={() => viewRunCases(current.id,"report")}>查看用例</DropdownMenu.Item>
@@ -835,10 +835,10 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                     <div className="eval-report-models">{run.models?.execution && <span title={run.models.execution.name}>执行模型 {evaluationModelText(run.models.execution)}</span>}{run.models?.judging && <span title={run.models.judging.name}>判定模型 {evaluationModelText(run.models.judging)}</span>}</div>
                     <div className="eval-muted eval-report-metadata"><button className="eval-report-case-link" onClick={()=>viewRunCases(run.id,"list")}>{run.results.length} 条用例</button><span title="秒（包含中断及等待）">总耗时 {run.ended === undefined && !isActiveRun(run) ? "—" : `${Math.round(Math.max(0, (run.ended ?? durationNow) - run.started) / 1000)} 秒`}</span><span>总点数 {billing.knownTotal?.toFixed(2) ?? "未记录"}{billing.knownTotal !== null && !billing.complete && " · 统计未完整"}</span></div>
                   </div>
-                  <div className="eval-run-actions eval-report-secondary"><span className="eval-report-time">{runTitle(run.started)}</span><Button variant="primary" size="large" className="eval-report-open" onClick={()=>openView({section:"runs",runId:run.id,report:!isActiveRun(run)})}>{isActiveRun(run)?"查看进度":"查看报告"}</Button>{repairAction(run,"ghost")}<DropdownMenu placement="bottom-end"><DropdownMenu.Trigger className="eval-report-more" aria-label={`更多 ${run.code}`}>更多<Icon name="chevron-down" size="small" /></DropdownMenu.Trigger>
+                  <div className="eval-run-actions eval-report-secondary"><span className="eval-report-time">{runTitle(run.started)}</span><Button variant="primary" size="large" className="eval-report-open" onClick={()=>openView({section:"runs",runId:run.id,report:!isActiveRun(run)})}>{isActiveRun(run)?"查看进度":"查看报告"}</Button>{repairAction(run,"ghost")}<DropdownMenu placement="bottom-end" gutter={0}><DropdownMenu.Trigger className="eval-report-more" aria-label={`更多 ${run.code}`}>更多<Icon name="chevron-down" size="small" /></DropdownMenu.Trigger>
                     <DropdownMenu.Portal><DropdownMenu.Content className="eval-report-more-menu eval-scrollbars">{!isActiveRun(run) && rerunItems(run)}
-                    <DropdownMenu.Item disabled={isActiveRun(run) || !liveRuns.some(item => item.id === run.id)} className="eval-report-delete-item" onSelect={() => deleteReport(run)}>删除</DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => void exportDiagnostic(run)}>导出诊断日志</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu></div>{reportDeleteError?.runId === run.id && <p className="eval-report-delete-error" role="alert"><strong>报告删除失败</strong><span>{reportDeleteError.message}</span></p>}
+                    <DropdownMenu.Item disabled={isActiveRun(run) || !liveRuns.some(item => item.id === run.id)} className="eval-report-delete-item" onSelect={() => deleteReport(run)}><DropdownMenu.ItemLabel>删除</DropdownMenu.ItemLabel></DropdownMenu.Item>
+                    <DropdownMenu.Item onSelect={() => void exportDiagnostic(run)}><DropdownMenu.ItemLabel>导出诊断日志</DropdownMenu.ItemLabel></DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu></div>{reportDeleteError?.runId === run.id && <p className="eval-report-delete-error" role="alert"><strong>报告删除失败</strong><span>{reportDeleteError.message}</span></p>}
                 </div>
                 )
               })}
