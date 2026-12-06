@@ -22,7 +22,7 @@ export function ReportPreview({html,focusCaseIndex=-1,focusSession,onSession}:{h
       displayed.current = html
     }
   },[html,ready])
-  useEffect(()=>{if(!ready)return;if(focusSession)frame.current?.contentWindow?.postMessage({type:'evaluation-focus-session'},'*');else if(focusCaseIndex>=0)frame.current?.contentWindow?.postMessage({type:'evaluation-focus-case',index:focusCaseIndex},'*')},[focusCaseIndex,focusSession,ready])
+  useEffect(()=>{if(!ready)return;if(focusSession){if(focusCaseIndex>=0)frame.current?.contentWindow?.postMessage({type:'evaluation-focus-case',index:focusCaseIndex},'*');frame.current?.contentWindow?.postMessage({type:'evaluation-focus-session'},'*')}else if(focusCaseIndex>=0)frame.current?.contentWindow?.postMessage({type:'evaluation-focus-case',index:focusCaseIndex},'*')},[focusCaseIndex,focusSession,ready])
   useEffect(()=>{
     const listener=(e:MessageEvent)=>{if(e.source===frame.current?.contentWindow && e.data?.type === 'evaluation-preview-applied' && e.data.updateId === updateId.current) clearTimeout(fallback.current); if(e.source===frame.current?.contentWindow && e.data?.type==='evaluation-session-open' && typeof e.data.sessionId==='string')onSession?.(e.data.sessionId)}
     window.addEventListener('message',listener);return()=>window.removeEventListener('message',listener)
