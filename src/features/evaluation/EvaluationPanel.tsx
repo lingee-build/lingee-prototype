@@ -537,7 +537,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       <DropdownMenu.Trigger asChild>
         <Button variant={primary ? "primary" : "secondary"} size="large" className="eval-menu-trigger eval-report-rerun" disabled={busy}>{label}</Button>
       </DropdownMenu.Trigger>
-      <DropdownMenu.Portal container={fullscreen ? reportSurface.current : undefined}><DropdownMenu.Content>
+      <DropdownMenu.Portal container={fullscreen ? reportSurface.current : undefined}><DropdownMenu.Content className="eval-report-more-menu eval-scrollbars">
         {rerunItems(run)}
       </DropdownMenu.Content></DropdownMenu.Portal>
     </DropdownMenu>
@@ -581,11 +581,11 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       {current.awaitingContinueAt && <Button variant="primary" onClick={() => continueRun(objectId,current.id)}>继续评测</Button>}
       <DropdownMenu placement="bottom-end" gutter={0}>
         <DropdownMenu.Trigger className="eval-menu-trigger eval-report-detail-more">更多 <Icon name="chevron-down" size="small" /></DropdownMenu.Trigger>
-        <DropdownMenu.Portal container={fullscreen ? reportSurface.current : undefined}><DropdownMenu.Content>
+        <DropdownMenu.Portal container={fullscreen ? reportSurface.current : undefined}><DropdownMenu.Content className="eval-report-more-menu eval-scrollbars">
           <DropdownMenu.Item onSelect={() => viewRunCases(current.id,"report")}>查看用例</DropdownMenu.Item>
           <DropdownMenu.Sub>
             <DropdownMenu.SubTrigger disabled={isActiveRun(current)}>下载报告 <Icon name="chevron-right" size="small" /></DropdownMenu.SubTrigger>
-            <DropdownMenu.Portal container={fullscreen ? reportSurface.current : undefined}><DropdownMenu.SubContent>
+            <DropdownMenu.Portal container={fullscreen ? reportSurface.current : undefined}><DropdownMenu.SubContent className="eval-report-more-menu eval-scrollbars">
               <DropdownMenu.Item onSelect={() => exportReport(current)}>下载 HTML</DropdownMenu.Item>
               <DropdownMenu.Item disabled={preparingDownload} onSelect={() => void previewReportZip(current)}>下载完整 ZIP</DropdownMenu.Item>
             </DropdownMenu.SubContent></DropdownMenu.Portal>

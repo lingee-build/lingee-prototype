@@ -63,3 +63,12 @@
 @media (pointer: fine) {
   .eval-form .eval-editor-actions > [data-component] { height:32px; min-height:32px; }
 }
+
+/* 原型外壳仍有旧的 12px 全局菜单覆盖；评测菜单使用当前 Build 的字号与警示色。 */
+:is([data-component="dropdown-menu-content"], [data-component="dropdown-menu-sub-content"]).eval-report-more-menu {
+  --eval-status-failed: color-mix(in srgb, var(--text-critical, #DA0B20) 65%, var(--text-strong));
+}
+:is([data-component="dropdown-menu-content"], [data-component="dropdown-menu-sub-content"]).eval-report-more-menu [data-slot="dropdown-menu-item"] {
+  font-size: calc(14px * var(--ui-font-scale, 1));
+  line-height: calc(20px * var(--ui-font-scale, 1));
+}
