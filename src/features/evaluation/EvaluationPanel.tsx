@@ -1,5 +1,5 @@
 import { Tooltip as HelpTooltip } from "radix-ui"
-import {evaluationCaseExportFilename} from "@/vendor/build-evaluation/presentation"
+import {evaluationCaseExportFilename,evaluationDuration} from "@/vendor/build-evaluation/presentation"
 import { prepareEvaluationReportPackage } from "@/services/evaluation-report-package"
 import { EvaluationActionWithHelp } from "./EvaluationActionWithHelp"
 import { EvaluationReportDownload } from "./EvaluationReportDownload"
@@ -833,7 +833,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                   </div>
                   <div className="eval-report-details">
                     <div className="eval-report-models">{run.models?.execution && <span title={run.models.execution.name}>执行模型 {evaluationModelText(run.models.execution)}</span>}{run.models?.judging && <span title={run.models.judging.name}>判定模型 {evaluationModelText(run.models.judging)}</span>}</div>
-                    <div className="eval-muted eval-report-metadata"><button className="eval-report-case-link" onClick={()=>viewRunCases(run.id,"list")}>{run.results.length} 条用例</button><span title="秒（包含中断及等待）">总耗时 {run.ended === undefined && !isActiveRun(run) ? "—" : `${Math.round(Math.max(0, (run.ended ?? durationNow) - run.started) / 1000)} 秒`}</span><span>总点数 {billing.knownTotal?.toFixed(2) ?? "未记录"}{billing.knownTotal !== null && !billing.complete && " · 统计未完整"}</span></div>
+                    <div className="eval-muted eval-report-metadata"><button className="eval-report-case-link" onClick={()=>viewRunCases(run.id,"list")}>{run.results.length} 条用例</button><span title="包含中断及等待">总耗时 {run.ended === undefined && !isActiveRun(run) ? "—" : evaluationDuration(Math.max(0, (run.ended ?? durationNow) - run.started))}</span><span>总点数 {billing.knownTotal?.toFixed(2) ?? "未记录"}{billing.knownTotal !== null && !billing.complete && " · 统计未完整"}</span></div>
                   </div>
                   <div className="eval-run-actions eval-report-secondary"><span className="eval-report-time">{runTitle(run.started)}</span><Button variant="primary" size="large" className="eval-report-open" onClick={()=>openView({section:"runs",runId:run.id,report:!isActiveRun(run)})}>{isActiveRun(run)?"查看进度":"查看报告"}</Button>{repairAction(run,"ghost")}<DropdownMenu placement="bottom-end" gutter={0}><DropdownMenu.Trigger className="eval-report-more" aria-label={`更多 ${run.code}`}>更多<Icon name="chevron-down" size="small" /></DropdownMenu.Trigger>
                     <DropdownMenu.Portal><DropdownMenu.Content className="eval-report-more-menu eval-scrollbars">{!isActiveRun(run) && rerunItems(run)}
