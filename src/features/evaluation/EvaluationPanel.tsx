@@ -1,3 +1,4 @@
+import { Tooltip as HelpTooltip } from "radix-ui"
 import {evaluationCaseExportFilename} from "@/vendor/build-evaluation/presentation"
 import { prepareEvaluationReportPackage } from "@/services/evaluation-report-package"
 import { EvaluationActionWithHelp } from "./EvaluationActionWithHelp"
@@ -229,7 +230,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
   const chatOpen = !embedded && (chatPreference ?? true)
   function openView(view: { section: "cases" | "runs" | "reports"; runId?: string; resultId?: string; report?: boolean; conversationId?: string; retestReturn?: string }) {
     const next = new URLSearchParams(searchParams)
-    for (const key of ["tab", "run", "case", "view", "focusCase", "version", "scopeRun", "caseRun", "caseFrom", "retestReturn"]) next.delete(key)
+    for (const key of ["tab", "run", "case", "view", "focusCase", "focusSession", "version", "scopeRun", "caseRun", "caseFrom", "retestReturn"]) next.delete(key)
     if (view.conversationId) next.set("conversation", view.conversationId)
     if (view.section !== "cases") next.set("tab", view.section)
     if (view.runId) {
@@ -329,6 +330,9 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
   const retestReturn = runs.find(run => run.id === searchParams.get("retestReturn"))
   const retestSource = runs.find(run => run.id === current?.sourceRunId)
   const focusCase = searchParams.get("focusCase")
+  const focusSession = searchParams.get("focusSession") || undefined
+  const restoreRetestFocus = useRef(false)
+  useEffect(()=>{if(!restoreRetestFocus.current || retestReturn)return;const frame=requestAnimationFrame(()=>{panelRef.current?.querySelector<HTMLButtonElement>(".eval-retest-disclosure")?.focus();restoreRetestFocus.current=false});return()=>cancelAnimationFrame(frame)},[current?.id,retestReturn])
   useEffect(() => {
     for (const run of useEvaluation.getState().runs[objectId] || []) resumeRunPoints(objectId, run.id)
     void updateAutomaticPoints()
@@ -336,8 +340,8 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
   const report = !!current
   const durationNow = useEvaluationClock(section === "runs" && (current ? isActiveRun(current) : visibleRuns.some(isActiveRun)))
   const currentReportHtml = useMemo(
-    () => current ? buildReportDocument(current, t, durationNow, "embedded") : "",
-    [current, t, durationNow],
+    () => current ? buildReportDocument(current, t, durationNow, "embedded", focusSession) : "",
+    [current, t, durationNow, focusSession],
   )
   useEffect(() => { onEnvironmentChange?.(section === "runs" && current ? current.environment : currentEvaluationEnvironment) }, [section, current?.id, current?.environment, onEnvironmentChange])
   const result = current?.results.find((c) => c.id === resultId)
@@ -522,7 +526,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     const unavailable = busy ? "已有评测正在运行，请结束后重试。" : !resolveRerunModels(run.models,useSync.getState().models) ? "来源报告模型未记录或已不可用，请从当前用例新建运行。" : undefined
     return <>
         {unavailable && <div className="eval-rerun-unavailable" role="presentation">{unavailable}</div>}
-        {!run.stopRequestedAt && run.results.some(r=>r.demoQualityFailure && r.reviewTrace && r.quality?.state==="评分未完成") && <DropdownMenu.Item disabled={!!unavailable} aria-description={unavailable} onSelect={()=>{configureRun(runCases(run),"all",run);setRunSetup(previous=>previous?{...previous,qualityOnly:true,cases:previous.cases.filter(c=>run.results.some(r=>r.id===c.id && r.quality?.state==="评分未完成"))}:previous)}}>使用原证据恢复评分</DropdownMenu.Item>}
+        {!run.stopRequestedAt && run.results.some(r=>r.demoQualityFailure && r.reviewTrace && r.quality?.state==="评分未完成") && <HelpTooltip.Root delayDuration={150}><HelpTooltip.Trigger asChild><DropdownMenu.Item disabled={!!unavailable} aria-description={unavailable} onSelect={()=>{configureRun(runCases(run),"all",run);setRunSetup(previous=>previous?{...previous,qualityOnly:true,cases:previous.cases.filter(c=>run.results.some(r=>r.id===c.id && r.quality?.state==="评分未完成"))}:previous)}}><DropdownMenu.ItemLabel>使用原证据恢复评分</DropdownMenu.ItemLabel><Icon name="help" size="small" containerClass="eval-rejudge-help-icon" /></DropdownMenu.Item></HelpTooltip.Trigger><HelpTooltip.Portal container={fullscreen ? reportSurface.current : undefined}><HelpTooltip.Content className="eval-action-help eval-rejudge-help" side="top" sideOffset={6}>沿用原报告的执行证据和评分标准，补评评分未完成且证据足够的用例。不会重新执行用例。</HelpTooltip.Content></HelpTooltip.Portal></HelpTooltip.Root>}
         <DropdownMenu.Item disabled={!!unavailable} aria-description={unavailable} onSelect={() => requestRerun(run)}>重新运行全部（{run.results.length}）</DropdownMenu.Item>
         <DropdownMenu.Item disabled={!!unavailable || !unsuccessful.length} aria-description={unavailable} onSelect={() => requestRerun(run, true)}>重跑未通过用例（{unsuccessful.length}）</DropdownMenu.Item>
     </>
@@ -565,7 +569,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
   }
   const currentActions = current && (
     <div className="eval-actions eval-current-actions eval-report-actions">
-      {retestReturn && <Button variant="secondary" onClick={() => openView({section:"runs",runId:retestReturn.id,report:true})}>返回本次复测</Button>}
+      {retestReturn && <Button variant="secondary" onClick={() => {restoreRetestFocus.current=true;openView({section:"runs",runId:retestReturn.id,report:true})}}>返回本次复测</Button>}
       {isActiveRun(current) ? <Button variant="secondary" disabled={["stopping","stop_unconfirmed"].includes(current.status)} onClick={() => requestCancelRun(objectId,current.id)}>结束本次评测</Button> : <>
         <div className="eval-archive-action">
           <EvaluationActionWithHelp primary container={fullscreen ? reportSurface.current : undefined} title="归档报告有什么用？" contents="将本次报告与用例、评分标准、执行证据、附件和产物一并保存到项目的 evals/ 目录。" sharing="手动提交并推送归档文件后，团队成员拉取项目即可查看。"><Button variant="primary" size="large" className="eval-report-archive" onClick={() => archiveReport(current)}><Icon name="archive" size="small" />归档报告</Button></EvaluationActionWithHelp>
@@ -872,7 +876,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                     open={expandedRetest === current.id} onToggle={() => setExpandedRetest(expandedRetest === current.id ? undefined : current.id)}
                     onSource={id => openView({section:"runs",runId:retestSource.id,resultId:id,report:true,retestReturn:current.id})}
                   />}
-                <ReportPreview key={`preview-${current.id}`} html={currentReportHtml} focusCaseIndex={current.results.findIndex(c=>c.id===(resultId||focusCase))} onSession={id => {
+                <ReportPreview key={`preview-${current.id}`} html={currentReportHtml} focusSession={focusSession} focusCaseIndex={current.results.findIndex(c=>c.id===(resultId||focusCase))} onSession={id => {
                   const cases = buildReportData(current).cases
                   const index = cases.findIndex(item => item.sessionId === id)
                   if (index < 0) return
@@ -882,6 +886,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                   query.set("tab", "runs")
                   query.set("run", current.id)
                   query.set("view", "report")
+                  query.set("focusSession",id)
                   if (current.results[index]) query.set("focusCase", current.results[index].id)
                   navigate(`${base}/execution/${encodeURIComponent(current.id)}/${encodeURIComponent(id)}?${query}`)
                 }} />

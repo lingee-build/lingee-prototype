@@ -80,4 +80,4 @@ for(const [name,page] of ((process.env.PARITY_REFERENCE_ONLY === '1' || process.
  }
 
 }
-assert.deepEqual(failures,[]);await fs.writeFile(out+'/result.json',JSON.stringify({comparisonMode:process.env.PROTOTYPE_URL ? 'Pages 生产构建线上验证' : (process.env.PARITY_REFERENCE_ONLY === '1' || process.env.PROTOTYPE_ONLY === '1') ? '本轮原型截图；参照已核对源码的同版本 Build 历史截图' : '同版本 Build 源组件实时截图',viewport:{width:1560,height:990},build:'5431880a7b',case:'EC-20261114-0006',reports:[91,100],panel:rect,pageErrors:failures},null,2));await browser.close();
+assert.deepEqual(failures,[]);await fs.writeFile(out+'/result.json',JSON.stringify({comparisonMode:process.env.PROTOTYPE_ONLY === '1' ? '原型部署流程验证' : (process.env.PARITY_REFERENCE_ONLY === '1' || process.env.PROTOTYPE_ONLY === '1') ? '本轮原型截图；参照已核对源码的同版本 Build 历史截图' : '同版本 Build 源组件实时截图',viewport:{width:1560,height:990},build:'5431880a7b',case:'EC-20261114-0006',reports:[91,100],panel:rect,pageErrors:failures},null,2));await browser.close();

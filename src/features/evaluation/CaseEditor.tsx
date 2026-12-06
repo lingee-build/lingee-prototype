@@ -2,7 +2,7 @@ import { AttachmentRow } from "./AttachmentRow"
 import { flushSync } from "react-dom"
 import { TurnCard } from "./TurnCard"
 import { saveAttachment, downloadAttachment } from "@/services/evaluation-attachments"
-import { useCallback, useId, useRef, useState, useLayoutEffect, type TextareaHTMLAttributes } from "react"
+import { useCallback, useEffect, useId, useRef, useState, useLayoutEffect, type TextareaHTMLAttributes } from "react"
 import { Button, BrandButton, Icon, Tooltip, ConfirmDialog, useDialog } from "@/ui"
 import { caseValidation, checkKind, checkValidation, checkDescription, checksOf, turnsOf, type EvalCheck, type EvalCase, type EvalTurn, type EvalAttachment } from "@/services/evaluation"
 
@@ -90,17 +90,19 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
   currentDraft.current = draft
   const turns = turnsOf(draft).map((t, i, list) => ({ ...t, checks: [...checksOf(t, i && t.inherit ? list[0].expected : undefined), ...(list.length === 1 ? draft.checks || [] : [])].map(simplifyCheck) }))
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => Object.fromEntries(turns.map((t, i) => [t.id, i === 0])))
-  const pointerStart = useRef<{id:number;index:number;x:number;y:number} | undefined>(undefined)
-  const [drag,setDrag] = useState<{index:number;target:number;x:number;y:number}>()
+  const pointerStart = useRef<{id:number;index:number;x:number;y:number;width:number} | undefined>(undefined)
+  const [drag,setDrag] = useState<{index:number;target?:number;x:number;y:number;width:number}>()
   const dragRef = useRef(drag);dragRef.current=drag
   function finishDrag(cancelled = false) {
     const active=dragRef.current
-    if (!cancelled && active && active.index !== active.target) {
+    if (!cancelled && active && active.target !== undefined && active.index !== active.target) {
       const items=[...turnsOf(currentDraft.current)]
       const [item]=items.splice(active.index,1);items.splice(active.target,0,item)
       items[0]={...items[0],inherit:false};update({...currentDraft.current,turns:items})
     }
+    const start=pointerStart.current
     pointerStart.current=undefined;dragRef.current=undefined;setDrag(undefined)
+    if (start && formRef.current?.hasPointerCapture(start.id)) formRef.current.releasePointerCapture(start.id)
   }
   const allExpanded = turns.every(t => expanded[t.id] ?? true)
   const hasTurnErrors = (turn: typeof turns[number]) => [
@@ -112,14 +114,45 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
     const next = [...turns]; [next[index], next[index + delta]] = [next[index + delta], next[index]]
     next[0] = { ...next[0], inherit: false }; update({ ...draft, turns: next })
   }
-  return <form ref={formRef} className="eval-form" noValidate onPointerMove={event=>{
-    const start=pointerStart.current
-    if (!start || start.id !== event.pointerId || !dragRef.current && Math.hypot(event.clientX-start.x,event.clientY-start.y)<6) return
-    event.preventDefault()
-    const cards=[...event.currentTarget.querySelectorAll<HTMLElement>('[data-turn-index]')]
-    const closest=cards.map((node,index)=>({index,distance:Math.abs(event.clientY-(node.getBoundingClientRect().top+node.offsetHeight/2))})).sort((a,b)=>a.distance-b.distance)[0]
-    const next={index:start.index,target:closest?.index ?? start.index,x:event.clientX+12,y:event.clientY+12};dragRef.current=next;setDrag(next)
-  }} onPointerUp={()=>finishDrag()} onPointerCancel={()=>finishDrag(true)} onSubmit={e => {
+  function targetTurn(event: PointerEvent, from: number) {
+    const form=formRef.current
+    const target=form?.ownerDocument.elementFromPoint(event.clientX,event.clientY)
+    if (!form || !target || !form.contains(target)) return
+    const card=target.closest<HTMLElement>('[data-turn-index]')
+    if (card) return Number(card.dataset.turnIndex)
+    const cards=[...form.querySelectorAll<HTMLElement>('[data-turn-index]')]
+    for (const [index,next] of cards.entries()) {
+      const previous=cards[index-1]
+      if (previous && event.clientY>=previous.getBoundingClientRect().bottom && event.clientY<=next.getBoundingClientRect().top) return from<index ? index-1 : index
+    }
+  }
+  const dragHandlers=useRef({move:(_event:PointerEvent)=>{},release:(_event:PointerEvent)=>{},cancel:()=>{}})
+  dragHandlers.current={
+    move(event) {
+      const start=pointerStart.current
+      if (!start || start.id!==event.pointerId || !dragRef.current && Math.hypot(event.clientX-start.x,event.clientY-start.y)<5) return
+      event.preventDefault()
+      const width=Math.min(start.width,window.innerWidth-16)
+      const next={index:start.index,target:targetTurn(event,start.index),x:Math.max(8,Math.min(event.clientX-20,window.innerWidth-width-8)),y:Math.max(22,Math.min(event.clientY,window.innerHeight-22)),width}
+      dragRef.current=next;setDrag(next)
+    },
+    release(event) {
+      if (pointerStart.current?.id!==event.pointerId) return
+      if (dragRef.current) dragRef.current={...dragRef.current,target:targetTurn(event,dragRef.current.index)}
+      finishDrag()
+    },
+    cancel(){finishDrag(true)},
+  }
+  useEffect(()=>{
+    const move=(event:PointerEvent)=>dragHandlers.current.move(event)
+    const release=(event:PointerEvent)=>dragHandlers.current.release(event)
+    const cancel=(event:PointerEvent)=>{if(pointerStart.current?.id===event.pointerId)dragHandlers.current.cancel()}
+    const blur=()=>dragHandlers.current.cancel()
+    const key=(event:KeyboardEvent)=>{if(pointerStart.current && event.key==='Escape'){event.preventDefault();event.stopPropagation();dragHandlers.current.cancel()}}
+    window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',release,true);window.addEventListener('pointercancel',cancel,true);window.addEventListener('keydown',key,true);window.addEventListener('blur',blur)
+    return ()=>{window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',release,true);window.removeEventListener('pointercancel',cancel,true);window.removeEventListener('keydown',key,true);window.removeEventListener('blur',blur)}
+  },[])
+  return <form ref={formRef} className="eval-form" noValidate data-reordering={drag ? "" : undefined} onLostPointerCapture={()=>finishDrag(true)} onSubmit={e => {
     e.preventDefault()
     if (uploadingCount > 0 || e.currentTarget.querySelector('input[type="file"]:disabled')) return
     const fields = Array.from(e.currentTarget.querySelectorAll('textarea[required], input[required], input[data-check-field]')) as (HTMLInputElement | HTMLTextAreaElement)[]
@@ -169,7 +202,7 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
     {(draft.sourceProject || draft.difficulty !== undefined) && <div className="eval-case-identity">{draft.sourceProject && <label>来源项目<input readOnly value={draft.sourceProject}/></label>}{draft.difficulty !== undefined && <label>难度<input aria-label="难度" value={draft.difficulty} onChange={e=>update({...draft,difficulty:e.target.value})}/>{/^(L?4|专家)$/i.test(draft.difficulty) && <small>L4 专家难度按原值保留，不改变八维标尺。</small>}</label>}</div>}
     {turns.map((turn, index) => <TurnCard key={turn.id} turnId={turn.id} number={index + 1} input={turn.input}
       reorder={{index,compact:!!drag,active:drag?.index===index,target:drag?.target===index&&drag.index!==index}}
-      handle={<span className="eval-turn-grip" aria-disabled={uploadingCount > 0 || turns.length < 2} title={turns.length < 2 ? "添加对话轮次后可拖动调整顺序" : "拖动调整轮次顺序"} onPointerDown={event=>{if(event.button!==0 || !event.isPrimary || uploadingCount > 0 || turns.length < 2)return;pointerStart.current={id:event.pointerId,index,x:event.clientX,y:event.clientY};formRef.current?.setPointerCapture(event.pointerId)}}><span className="eval-grip-dots" aria-hidden="true"/></span>}
+      handle={<span className="eval-turn-grip" aria-disabled={uploadingCount > 0 || turns.length < 2} title={turns.length < 2 ? "添加对话轮次后可拖动调整顺序" : "拖动调整轮次顺序"} onPointerDown={event=>{if(event.button!==0 || !event.isPrimary || uploadingCount > 0 || turns.length < 2)return;pointerStart.current={id:event.pointerId,index,x:event.clientX,y:event.clientY,width:Math.min(400,formRef.current?.clientWidth ?? 400)};formRef.current?.setPointerCapture(event.pointerId)}}><span className="eval-grip-dots" aria-hidden="true"/></span>}
       meta={(expanded[turn.id] ?? true) ? "" : [turn.attachments.length && `附件 ${turn.attachments.length}`, turn.rules.length && `澄清回复 ${turn.rules.length}`, turn.checks.length && "已填写标准答案"].filter(Boolean).join(" · ")}
       status={!(expanded[turn.id] ?? true) && hasTurnErrors(turn) ? <span className="eval-field-error">有未填项</span> : null}
       open={expanded[turn.id] ?? true} toggle={() => setExpanded(prev => ({ ...prev, [turn.id]: !(prev[turn.id] ?? true) }))}
@@ -221,7 +254,7 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
       flushSync(() => { update({ ...draft, checks: turns.length === 1 ? [] : draft.checks, turns: [...turns, { id, input: "", expected: "", attachments: [], rules: [] }] }); setExpanded(prev => ({ ...prev, [id]: true })) })
       formRef.current?.querySelector<HTMLTextAreaElement>(`[data-turn-id="${id}"] textarea`)?.focus()
     }}>添加一轮对话</Button>
-    {drag && <div className="eval-turn-drag-preview" style={{left:drag.x,top:drag.y,width:Math.min(400,formRef.current?.clientWidth ?? 400)}}><span className="eval-grip-dots"/><strong>第 {drag.index+1} 轮</strong><span className="eval-turn-drag-input">{turns[drag.index]?.input.trim().split('\n')[0] || "尚未填写用户输入"}</span></div>}
+    {drag && <div className="eval-turn-drag-preview" style={{left:drag.x,top:drag.y,width:drag.width}}><span className="eval-grip-dots"/><strong>第 {drag.index+1} 轮</strong><span className="eval-turn-drag-input">{turns[drag.index]?.input.trim().split('\n')[0] || "尚未填写用户输入"}</span></div>}
     {errors.checks && <p className="eval-field-error" role="alert">{errors.checks}</p>}
 
   </form>

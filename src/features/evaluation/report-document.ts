@@ -43,6 +43,6 @@ export function buildReportData(run: EvalRun): ReportHtmlData {
   }
 }
 /** 与 Build 同源：预览、下载和复核资料使用同一报告渲染器。 */
-export function buildReportDocument(run: EvalRun, translate:(key:string)=>string=key=>key, _now=Date.now(), placement:'standalone'|'embedded'='standalone') {
-  return evaluationReportPreviewHtml(buildReportData(run),run.name,translate,placement)
+export function buildReportDocument(run: EvalRun, translate:(key:string)=>string=key=>key, _now=Date.now(), placement:'standalone'|'embedded'='standalone', focusSession?:string) {
+  return evaluationReportPreviewHtml(buildReportData(run),run.name,translate,placement,"zh-CN",focusSession)
 }
