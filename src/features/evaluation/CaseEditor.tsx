@@ -1,5 +1,5 @@
 import { AttachmentRow } from "./AttachmentRow"
-import { flushSync } from "react-dom"
+import { createPortal, flushSync } from "react-dom"
 import { TurnCard } from "./TurnCard"
 import { saveAttachment, downloadAttachment } from "@/services/evaluation-attachments"
 import { useCallback, useEffect, useId, useRef, useState, useLayoutEffect, type TextareaHTMLAttributes } from "react"
@@ -254,7 +254,7 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
       flushSync(() => { update({ ...draft, checks: turns.length === 1 ? [] : draft.checks, turns: [...turns, { id, input: "", expected: "", attachments: [], rules: [] }] }); setExpanded(prev => ({ ...prev, [id]: true })) })
       formRef.current?.querySelector<HTMLTextAreaElement>(`[data-turn-id="${id}"] textarea`)?.focus()
     }}>添加一轮对话</Button>
-    {drag && <div className="eval-turn-drag-preview" style={{left:drag.x,top:drag.y,width:drag.width}}><span className="eval-grip-dots"/><strong>第 {drag.index+1} 轮</strong><span className="eval-turn-drag-input">{turns[drag.index]?.input.trim().split('\n')[0] || "尚未填写用户输入"}</span></div>}
+    {drag && createPortal(<div className="eval-turn-drag-preview" style={{left:drag.x,top:drag.y,width:drag.width}}><span className="eval-grip-dots"/><strong>第 {drag.index+1} 轮</strong><span className="eval-turn-drag-input">{turns[drag.index]?.input.trim().split('\n')[0] || "尚未填写用户输入"}</span></div>,document.body)}
     {errors.checks && <p className="eval-field-error" role="alert">{errors.checks}</p>}
 
   </form>
