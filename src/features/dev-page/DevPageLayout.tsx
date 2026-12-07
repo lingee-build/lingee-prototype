@@ -63,7 +63,7 @@ export function DevPageLayout(props: DevPageLayoutProps) {
             <div className="flex items-center justify-between">
               <SegmentedControl className="dev-page-tabs" value={props.tab} onChange={props.onTabChange} items={props.tabs} />
               <div className="flex items-center gap-3 ml-auto">
-                {props.cloudKind && <CloudDemoSwitch />}
+                {props.cloudKind && <CloudDemoSwitch kind={props.cloudKind} />}
                 {props.onRefresh && (
                   <Tooltip value={refreshLabel} placement="top" gutter={4}>
                     <button

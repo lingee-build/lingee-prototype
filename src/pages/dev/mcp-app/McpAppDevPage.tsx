@@ -12,6 +12,7 @@ import { matchCategory, statusColor, statusKey } from "@/features/mcp-app-detail
 import { McpAppCardActions } from "./McpAppCardActions"
 import { McpAppUploadDialog } from "./McpAppUploadDialog"
 import { CloudBadge } from "@/features/cloud-backup/CloudBackupSection"
+import { isCloudDemoArtifact } from "@/stores/cloud-backup"
 
 /**
  * 业务组件开发页：卡片列表 + 状态页签（暂存 / 待审核 / 已发布 / 已驳回）+ 搜索。
@@ -28,7 +29,10 @@ export function McpAppDevPage() {
     searchText: (app) => `${app.appName} ${app.appCode} ${app.appDescription}`,
   })
   const refresh = () => void data.refresh()
-  const list = [...data.list].sort((a, b) => a.appName.localeCompare(b.appName))
+  const list = [...data.list].sort((a, b) => {
+    const demoPriority = Number(isCloudDemoArtifact("mcp", b.appCode)) - Number(isCloudDemoArtifact("mcp", a.appCode))
+    return demoPriority || a.appName.localeCompare(b.appName)
+  })
 
   return (
     <DevPageLayout
@@ -78,7 +82,7 @@ export function McpAppDevPage() {
               name={app.appName}
               desc={app.appDescription}
               icon={<DynamicSkillIcon name={app.appName || app.appCode} size={40} />}
-              onClick={() => dialog.show(() => <McpAppDetailDialog app={app} />)}
+              onClick={() => dialog.show(() => <McpAppDetailDialog app={app} onChanged={refresh} />)}
               footer={
                 <div className="flex w-full items-center gap-2">
                   <span className={`text-[12px] leading-[18px] whitespace-nowrap ${statusColor(app.mcpStatus)}`}>{t(statusKey(app.mcpStatus))}</span>
@@ -91,7 +95,7 @@ export function McpAppDevPage() {
               }
               children={
                 <div className="flex items-center justify-between gap-2 px-1 pt-1">
-                  <CloudBadge kind="mcp" id={app.appCode} onOpen={() => dialog.show(() => <McpAppDetailDialog app={app} />)} />
+                  <CloudBadge kind="mcp" id={app.appCode} onOpen={() => dialog.show(() => <McpAppDetailDialog app={app} onChanged={refresh} />)} />
                 </div>
               }
               action={<McpAppCardActions app={app} onChanged={refresh} />}

@@ -4,8 +4,9 @@ import { useT } from "@/i18n"
 import { cx } from "@/lib/cx"
 import type { Skill, Agent, McpApp } from "@/mock/fixtures/dev"
 import { devStore } from "@/mock/dev-store"
+import { agentService, mcpAppService, skillService } from "@/services"
 import {
-  artifactKey, useCloudBackup, deletePending, applyWarningOf,
+  artifactKey, useCloudBackup, deletePending, applyWarningOf, localOlderThanDraft,
   type ArtifactKind, type ArtifactBackup, type BackupSlot, type BackupRecord,
   type BackupSource, type DeviceName,
 } from "@/stores/cloud-backup"
@@ -41,10 +42,35 @@ export function refKeysOf(kind: ArtifactKind, artifact: Artifact): string[] {
 
 const nameOfKey = (key: string) => {
   const [kind, id] = key.split(":")
-  if (kind === "skill") return devStore.skills.find((x) => x.id === id)?.displayName ?? id
-  if (kind === "agent") return devStore.agents.find((x) => x.id === id)?.name ?? id
-  return devStore.mcpApps.find((x) => x.appCode === id)?.appName ?? id
+  const localName = kind === "skill"
+    ? devStore.skills.find((x) => x.id === id)?.displayName
+    : kind === "agent"
+      ? devStore.agents.find((x) => x.id === id)?.name
+      : devStore.mcpApps.find((x) => x.appCode === id)?.appName
+  if (localName) return localName
+  const remote = useCloudBackup.getState().backups[key]
+  return (remote?.draft?.summary ?? remote?.published?.summary)?.split(" · ")[0] ?? id
 }
+
+const localOfKey = (key: string) => {
+  const [kind, id] = key.split(":") as [ArtifactKind, string]
+  return findArtifact(kind, id)
+}
+
+const latestRecordOf = (key: string, backups: Record<string, ArtifactBackup>, demoData: boolean) => {
+  const raw = backups[key]
+  if (!raw) return undefined
+  return [raw.draft, raw.published]
+    .filter((record): record is BackupRecord => !!record && (demoData || !record.demo))
+    .sort((a, c) => c.at.localeCompare(a.at) || (c.eventOrder ?? 0) - (a.eventOrder ?? 0))[0]
+}
+
+/** 仅本地存在且云端有内容的关联产物可覆盖；其余行仍保留引用关系。 */
+export const eligibleCloudRefKeys = (
+  refKeys: string[],
+  backups: Record<string, ArtifactBackup>,
+  demoData: boolean,
+) => refKeys.filter((key) => !!localOfKey(key) && !!latestRecordOf(key, backups, demoData))
 
 /** 本次备份是否会覆盖云端草稿：云端草稿是一份本端尚未处理过的写入（来自其他端 / 晚于本端上次对齐） */
 export const draftWillBeOverwritten = (b?: ArtifactBackup) => !!b?.draft && !b.draft.handled
@@ -57,67 +83,93 @@ export const mergedRefKeys = (kind: ArtifactKind, artifact: Artifact): string[] 
 }
 
 /**
- * 关联产物折叠清单：整体一个开关（默认勾选），清单默认折叠、只读展示，
- * 每行括号内展示该产物在云端的最新备份（时间 · 来源端，草稿与企业分发成功两槽取时间最新者），
- * 不做逐项勾选以保持引用关系完整。
+ * 关联产物折叠清单：备份模式保持整体开关；覆盖模式逐行判断本地/远端及云端内容是否可用。
+ * 不可覆盖的关联产物仍保留在清单与引用关系中，只禁用内容覆盖勾选。
  */
-function CloudRefsToggle(props: {
-  kind: ArtifactKind
-  artifact: Artifact
+export function CloudRefsToggle(props: {
   refKeys: string[]
-  checked: boolean
-  onChange: (v: boolean) => void
+  checked?: boolean
+  onChange?: (v: boolean) => void
   label: string
+  mode?: "backup" | "apply"
   className?: string
+  selectedKeys?: string[]
+  onSelectedChange?: (keys: string[]) => void
 }) {
   const t = useT()
-  const [open, setOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const backupsRaw = useCloudBackup((s) => s.backups)
   const demoData = useCloudBackup((s) => s.demoData)
-
-  /** 每个引用产物在云端的最新备份记录：两槽取时间最新；演示开关关闭时剔除种子数据 */
   const latestBy = useMemo(() => {
-    const view = (b?: ArtifactBackup) =>
-      !b || demoData ? b : { ...b, draft: b.draft?.demo ? undefined : b.draft, published: b.published?.demo ? undefined : b.published }
     const map: Record<string, BackupRecord | undefined> = {}
-    for (const k of props.refKeys) {
-      const b = view(backupsRaw[k])
-      map[k] = [b?.draft, b?.published]
-        .filter((x): x is BackupRecord => !!x)
-        .sort((a, c) => c.at.localeCompare(a.at))[0]
-    }
+    for (const k of props.refKeys) map[k] = latestRecordOf(k, backupsRaw, demoData)
     return map
   }, [backupsRaw, demoData, props.refKeys])
 
-  if (props.refKeys.length === 0) return null
+  const applyMode = props.mode === "apply"
+  const eligibleKeys = eligibleCloudRefKeys(props.refKeys, backupsRaw, demoData)
+  const [innerSelected, setInnerSelected] = useState<string[]>(() => eligibleKeys)
+  const selected = props.selectedKeys ?? innerSelected
+  const checked = applyMode ? eligibleKeys.length > 0 && selected.length === eligibleKeys.length : !!props.checked
+  const updateSelected = (keys: string[]) => {
+    if (props.selectedKeys === undefined) setInnerSelected(keys)
+    props.onSelectedChange?.(keys)
+  }
 
+  if (props.refKeys.length === 0) return null
   return (
     <div className={cx("cloud-refs-block", props.className)}>
       <div className="cloud-refs-row">
         <label className="cloud-refs-toggle">
-          <input type="checkbox" checked={props.checked} onChange={(e) => props.onChange(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={checked}
+            disabled={applyMode && eligibleKeys.length === 0}
+            onChange={(e) => {
+              if (applyMode) updateSelected(e.target.checked ? eligibleKeys : [])
+              else props.onChange?.(e.target.checked)
+            }}
+          />
           <span>{props.label}</span>
         </label>
-        <button type="button" className="cloud-refs-expand" onClick={() => setOpen(!open)}>
-          {open ? t("proto.cloud.refsCollapse") : t("proto.cloud.refsExpand")}
-          <Icon name={open ? "chevron-up" : "chevron-down"} size="small" className="size-3.5" />
+        <button type="button" className="cloud-refs-expand" onClick={() => setExpanded(!expanded)}>
+          {expanded ? t("proto.cloud.refsCollapse") : t("proto.cloud.refsExpand")}
+          <Icon name={expanded ? "chevron-up" : "chevron-down"} size="small" className="size-4" />
         </button>
       </div>
-      {open && (
+      {expanded && (
         <ul className="cloud-refs-list">
           {props.refKeys.map((k) => {
             const latest = latestBy[k]
             const name = nameOfKey(k).replace(/（[^）]*）\s*$/, "")
+            const remote = !localOfKey(k)
+            const disabledReason = remote
+              ? t("proto.cloud.refRemoteOnly")
+              : !latest ? t("proto.cloud.refNoCloudContent") : ""
             return (
               <li key={k} className="cloud-refs-item">
-                <span>
-                  {name}
-                  <span className="cloud-refs-latest">
+                <div className="min-w-0 flex-1">
+                  <div className="cloud-ref-line">
+                    {applyMode && (
+                      <input
+                        type="checkbox"
+                        aria-label={`${t("proto.cloud.applyRef")} ${name}`}
+                        checked={!remote && !!latest && selected.includes(k)}
+                        disabled={remote || !latest}
+                        title={disabledReason || undefined}
+                        onChange={(e) => updateSelected(e.target.checked ? [...selected, k] : selected.filter((x) => x !== k))}
+                      />
+                    )}
+                    <span className="cloud-ref-name">{name}</span>
+                    <Tag type={remote ? "normal" : "primary"}>{remote ? t("proto.cloud.refRemote") : t("proto.cloud.refLocal")}</Tag>
+                  </div>
+                  <div className="cloud-refs-latest">
                     {latest
-                      ? `（${t("proto.cloud.refLatest", { at: latest.at, device: latest.device })}）`
-                      : `（${t("proto.cloud.refNotBacked")}）`}
-                  </span>
-                </span>
+                      ? t("proto.cloud.refLatest", { at: latest.at, device: latest.device })
+                      : t("proto.cloud.refNotBacked")}
+                  </div>
+                  {applyMode && disabledReason && <div className="cloud-ref-reason">{disabledReason}</div>}
+                </div>
               </li>
             )
           })}
@@ -229,7 +281,7 @@ export function CloudBackupCardButton(props: { kind: ArtifactKind; id: string })
   )
 }
 
-/** 详情顶部的云端更新提示条：始终一条、不标注槽名；操作为「忽略 / 覆盖本地」 */
+/** 详情顶部的云端更新提示条：始终一条，标注草稿或企业已发布；操作为「忽略 / 覆盖本地」 */
 export function CloudUpdateAlert(props: { kind: ArtifactKind; id: string; onApplied?: (slot: BackupSlot) => void }) {
   const t = useT()
   const dialog = useDialog()
@@ -255,7 +307,7 @@ export function CloudUpdateAlert(props: { kind: ArtifactKind; id: string; onAppl
     <div className="cloud-alert" onClick={(e) => apply(e)}>
       <Icon name="cloud-upload" size="small" className="size-5 shrink-0 text-[var(--primary-600)]" />
       <span className="flex-1 text-[14px] leading-[22px] text-[var(--gray-800)]">
-        {t("proto.cloud.updatedFromFull", { at: updated.at, device: updated.device })}
+        {t(updatedSlot === "published" ? "proto.cloud.updatedFromPublishedFull" : "proto.cloud.updatedFromDraftFull", { at: updated.at, device: updated.device })}
       </span>
       <button type="button" className="cloud-alert-ignore" onClick={(e) => {
         e.stopPropagation()
@@ -263,6 +315,48 @@ export function CloudUpdateAlert(props: { kind: ArtifactKind; id: string; onAppl
         showToast({ variant: "success", title: t("proto.cloud.ignoreSuccess") })
       }}>{t("proto.cloud.ignore")}</button>
       <button type="button" className="cloud-alert-action" onClick={(e) => apply(e)}>{t("proto.cloud.apply")}</button>
+    </div>
+  )
+}
+
+/** 详情标题下的删除警示：忽略只隐藏本次事件，应用后删除本地产物并刷新列表。 */
+export function CloudDeleteAlert(props: { kind: ArtifactKind; id: string; onApplied?: () => void }) {
+  const t = useT()
+  const dialog = useDialog()
+  const visible = useCloudDemoVisible()
+  const key = artifactKey(props.kind, props.id)
+  const backup = useBackup(key)
+  const ignoreEvent = useCloudBackup((s) => s.ignoreEvent)
+  if (!visible || !deletePending(backup) || !backup?.deleteEvent) return null
+  const event = backup.deleteEvent
+
+  const apply = () => dialog.show(() => (
+    <ConfirmDialog
+      variant="danger"
+      title={t("proto.cloud.applyDeleteTitle")}
+      description={t("proto.cloud.applyDeleteDesc")}
+      cancelText="取消"
+      confirmText={t("proto.cloud.applyDelete")}
+      onConfirm={() => {
+        void applyCloudDeleteToLocal(props.kind, props.id).then(() => {
+          props.onApplied?.()
+          showToast({ variant: "success", title: t("proto.cloud.applyDeleteSuccess") })
+        }).catch(() => showToast({ variant: "error", title: t("proto.cloud.applyDeleteFailed") }))
+      }}
+    />
+  ))
+
+  return (
+    <div className="cloud-alert cloud-alert-danger">
+      <Icon name="info-fill" size="small" className="size-5 shrink-0 text-[var(--orange-600)]" />
+      <span className="flex-1 text-[14px] leading-[22px] text-[var(--gray-800)]">
+        {t("proto.cloud.deleteFromFull", { at: event.at, device: event.device })}
+      </span>
+      <button type="button" className="cloud-alert-ignore" onClick={() => {
+        ignoreEvent(key, event.eventId)
+        showToast({ variant: "success", title: t("proto.cloud.ignoreDeleteSuccess") })
+      }}>{t("proto.cloud.ignore")}</button>
+      <button type="button" className="cloud-alert-action" onClick={apply}>{t("proto.cloud.applyDelete")}</button>
     </div>
   )
 }
@@ -286,15 +380,33 @@ export function ApplyToLocalDialog(props: {
   const backup = store.get(key)
   const warning = backup ? applyWarningOf(backup, props.record) : { show: false, older: false }
   const artifact = findArtifact(props.kind, props.id)
-  const refKeys = useMemo(
-    () => artifact ? mergedRefKeys(props.kind, artifact) : props.record.refKeys,
-    [props.kind, props.id, props.record.refKeys, artifact],
-  )
-  const [applyRefs, setApplyRefs] = useState(true)
+  const currentStatus = !artifact ? undefined
+    : props.kind === "skill" ? (artifact as Skill).enterpriseStatus
+      : props.kind === "agent" ? (artifact as Agent).status
+        : (artifact as McpApp).mcpStatus
+  const targetStatus = props.kind === "mcp"
+    ? props.slot === "published" ? "PUBLISHED" : "DRAFT"
+    : props.slot === "published" ? "published" : "saved"
+  const targetStatusLabel = props.slot === "published"
+    ? t("proto.cloud.applyStatusPublished")
+    : props.kind === "agent" ? t("kcode.agentDev.status.saved")
+      : props.kind === "mcp" ? t("kcode.mcpApp.filter.pendingReview")
+        : t("proto.cloud.applyStatusSaved")
+  const statusChanged = !!artifact && currentStatus !== targetStatus
+  const statusHintKey = currentStatus === "submitted" || currentStatus === "PENDING_REVIEW"
+    ? "proto.cloud.applyStatusChangeReview"
+    : targetStatus === "published" || targetStatus === "PUBLISHED"
+      ? "proto.cloud.applyStatusChangeToPublished"
+      : currentStatus === "published" || currentStatus === "PUBLISHED"
+        ? "proto.cloud.applyStatusChangePublished"
+        : "proto.cloud.applyStatusChange"
+  // 覆盖只采用当前选择的云端版本引用，不与本地或另一个槽位取并集
+  const refKeys = props.record.refKeys
+  const [selectedRefs, setSelectedRefs] = useState<string[]>(() => eligibleCloudRefKeys(refKeys, store.backups, store.demoData))
 
   const confirm = () => {
-    store.resolveUpdate(key, "apply", props.record.contentRev)
-    props.onApplied?.(props.slot, applyRefs ? refKeys : [])
+    applyCloudRecordToLocal(props.kind, props.id, props.record, selectedRefs)
+    props.onApplied?.(props.slot, refKeys)
     showToast({ variant: "success", title: t("proto.cloud.applySuccessHandled") })
     dialog.close()
   }
@@ -305,6 +417,12 @@ export function ApplyToLocalDialog(props: {
       <div className="cloud-apply-layer">
         {t("proto.cloud.applyLayerBase", { slot: t(`proto.cloud.${props.slot}`), device: props.record.device, at: props.record.at })}
       </div>
+      {statusChanged && (
+        <div className="cloud-notice">
+          <Icon name="info-fill" size="small" className="size-4 shrink-0" />
+          <span>{t(statusHintKey, { status: targetStatusLabel })}</span>
+        </div>
+      )}
       {warning.show && (
         <div className="cloud-apply-warning">
           <Icon name="info-fill" size="small" className="size-4 shrink-0" />
@@ -315,18 +433,48 @@ export function ApplyToLocalDialog(props: {
           </span>
         </div>
       )}
-      {artifact && (
-        <CloudRefsToggle
-          kind={props.kind} artifact={artifact} refKeys={refKeys}
-          checked={applyRefs} onChange={setApplyRefs} label={t("proto.cloud.applyWithRefs")}
-        />
-      )}
+      <CloudRefsToggle
+        refKeys={refKeys}
+        mode="apply"
+        label={t("proto.cloud.applyWithRefs")}
+        selectedKeys={selectedRefs}
+        onSelectedChange={setSelectedRefs}
+      />
       <div className="cloud-upload-actions flex justify-end gap-3">
         <BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>取消</BrandButton>
         <BrandButton variant="primary" size="normal" onClick={confirm}>{t("proto.cloud.applyConfirm")}</BrandButton>
       </div>
     </div>
   )
+}
+
+/** 单个与批量共用：应用内容与关联产物；草稿视同本地编辑，正式备份对齐已发布内容。 */
+export function applyCloudRecordToLocal(kind: ArtifactKind, id: string, record: BackupRecord, selectedRefs: string[]) {
+  const store = useCloudBackup.getState()
+  store.resolveUpdate(artifactKey(kind, id), "apply", record.contentRev)
+  selectedRefs.forEach((refKey) => store.applyCloudRef(refKey))
+  const published = record.slot === "published"
+  if (kind === "skill") {
+    void skillService.patch(id, {
+      enterpriseStatus: published ? "published" : "saved",
+      entChanged: false,
+      reason: undefined,
+      ...(published ? { everPublished: true } : {}),
+    })
+  } else if (kind === "agent") {
+    // 仅迁移本地内容状态；backendStatus 保留 Console 侧状态，不调用取消审批。
+    void agentService.patch(id, { status: published ? "published" : "saved", isChanged: false, rejectionRemark: undefined })
+  } else {
+    void mcpAppService.patch(id, { mcpStatus: published ? "PUBLISHED" : "DRAFT" })
+  }
+}
+
+/** 单个与批量共用：应用其他端删除后移除本地列表项，再收敛云端删除事件。 */
+export async function applyCloudDeleteToLocal(kind: ArtifactKind, id: string) {
+  if (kind === "skill") await skillService.remove([id])
+  else if (kind === "agent") await agentService.remove(id)
+  else await mcpAppService.remove(id)
+  useCloudBackup.getState().applyDelete(artifactKey(kind, id))
 }
 
 function SlotRow(props: {
@@ -382,10 +530,6 @@ export function CloudBackupSection(props: {
   const store = useCloudBackup()
   const backup = useBackup(key)
   const updatedSlot = store.updatedSlotOf(key)
-  const [applyRefs, setApplyRefs] = useState(true)
-  const name = props.kind === "skill" ? (props.artifact as Skill).displayName : props.kind === "agent" ? (props.artifact as Agent).name : (props.artifact as McpApp).appName
-  // 引用产物范围 = 本地引用 ∪ 云端备份中记录的引用（云端记录的引用产物即使本地没有也能一同备份/覆盖）
-  const refKeys = useMemo(() => mergedRefKeys(props.kind, props.artifact), [props.kind, props.artifact, store.backups])
 
   // 演示开关关闭：本次需求相关内容全部不展示（页签由调用方一并隐藏）
   if (!visible) return null
@@ -403,49 +547,9 @@ export function CloudBackupSection(props: {
     <div className="cloud-section">
       <div className="cloud-section-head">
         <div className="text-[13px] leading-[20px] text-text-weak">{t("proto.cloud.emptyHint")}</div>
-        {/* 原型演示入口：模拟其他端写入 / 审批回写 / 本地修改 / 删除，验证各场景 */}
-        <div className="flex flex-wrap items-center gap-2 pt-2">
-          <button type="button" className="cloud-link" onClick={() => {
-            store.writeDraft(key, { source: "Web自动同步", device: "Web端", remote: true, summary: `${name} · Web 端最新修改`, refKeys })
-            showToast({ variant: "success", title: t("proto.cloud.mockRemoteUpdate") })
-          }}>+ {t("proto.cloud.mockRemoteUpdate")}</button>
-          <button type="button" className="cloud-link" onClick={() => {
-            store.writePublished(key, { device: "Web端", remote: true, summary: `${name} · 企业分发成功自动备份`, refKeys })
-            showToast({ variant: "success", title: t("proto.cloud.mockApproveBackfill") })
-          }}>+ {t("proto.cloud.mockApproveBackfill")}</button>
-          <button type="button" className="cloud-link" onClick={() => {
-            store.simulateLocalEdit(key)
-            showToast({ variant: "success", title: t("proto.cloud.mockLocalEdit") })
-          }}>+ {t("proto.cloud.mockLocalEdit")}</button>
-          <button type="button" className="cloud-link" onClick={() => {
-            store.simulateRemoteDelete(key, "Web端")
-            showToast({ variant: "success", title: t("proto.cloud.mockRemoteDelete") })
-          }}>+ {t("proto.cloud.mockRemoteDelete")}</button>
-        </div>
       </div>
       <SlotRow record={backup?.draft} slot="draft" onApply={doApply} isUpdated={updatedSlot === "draft"} />
       <SlotRow record={backup?.published} slot="published" onApply={doApply} isUpdated={updatedSlot === "published"} />
-
-      <CloudRefsToggle
-        kind={props.kind} artifact={props.artifact} refKeys={refKeys}
-        checked={applyRefs} onChange={setApplyRefs} label={t("proto.cloud.applyWithRefs")}
-      />
-
-      {backup?.deleteEvent && (
-        <div className="cloud-slot cloud-slot-danger">
-          <div className="flex items-center gap-2">
-            <Icon name="info" size="small" className="size-4" />
-            <span className="text-[13px] font-medium">{t("proto.cloud.deleteBadge")}</span>
-          </div>
-          <div className="mt-1 text-[12px] text-text-weak">{t("proto.cloud.deleteTip", { at: backup.deleteEvent.at, device: backup.deleteEvent.device })}</div>
-          <BrandButton variant="secondary" size="small" className="mt-2" onClick={() => {
-            dialog.show(() => (
-              <ConfirmDialog variant="danger" title={t("proto.cloud.applyDeleteTitle")} description={t("proto.cloud.applyDeleteDesc")} cancelText="取消" confirmText={t("proto.cloud.applyDelete")}
-                onConfirm={() => { store.applyDelete(key); props.onApplied?.("draft", []); showToast({ variant: "success", title: "已应用删除" }) }} />
-            ))
-          }}>{t("proto.cloud.applyDelete")}</BrandButton>
-        </div>
-      )}
     </div>
   )
 }
@@ -464,6 +568,7 @@ export function UploadToCloudDialog(props: {
   const draft = backup?.draft
   // 覆盖提示只在云端草稿是一份本端未处理过的写入时出现；覆盖本设备刚备份的草稿不打扰
   const overwrite = draftWillBeOverwritten(backup)
+  const localOlder = localOlderThanDraft(backup)
   // 引用产物范围 = 本地引用 ∪ 云端备份中记录的引用
   const refKeys = useMemo(() => mergedRefKeys(props.kind, props.artifact), [props.kind, props.artifact, store.backups])
   const [withRefs, setWithRefs] = useState(true)
@@ -491,8 +596,14 @@ export function UploadToCloudDialog(props: {
     <div className="cloud-upload-dialog">
       <div className="cloud-upload-title">{t("proto.cloud.uploadTitle")}</div>
       {overwrite && draft && <div className="cloud-notice"><Icon name="info-fill" size="small" className="size-4" />{t("proto.cloud.uploadHasDraft", { at: draft.at, device: draft.device, op: opText(draft) })}</div>}
+      {localOlder && (
+        <div className="cloud-apply-warning">
+          <Icon name="info-fill" size="small" className="size-4 shrink-0" />
+          <span>{t("proto.cloud.uploadWarnOlder")}</span>
+        </div>
+      )}
       <CloudRefsToggle
-        kind={props.kind} artifact={props.artifact} refKeys={refKeys}
+        refKeys={refKeys}
         checked={withRefs} onChange={setWithRefs} label={t("proto.cloud.uploadWithRefs")}
       />
       <div className="cloud-upload-actions flex justify-end gap-3">

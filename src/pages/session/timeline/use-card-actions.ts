@@ -3,7 +3,7 @@ import { guardArtifactConfig } from "@/features/artifact-config/config-state"
 import { useNavigate } from "react-router"
 import { showToast, useDialog, type CardClick } from "@/ui"
 import { UploadToCloudDialog, mergedRefKeys, draftWillBeOverwritten, writeDraftOnSubmit, useCloudBackupMode } from "@/features/cloud-backup/CloudBackupSection"
-import { artifactKey, useCloudBackup, type ArtifactKind } from "@/stores/cloud-backup"
+import { artifactKey, localOlderThanDraft, useCloudBackup, type ArtifactKind } from "@/stores/cloud-backup"
 import { useT } from "@/i18n"
 import { devStore } from "@/mock/dev-store"
 import { sessionService } from "@/services"
@@ -38,8 +38,9 @@ export function useCardActions(projectId: string): CardClick {
       // 需要用户确认的两类风险：① 本次备份会覆盖来自其他端 / 本端未处理的云端草稿；② 有关联产物一起备份
       const hasRefs = mergedRefKeys(k, artifact).length > 0
       const willOverwrite = draftWillBeOverwritten(store.get(key))
+      const localOlder = localOlderThanDraft(store.get(key))
       const hadUpdate = store.hasUpdate(key)
-      if (!hasRefs && !willOverwrite) {
+      if (!hasRefs && !willOverwrite && !localOlder) {
         writeDraftOnSubmit(k, artifact, "手动上传", false)
         // 存在云端更新时，把「备份成功」与「本次更新已处理」合并为一条 toast
         return showToast({ variant: "success", title: t(hadUpdate ? "proto.cloud.uploadSuccessHandled" : "proto.cloud.uploadSuccess") })

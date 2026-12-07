@@ -65,6 +65,8 @@
 }
 .cloud-alert-ignore { color: var(--neutral-500); }
 .cloud-alert-ignore:hover { color: var(--primary-600); }
+.cloud-alert-danger { border-color: var(--orange-200); background: var(--orange-50); cursor: default; }
+.cloud-alert-danger .cloud-alert-action { color: var(--orange-600); }
 
 .cloud-section { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 8px; }
 .cloud-section-head { padding: 0 0 2px; }
@@ -77,7 +79,6 @@
 }
 .cloud-slot-updated { border-color: rgba(73, 93, 255, 0.4); background: rgba(73, 93, 255, 0.03); }
 .cloud-slot-empty { display: flex; align-items: center; justify-content: space-between; }
-.cloud-slot-danger { border-color: var(--orange-200); background: var(--orange-50); }
 
 .cloud-link {
   border: none;
@@ -270,4 +271,65 @@
   color: var(--orange-600);
   font-size: 12px;
   line-height: 18px;
+}
+
+/* 关联产物可用性：保留所有引用，仅对可覆盖内容的本地行开放勾选 */
+.cloud-ref-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cloud-ref-line input,
+.cloud-batch-item-check input,
+.cloud-batch-toolbar input { width: 16px; height: 16px; margin: 0; accent-color: var(--lg-g-fg-color-primary-default, var(--primary-600)); flex-shrink: 0; }
+.cloud-ref-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-base); }
+.cloud-refs-latest { margin-top: 2px; line-height: 16px; }
+.cloud-ref-reason { margin-top: 3px; color: var(--lg-g-fg-color-warning-default, var(--orange-600)); font-size: 12px; line-height: 18px; }
+.cloud-refs-item:has(input:disabled) .cloud-ref-name { color: var(--text-weak); }
+
+/* 演示入口折叠展示，避免干扰正式批量操作 */
+.cloud-diff-wrap { margin-bottom: 12px; }
+.cloud-diff-wrap .cloud-diff-summary { margin-bottom: 0; }
+.cloud-demo-scenarios { margin: -4px 0 0 14px; color: var(--text-weak); font-size: 12px; }
+.cloud-demo-scenarios summary { width: fit-content; padding: 4px 0; cursor: pointer; user-select: none; }
+.cloud-demo-scenario-actions { display: flex; flex-wrap: wrap; gap: 12px; padding: 2px 0 8px; }
+.cloud-demo-scenario-actions button:disabled { cursor: not-allowed; opacity: 0.45; }
+.cloud-demo-scenarios-global { position: relative; margin: 0; white-space: nowrap; }
+.cloud-demo-scenarios-global .cloud-demo-scenario-actions {
+  position: absolute;
+  z-index: 20;
+  top: 26px;
+  right: 0;
+  min-width: 190px;
+  padding: var(--lg-spacing-small, 12px);
+  border: 1px solid var(--lg-g-border-color-black-soft, var(--neutral-130));
+  border-radius: var(--lg-radius-large, 12px);
+  background: var(--lg-g-bg-color-white-heavy, var(--surface-raised-stronger-non-alpha));
+  box-shadow: 0 6px 16px var(--lg-g-shadow-color-black-subtle, rgba(0, 0, 0, 0.12));
+}
+
+/* 批量应用：沿用 Dialog 密度、8px 圆角控件和语义警示色 */
+.cloud-batch-dialog { max-height: calc(100dvh - 32px); overflow: hidden; border-radius: var(--lg-radius-3x-large, 24px); }
+.cloud-batch-dialog [data-slot="dialog-body"] { min-height: 0; overflow: hidden; }
+.cloud-batch-layout { display: flex; flex-direction: column; gap: var(--lg-spacing-small, 12px); max-height: calc(100dvh - 150px); min-height: 0; }
+.cloud-batch-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--neutral-130); }
+.cloud-batch-selected { color: var(--text-weak); font-size: 12px; }
+.cloud-batch-groups { display: flex; flex-direction: column; gap: var(--lg-spacing-medium, 16px); min-height: 0; overflow-y: auto; padding-right: 4px; }
+.cloud-batch-group { display: flex; flex-direction: column; gap: 8px; }
+.cloud-batch-group-title { display: flex; align-items: center; gap: 8px; color: var(--lg-g-fg-color-black-intense, var(--text-strong)); font-size: 14px; line-height: 22px; font-weight: 500; }
+.cloud-batch-inline-notice { align-items: flex-start; color: var(--lg-g-fg-color-blue-default, var(--primary-600)); background: var(--lg-g-bg-color-blue-translucent-soft, var(--surface-base)); border-color: var(--lg-g-border-color-blue-subtle, var(--neutral-130)); }
+.cloud-batch-items { display: flex; flex-direction: column; gap: 8px; }
+.cloud-batch-item { display: flex; flex-direction: column; gap: var(--lg-spacing-x-small, 8px); padding: var(--lg-spacing-small, 12px); border: 1px solid var(--lg-g-border-color-black-soft, var(--neutral-130)); border-radius: var(--lg-radius-large, 12px); background: var(--lg-g-bg-color-white-heavy, var(--surface-raised-stronger-non-alpha)); }
+.cloud-batch-item[data-selected="true"] { border-color: color-mix(in srgb, var(--lg-g-border-color-primary-default, var(--primary-600)) 35%, transparent); }
+.cloud-batch-item-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cloud-batch-item-check { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; }
+.cloud-batch-item-name { color: var(--lg-g-fg-color-black-intense, var(--text-strong)); font-size: 14px; font-weight: 500; line-height: 22px; overflow-wrap: anywhere; }
+.cloud-batch-item-meta { padding-left: 24px; color: var(--text-weak); font-size: 12px; line-height: 18px; }
+.cloud-batch-item-warning { margin-left: 24px; }
+.cloud-batch-item .cloud-refs-block { margin-left: 24px; }
+.cloud-batch-no-refs { padding-left: 24px; color: var(--text-weak); font-size: 12px; }
+.cloud-batch-actions { display: flex; justify-content: flex-end; gap: var(--lg-spacing-x-small, 8px); padding-top: var(--lg-spacing-small, 12px); border-top: 1px solid var(--lg-g-border-color-black-soft, var(--neutral-130)); }
+
+@media (max-width: 640px) {
+  .cloud-diff-summary { flex-wrap: wrap; align-items: flex-start; }
+  .cloud-diff-summary > .min-w-0 { min-width: calc(100% - 32px); }
+  .cloud-batch-item-warning { margin-left: 0; }
+  .cloud-batch-item-meta,
+  .cloud-batch-no-refs { padding-left: 24px; }
 }

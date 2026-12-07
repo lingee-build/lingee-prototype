@@ -11,6 +11,7 @@ import { useDevList } from "@/features/dev-page/use-dev-list"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { AgentCardActions } from "./AgentCardActions"
 import { CloudBadge } from "@/features/cloud-backup/CloudBackupSection"
+import { isCloudDemoArtifact } from "@/stores/cloud-backup"
 
 const TABS = ["all", "saved", "submitted", "published", "rejected"]
 
@@ -31,8 +32,11 @@ export function AgentDevPage() {
   const startSession = useStartSession()
   const data = useDevList<Agent>({ queryKey: "agents", fetch: agentService.list, matchTab, searchText: (agent) => `${agent.name} ${agent.desc}` })
 
-  // Build 中的智能体统一按创建时间倒序排列
-  const list = [...data.list].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  // 端云协同演示产物优先，其余智能体仍按创建时间倒序排列
+  const list = [...data.list].sort((a, b) => {
+    const demoPriority = Number(isCloudDemoArtifact("agent", b.id)) - Number(isCloudDemoArtifact("agent", a.id))
+    return demoPriority || b.createdAt.localeCompare(a.createdAt)
+  })
   const openDetail = (agent: Agent) => {
     const open = () => dialog.show(() => <AgentDetailDialog agent={agent} onChanged={() => void data.refresh()} />)
     if (!guardUpgrade([agent.id], open)) open()

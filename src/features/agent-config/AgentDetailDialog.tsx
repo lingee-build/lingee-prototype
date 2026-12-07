@@ -25,6 +25,7 @@ export function AgentDetailDialog(props: { agent: Agent; onChanged?: () => void 
           <AgentConfigPanel
             agent={agent}
             readonly
+            onRefresh={props.onChanged}
             banner={<AgentChangedAlert agent={agent} />}
             action={
               <BrandButton

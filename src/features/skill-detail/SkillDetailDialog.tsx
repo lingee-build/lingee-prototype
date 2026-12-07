@@ -13,7 +13,7 @@ import { CheckTab } from "./CheckTab"
 import { summarize, validationOf, type ValidationRule } from "./validation"
 import { OverviewTab } from "./OverviewTab"
 import { RelatedToolsTab } from "./RelatedToolsTab"
-import { CloudBackupSection, CloudUpdateAlert, useCloudDemoVisible } from "@/features/cloud-backup/CloudBackupSection"
+import { CloudBackupSection, CloudDeleteAlert, CloudUpdateAlert, useCloudDemoVisible } from "@/features/cloud-backup/CloudBackupSection"
 import { useCloudBackup } from "@/stores/cloud-backup"
 
 type DetailTab = "overview" | "preview" | "tools" | "check" | "evaluation" | "cloud"
@@ -37,7 +37,7 @@ const Divider = () => <div className="w-[0.5px] h-[50px] bg-[var(--neutral-100)]
  * 检查页签里点某条规则的「去修复」，会关掉弹窗并进修复会话（与提交向导的去修复同机制，见 SkillDevPage）。
  * 结构对齐原工程 pages/host-modal/skill-detail.tsx。
  */
-export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab; onEdit: () => void; onFix: (ruleId: string, message: string, severity?: ValidationRule["severity"]) => void; /** 检查不通过时工具栏整单「去修复」：带全部失败明细与提示项（fix-prompt 按 status 分层） */ onFixAll?: (items: Array<{ checkId: string; reason: string; status: "fail" | "warn" }>) => void }) {
+export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab; onChanged?: () => void; onEdit: () => void; onFix: (ruleId: string, message: string, severity?: ValidationRule["severity"]) => void; /** 检查不通过时工具栏整单「去修复」：带全部失败明细与提示项（fix-prompt 按 status 分层） */ onFixAll?: (items: Array<{ checkId: string; reason: string; status: "fail" | "warn" }>) => void }) {
   const t = useT()
   const dialog = useDialog()
   const navigate = useNavigate()
@@ -57,15 +57,12 @@ export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab;
       ? { text: t("kcode.skillDev.meta.securityCheck.noRisk"), color: "text-[var(--success-600)]" }
       : { text: t("kcode.skillDev.meta.securityCheck.hasRisk"), color: "text-[var(--warning-600)]" }
   const rejectionReason = skill.reason ? t("ui.tile.rejectionReason", { reason: skill.reason }) : ""
-  const patchApproved = () => {
-    void import("@/services").then(({ skillService }) => skillService.patch(skill.id, { enterpriseStatus: "published", entChanged: false, everPublished: true, reason: undefined }))
-  }
-
   return (
     <Dialog title={t("kcode.skillDev.detail.title")} fit className="w-[640px] !max-w-[94vw] !rounded-[24px] overflow-hidden shadow-[0px_6px_12px_rgba(0,0,0,0.08)]">
       <div className="relative flex flex-col max-h-[80vh] min-h-0">
         <div className="flex flex-col h-full min-h-0 overflow-hidden">
-          <CloudUpdateAlert kind="skill" id={skill.id} onApplied={(slot) => { if (slot === "published") patchApproved() }} />
+          <CloudDeleteAlert kind="skill" id={skill.id} onApplied={props.onChanged} />
+          <CloudUpdateAlert kind="skill" id={skill.id} onApplied={props.onChanged} />
           {skill.entChanged && submitted && (
             <div
               className={cx(
@@ -158,9 +155,7 @@ export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab;
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
-            {cloudVisible && tab === "cloud" && <div className="px-6"><CloudBackupSection kind="skill" artifact={skill} onApplied={(slot) => {
-              if (slot === "published") patchApproved()
-            }} /></div>}
+            {cloudVisible && tab === "cloud" && <div className="px-6"><CloudBackupSection kind="skill" artifact={skill} onApplied={props.onChanged} /></div>}
             {tab === "evaluation" && <ObjectEvaluationReport objectId={`skill:${skill.id}`} open={url => { dialog.close(); navigate(url) }} />}
             {tab === "overview" && <OverviewTab skill={skill} detail={detail} />}
             {tab === "preview" && (

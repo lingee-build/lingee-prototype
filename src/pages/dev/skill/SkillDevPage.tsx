@@ -21,7 +21,7 @@ import { BatchDialog, type BatchDialogProps } from "@/features/skill-batch/Batch
 import { SkillDetailDialog } from "@/features/skill-detail/SkillDetailDialog"
 import { InstallPersonalSkillDialog } from "@/features/skill-install/InstallPersonalSkillDialog"
 import { UploadToCloudDialog, writeDraftOnSubmit, writePublishedOnApprove, useCloudBackupMode } from "@/features/cloud-backup/CloudBackupSection"
-import { artifactKey, useCloudBackup } from "@/stores/cloud-backup"
+import { artifactKey, isCloudDemoArtifact, useCloudBackup } from "@/stores/cloud-backup"
 
 // 页签 → 企业通道状态
 const TAB_STATUS: Record<string, Skill["enterpriseStatus"]> = {
@@ -47,6 +47,7 @@ export function SkillDevPage() {
     matchTab: (skill, tab) => tab === "unsubmitted" ? skill.enterpriseStatus === "saved" || skill.enterpriseStatus === "withdrawn" : skill.enterpriseStatus === TAB_STATUS[tab],
     searchText: (skill) => `${skill.displayName} ${skill.name} ${skill.desc}`,
   })
+  const list = [...data.list].sort((a, b) => Number(isCloudDemoArtifact("skill", b.id)) - Number(isCloudDemoArtifact("skill", a.id)))
 
   const patch = (id: string, change: Partial<Skill>) => {
     data.update((items) => items.map((x) => (x.id === id ? { ...x, ...change } : x)))
@@ -168,10 +169,10 @@ export function SkillDevPage() {
     setSelected([])
   }
   const toggle = (id: string) => setSelected((current) => (current.includes(id) ? current.filter((x) => x !== id) : [...current, id]))
-  const selectedSkills = data.list.filter((x) => selected.includes(x.id))
+  const selectedSkills = list.filter((x) => selected.includes(x.id))
   const openDetail = (skill: Skill) => {
     // 详情「检查」页签去修复：单规则只带该条；检查不通过时工具栏整单入口带全部失败明细与提示项，同向导的去修复机制
-    const open = () =>     dialog.show(() => <SkillDetailDialog skill={skill} onEdit={() => handlers.onEdit(skill)} onFix={(ruleId, message, severity) => void startFixSessions([{ skill, items: [{ checkId: ruleId, reason: message, status: severity === "warn" ? "warn" : "fail" }] }])} onFixAll={(items) => void startFixSessions([{ skill, items }])} />)
+    const open = () =>     dialog.show(() => <SkillDetailDialog skill={skill} onChanged={() => void data.refresh()} onEdit={() => handlers.onEdit(skill)} onFix={(ruleId, message, severity) => void startFixSessions([{ skill, items: [{ checkId: ruleId, reason: message, status: severity === "warn" ? "warn" : "fail" }] }])} onFixAll={(items) => void startFixSessions([{ skill, items }])} />)
     if (!guardUpgrade([skill.id], open)) open()
   }
 
@@ -249,7 +250,7 @@ export function SkillDevPage() {
         </div>
       ) : (
         <div className={DEV_GRID}>
-          {data.list.map((skill) => (
+          {list.map((skill) => (
             <SkillCard
               key={skill.id}
               skill={skill}

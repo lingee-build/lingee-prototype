@@ -18,7 +18,7 @@ import { KnowledgeBaseTab } from "./knowledge/KnowledgeBaseTab"
 import { RoleSettingsTab } from "./RoleSettingsTab"
 import { SkillConfigTab } from "./SkillConfigTab"
 import "./agent-config.css"
-import { CloudBackupSection, CloudUpdateAlert, useCloudDemoVisible } from "@/features/cloud-backup/CloudBackupSection"
+import { CloudBackupSection, CloudDeleteAlert, CloudUpdateAlert, useCloudDemoVisible } from "@/features/cloud-backup/CloudBackupSection"
 import { artifactKey, useCloudBackup } from "@/stores/cloud-backup"
 
 const TABS = ["basic", "role", "skills", "knowledge"] as const
@@ -124,10 +124,8 @@ export const AgentConfigPanel = forwardRef<AgentConfigHandle, Props>(function Ag
       style={{ "--border-weak-base": "var(--border-agent-config)", "--input-base": "var(--input-agent-config)" } as CSSProperties}
     >
       {props.banner}
-      <CloudUpdateAlert kind="agent" id={props.agent.id} onApplied={(slot) => {
-        if (slot === "published") void agentService.patch(props.agent.id, { status: "published", backendStatus: "published", isChanged: false })
-        props.onRefresh?.()
-      }} />
+      <CloudDeleteAlert kind="agent" id={props.agent.id} onApplied={props.onRefresh} />
+      <CloudUpdateAlert kind="agent" id={props.agent.id} onApplied={props.onRefresh} />
       <div
         className="light-segmented shrink-0 flex items-center justify-between"
       >
@@ -149,10 +147,7 @@ export const AgentConfigPanel = forwardRef<AgentConfigHandle, Props>(function Ag
       {props.subHeader && tab === "basic" && <div className="shrink-0">{props.subHeader}</div>}
       {cloudVisible && tab === "cloud" && (
         <div className="flex-1 min-h-0 overflow-y-auto">
-          <CloudBackupSection kind="agent" artifact={props.agent} onApplied={(slot) => {
-            if (slot === "published") void agentService.patch(props.agent.id, { status: "published", backendStatus: "published", isChanged: false })
-            props.onRefresh?.()
-          }} />
+          <CloudBackupSection kind="agent" artifact={props.agent} onApplied={props.onRefresh} />
         </div>
       )}
       {tab === "role" && (
