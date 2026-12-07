@@ -1,3 +1,4 @@
+import { EvaluationSessionMenu } from "./EvaluationSessionMenu"
 import { Link } from "react-router"
 import { Icon } from "@/ui"
 import { reviewPrompt } from '@/mock/evaluation/review'
@@ -43,6 +44,14 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
   const projectId = target?.projectId || ""
   const session: Session = liveSession || conversation?.session || { id: `evaluation-${objectId}`, projectId, title: `评测 ${name}`, status: "idle", time: { created: 0, updated: 0 } }
   const messages = liveMessages || conversation?.messages || []
+  async function ensureSession() {
+    if (conversation) return liveSession || conversation.session
+    if (!target) throw new Error("评测对象不可用")
+    const current=await sessionService.create(projectId,session.title)
+    saveEvaluationConversation({session:current,objectId,objectName:name,messages:[],request:"",rule:"",files:[],drafts:[],adopted:{},lastVisited:Date.now()})
+    useSync.getState().apply({type:"session.updated",session:current});onSession(current.id)
+    return current
+  }
   async function submit(text: string, files: File[] = []) {
     text = text.replace(/^\/(?:evaluation-builder|evaluation-assistant|evaluation-case-designer)\s*/, "").trim()
     if (sending.current || session.status === "running") throw new Error("正在回复，请稍后再发送")
@@ -165,7 +174,7 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
       <MessageTimeline session={session} messages={messages} titleDescription={conversation?.testSources?.length ? <div className="mt-2 flex flex-wrap items-center gap-2 text-12-regular text-text-weak" data-testid="evaluation-test-sources">
         {conversation.testSources.map(source => <Link key={source.sessionId} className="inline-flex items-center gap-2 rounded border border-border-weak-base px-2 py-1 hover:bg-surface-base-hover" title={source.title}
           to={`/p/${encodeURIComponent(source.projectId)}/session/${encodeURIComponent(source.sessionId)}?message=${encodeURIComponent(source.anchorMessageId)}`}><Icon name="arrow-left" size="xs" />本地测试会话</Link>)}
-      </div> : undefined} titleActions={<Button variant="ghost" className="eval-session-action" icon="play-circle" disabled={session.status === "running"} onClick={onNewConversation} aria-label="新建评测会话">新建会话</Button>} />
+      </div> : undefined} titleMenu={<EvaluationSessionMenu session={session} messages={messages} objectId={objectId} ensureSession={ensureSession} onNew={onNewConversation} onRename={actions.renameSession}/>} />
     </div>
     <SessionPromptDock>
       {error && <p role="alert" className="eval-field-error">{error}</p>}

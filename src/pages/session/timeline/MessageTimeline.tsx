@@ -16,7 +16,7 @@ function toTurns(messages: Message[]) {
 }
 
 /** 会话时间线：固定标题 + 可滚动的消息区；流式输出时若用户停在底部则自动跟随 */
-export function MessageTimeline(props: { session: Session; messages: Message[]; footer?: ReactNode; titleActions?: ReactNode; titleDescription?: ReactNode; titlePrefix?: ReactNode; onCardClick?: CardClick; evaluationBusy?: boolean; onEvaluate?: (messageId: string) => void }) {
+export function MessageTimeline(props: { session: Session; messages: Message[]; footer?: ReactNode; titleActions?: ReactNode; titleMenu?: ReactNode; titleDescription?: ReactNode; titlePrefix?: ReactNode; onCardClick?: CardClick; evaluationBusy?: boolean; onEvaluate?: (messageId: string) => void }) {
   const scroller = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const turns = useMemo(() => toTurns(props.messages), [props.messages])
@@ -95,6 +95,7 @@ export function MessageTimeline(props: { session: Session; messages: Message[]; 
                   >
                     {props.session.title}
                   </h1>
+                  {props.titleMenu}
                 </div>
                 {props.session.localTest && <span className="session-title-local-test-badge ml-2 inline-flex h-[18px] shrink-0 items-center gap-1 rounded px-1 text-[12px] leading-[18px]">
                   <Icon name="link" size="xs" />{props.session.localTest.objectId.startsWith("mcpapp:") ? "本地测试" : "Console沙箱"}
