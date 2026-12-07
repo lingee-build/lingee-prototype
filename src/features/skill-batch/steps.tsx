@@ -410,7 +410,8 @@ export function DecisionStep({ run, mode, route }: StepProps) {
               closed={!!closed.fail}
               onToggle={() => toggleClosed("fail")}
             >
-              {run.failItems.map((item) => (
+              {/* 不通过组内按通道状态排序（需求项 3：审核中 → 已驳回 → 已发布；个人通道保持原序） */}
+              {[...run.failItems].sort(byChannelStatus(route)).map((item) => (
                 <div key={item.skill.id}>{failRow(item)}</div>
               ))}
             </GroupBlock>
@@ -509,7 +510,8 @@ export function DecisionStep({ run, mode, route }: StepProps) {
           : t("kcode.skillDev.batch.dialog.checkResultSummary", { total: run.scoped.length, pass: run.passItems.length, fail: run.failItems.length })}
       </span>
       <span className="text-[12px] text-text-weak shrink-0">
-        {t(isPer ? "kcode.skillDev.batch.dialog.aboutPersonal" : "kcode.skillDev.batch.dialog.aboutEnterprise", { count: run.passItems.length })}
+        {/* 去向说明的 N 取勾选数，与主按钮同源；统计行的通过/不通过数按检查结论固定（PRD 需求项 4） */}
+        {t(isPer ? "kcode.skillDev.batch.dialog.aboutPersonal" : "kcode.skillDev.batch.dialog.aboutEnterprise", { count: run.confirmCount })}
       </span>
       <div className={LIST_BOX}>
         {groups.map(({ kind, list }) => {
@@ -537,7 +539,8 @@ export function DecisionStep({ run, mode, route }: StepProps) {
             closed={!!closed.fail}
             onToggle={() => toggleClosed("fail")}
           >
-            {run.failItems.map((item) => (
+            {/* 不通过组内按通道状态排序（需求项 3：审核中 → 已驳回 → 已发布；个人通道保持原序） */}
+            {[...run.failItems].sort(byChannelStatus(route)).map((item) => (
               <div key={item.skill.id}>{failRow(item)}</div>
             ))}
           </GroupBlock>

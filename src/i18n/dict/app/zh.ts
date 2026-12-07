@@ -3235,7 +3235,7 @@ export const dict = {
   "kcode.skillDev.batch.dialog.deleteDoneTxt": "{{count}} 个技能已成功删除。",
   "kcode.skillDev.batch.dialog.deleteDoneFail": "{{count}} 个删除失败。",
   "kcode.skillDev.batch.dialog.submitDoneTitle": "提交成功！等待管理员审核",
-  "kcode.skillDev.batch.dialog.submitDoneTxt": "你提交的 {{count}} 个技能已进入企业审核流程。",
+  "kcode.skillDev.batch.dialog.submitDoneTxt": "你提交的 {{count}} 个技能已进入企业分发审核流程，审核通过后将自动发布至企业市场。",
   "kcode.skillDev.batch.dialog.installDoneTitle": "提交成功！",
   "kcode.skillDev.batch.dialog.installDoneTxt": "{{count}} 个技能已完成安全检查并提交到工作（Work），可立即使用。",
   "kcode.skillDev.batch.dialog.partialDoneTitle": "部分提交成功",
