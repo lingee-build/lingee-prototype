@@ -5,6 +5,7 @@ import { cx } from "@/lib/cx"
 import type { Skill, Agent, McpApp } from "@/mock/fixtures/dev"
 import { devStore } from "@/mock/dev-store"
 import { agentService, mcpAppService, skillService } from "@/services"
+import { skillChannelDiffAfterApply } from "@/features/skill-publish-scope/channel-status"
 import {
   artifactKey, useCloudBackup, deletePending, applyWarningOf, localOlderThanDraft,
   type ArtifactKind, type ArtifactBackup, type BackupSlot, type BackupRecord,
@@ -451,13 +452,17 @@ export function ApplyToLocalDialog(props: {
 /** 单个与批量共用：应用内容与关联产物；草稿视同本地编辑，正式备份对齐已发布内容。 */
 export function applyCloudRecordToLocal(kind: ArtifactKind, id: string, record: BackupRecord, selectedRefs: string[]) {
   const store = useCloudBackup.getState()
-  store.resolveUpdate(artifactKey(kind, id), "apply", record.contentRev)
+  const key = artifactKey(kind, id)
+  const previousLocalRev = store.get(key)?.localRev ?? record.contentRev
+  const artifact = findArtifact(kind, id)
+  store.resolveUpdate(key, "apply", record.contentRev)
   selectedRefs.forEach((refKey) => store.applyCloudRef(refKey))
   const published = record.slot === "published"
   if (kind === "skill") {
+    const channelDiff = skillChannelDiffAfterApply(artifact as Skill, record, previousLocalRev)
     void skillService.patch(id, {
       enterpriseStatus: published ? "published" : "saved",
-      entChanged: false,
+      ...channelDiff,
       reason: undefined,
       ...(published ? { everPublished: true } : {}),
     })
@@ -640,5 +645,5 @@ export function writeDraftOnSubmit(kind: ArtifactKind, artifact: Artifact, sourc
 export function writePublishedOnApprove(kind: ArtifactKind, artifact: Artifact) {
   const key = artifactKey(kind, idOf(kind, artifact))
   const name = kind === "skill" ? (artifact as Skill).displayName : kind === "agent" ? (artifact as Agent).name : (artifact as McpApp).appName
-  useCloudBackup.getState().writePublished(key, { device: "Web端", summary: `${name} · 企业分发成功自动备份`, refKeys: refKeysOf(kind, artifact) })
+  return useCloudBackup.getState().writePublished(key, { device: "Web端", summary: `${name} · 企业分发成功自动备份`, refKeys: refKeysOf(kind, artifact) })
 }

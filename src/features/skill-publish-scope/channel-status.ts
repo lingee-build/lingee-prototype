@@ -15,6 +15,27 @@ export const perCloudOf = (skill: Pick<Skill, "perChanged" | "personalInstalled"
 /** 是否有未同步修改（任一通道），详情弹窗头部「已保存」标识用 */
 export const localChangedOf = (skill: Pick<Skill, "entChanged" | "perChanged" | "enterpriseStatus" | "personalInstalled">) => entCloudOf(skill) || perCloudOf(skill)
 
+/** 应用云端内容后，分别与个人、企业通道最近提交的版本比较，互不清除对方的差异。 */
+export function skillChannelDiffAfterApply(
+  skill: Skill,
+  record: { contentRev: number; slot: "draft" | "published"; source: string },
+  previousLocalRev: number,
+): Pick<Skill, "perChanged" | "entChanged" | "personalSubmittedRev" | "enterpriseSubmittedRev"> {
+  const personalBase = skill.personalSubmittedRev
+    ?? (skill.personalInstalled && !skill.perChanged ? previousLocalRev : undefined)
+  const enterpriseBase = skill.enterpriseSubmittedRev
+    ?? ((skill.enterpriseStatus !== "saved" || skill.everPublished) && !skill.entChanged ? previousLocalRev : undefined)
+  // 提交时生成的备份就是对应通道的最新提交版本；其他备份只改变本地内容，不推进通道基准。
+  const personalSubmittedRev = record.source === "个人自用提交" ? record.contentRev : personalBase
+  const enterpriseSubmittedRev = record.slot === "published" || record.source === "企业分发提交" ? record.contentRev : enterpriseBase
+  return {
+    personalSubmittedRev,
+    enterpriseSubmittedRev,
+    perChanged: personalSubmittedRev !== record.contentRev,
+    entChanged: enterpriseSubmittedRev !== record.contentRev,
+  }
+}
+
 export type SubmitKind = "same" | "cover" | "first"
 
 /**

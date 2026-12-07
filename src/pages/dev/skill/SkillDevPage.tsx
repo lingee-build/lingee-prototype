@@ -61,9 +61,11 @@ export function SkillDevPage() {
           {...config}
           onSubmitted={(skills, route, scopes) => {
             skills.forEach((skill) => {
-              patch(skill.id, route === "personal" ? { personalInstalled: true, perChanged: false } : { enterpriseStatus: "submitted", entChanged: false, reason: undefined })
               // 提交（企业分发 / 个人自用）都写一份草稿；Web 端自动同步、客户端手动推送
-              writeDraftOnSubmit("skill", skill, route === "personal" ? "个人自用提交" : "企业分发提交", skillSubmitBackupRefs.value && !!skill.componentRef)
+              const backup = writeDraftOnSubmit("skill", skill, route === "personal" ? "个人自用提交" : "企业分发提交", skillSubmitBackupRefs.value && !!skill.componentRef)
+              patch(skill.id, route === "personal"
+                ? { personalInstalled: true, perChanged: false, personalSubmittedRev: backup.contentRev }
+                : { enterpriseStatus: "submitted", entChanged: false, enterpriseSubmittedRev: backup.contentRev, reason: undefined })
               // 只有首次发布才把发布范围带给 Console；Build 本地不存
               const scope = scopes?.[skill.name]
               if (route === "enterprise" && scope && isFirstSubmission(skill)) void consoleScopeService.submitFirst(skill.name, scope)
@@ -149,8 +151,8 @@ export function SkillDevPage() {
           cancelText={t("kcode.skillDev.action.cancel")}
           confirmText={t("proto.cloud.mockApprove")}
           onConfirm={() => {
-            patch(skill.id, { enterpriseStatus: "published", entChanged: false, everPublished: true, reason: undefined })
-            writePublishedOnApprove("skill", skill)
+            const backup = writePublishedOnApprove("skill", skill)
+            patch(skill.id, { enterpriseStatus: "published", entChanged: false, enterpriseSubmittedRev: backup.contentRev, everPublished: true, reason: undefined })
             showToast({ variant: "success", title: "已审批通过并写入企业分发成功备份" })
           }}
         />
