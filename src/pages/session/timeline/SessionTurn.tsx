@@ -56,7 +56,7 @@ const TextPart = memo(function TextPart(props: { text: string; breaks?: boolean;
   )
 })
 
-export function SessionTurn(props: { user: Message; assistants: Message[]; last?: boolean; preserveLineBreaks?: boolean; working: boolean; onCardClick?: CardClick; evaluationBusy?: boolean; onEvaluate?: (messageId: string) => void }) {
+export function SessionTurn(props: { user: Message; assistants: Message[]; last?: boolean; preserveLineBreaks?: boolean; localTest?:boolean; working: boolean; onCardClick?: CardClick; evaluationBusy?: boolean; onEvaluate?: (messageId: string) => void }) {
   const t = useT()
   const parts = props.assistants.flatMap((message) => message.parts)
   const { process, final } = splitFinalParts(parts, props.assistants.some(message => message.time.completed === undefined))
@@ -72,7 +72,7 @@ export function SessionTurn(props: { user: Message; assistants: Message[]; last?
         <div>
           <div data-message={props.user.id} data-slot="session-turn-message-container">
             <div data-slot="session-turn-message-content" aria-live="off">
-              <UserMessage message={props.user} assistant={props.assistants[0]} localTest={props.preserveLineBreaks} />
+              <UserMessage message={props.user} assistant={props.assistants[0]} localTest={props.localTest} />
             </div>
             {parts.length > 0 && (
               <div data-slot="session-turn-assistant-content">

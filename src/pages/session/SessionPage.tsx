@@ -1,3 +1,6 @@
+import {buildReportData} from "@/features/evaluation/report-document"
+import {hydrateExecutionSession} from "@/services/evaluation-execution-session"
+import {loadSalesEvaluationDemo} from "@/services/evaluation"
 import { sessionService } from "@/services/session"
 import { SessionPromptDock } from "./composer/SessionPromptDock"
 import { useEvaluation } from "@/services/evaluation"
@@ -70,6 +73,18 @@ export function Component() {
   const retestUrl = returnUrl ? `${returnUrl}&action=retest` : undefined
   const editing = { kdskill: search.get("kdskill"), agent: search.get("agent"), mcpapp: search.get("mcpapp"), workflow: search.get("workflow") }
   const { ready, projects, sessions, messages, loadMessages } = useSync()
+  const reportKind=search.get("reportKind"),reportTarget=search.get("reportTarget"),reportRunId=search.get("reportRun")
+  const reportObject=(reportKind==="skill"||reportKind==="agent")&&reportTarget ? `${reportKind}:${reportTarget}` : undefined
+  const executionRun=useEvaluation(state=>reportObject?state.runs[reportObject]?.find(run=>run.id===reportRunId):undefined)
+  const [openingExecution,setOpeningExecution]=useState(!!reportObject)
+  useEffect(()=>{
+    if(!ready)return
+    if(!reportObject||!reportRunId||!sessionId){setOpeningExecution(false);return}
+    let active=true;setOpeningExecution(true)
+    void (async()=>{await loadSalesEvaluationDemo(reportObject);if(active){hydrateExecutionSession(reportObject,reportRunId,sessionId);setOpeningExecution(false)}})()
+    return()=>{active=false}
+  },[ready,reportObject,reportRunId,sessionId])
+  const sourceReport=executionRun&&sessionId&&reportObject&&buildReportData(executionRun).cases.some(item=>item.sessionId===sessionId)&&sessions.some(s=>s.id===sessionId) ? `/dev/${reportKind}/${encodeURIComponent(reportTarget!)}/evaluation?${new URLSearchParams({tab:"runs",run:executionRun.id,view:"report",focusSession:sessionId,...Object.fromEntries(["conversation","retestReturn"].flatMap(key=>search.get(key)?[[key,search.get(key)!]]:[])),...(search.get("focusCase")?{focusCase:search.get("focusCase")!}:{})})}` : undefined
   const setDraft = usePrompt((s) => s.setDraft)
   const actions = useSidebarActions()
   const controller = useSessionController(projectId, sessionId)
@@ -170,7 +185,7 @@ export function Component() {
     if (workflow) openWorkflowCanvas(workflow.id, workflow.name)
   }, [sessionId, projectId, editing.kdskill, editing.agent, editing.mcpapp, editing.workflow])
 
-  if (!ready) return <div className="size-full bg-background-page" />
+  if (!ready || openingExecution) return <div className="size-full bg-background-page" />
   if (sessionId && !session) return <p role="status" className="p-8">会话已删除或不存在。</p>
   if (!projects.some((x) => x.id === projectId)) return <Navigate to="/" replace />
 
@@ -206,9 +221,10 @@ export function Component() {
                       <Icon name="chevron-left" size="small" />
                     </button>
                   ) : undefined}
+                  preserveLineBreaks={!!sourceReport}
                   evaluationBusy={evaluationOpening} onEvaluate={session.localTest ? id => void openEvaluationFromTest(id) : undefined}
                   titleActions={repairTarget ? <div className={previewOpen ? "" : "pr-28"}><Button variant="ghost" className="eval-session-action" icon="arrow-left" onClick={() => returnUrl && navigate(returnUrl)}>返回评测</Button></div> : undefined}
-                  titleDescription={repairTarget ? <div className="eval-repair-reference">
+                  titleDescription={sourceReport ? <button type="button" className="eval-execution-report-back" onClick={()=>navigate(sourceReport)}><Icon name="arrow-left" size="xs"/>返回评测报告</button> : repairTarget ? <div className="eval-repair-reference">
                     <span>本次修复依据：{repairRun ? <button type="button" className="text-text-brand hover:underline cursor-pointer" onClick={openRepairReport} aria-label={`查看报告 ${repairRun.code}`}>{repairRun.code}</button> : "报告不可用"}</span>
                     {(repairItems[sessionId!]?.runIds || []).filter(id => id !== repairTarget.runId).length > 0 && <span>此前依据：{(repairItems[sessionId!]?.runIds || []).filter(id => id !== repairTarget.runId).map(id => useEvaluation.getState().runs[`${repairTarget.objectType}:${repairTarget.objectId}`]?.find(r => r.id === id)?.code || "报告不可用").join("、")}</span>}
                   </div> : boundAgent ? <div className="eval-repair-reference" data-testid="session-dev-agent">

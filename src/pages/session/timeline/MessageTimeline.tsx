@@ -16,7 +16,7 @@ function toTurns(messages: Message[]) {
 }
 
 /** 会话时间线：固定标题 + 可滚动的消息区；流式输出时若用户停在底部则自动跟随 */
-export function MessageTimeline(props: { session: Session; messages: Message[]; footer?: ReactNode; titleActions?: ReactNode; titleMenu?: ReactNode; titleDescription?: ReactNode; titlePrefix?: ReactNode; onCardClick?: CardClick; evaluationBusy?: boolean; onEvaluate?: (messageId: string) => void }) {
+export function MessageTimeline(props: { session: Session; messages: Message[]; footer?: ReactNode; titleActions?: ReactNode; titleMenu?: ReactNode; preserveLineBreaks?: boolean; titleDescription?: ReactNode; titlePrefix?: ReactNode; onCardClick?: CardClick; evaluationBusy?: boolean; onEvaluate?: (messageId: string) => void }) {
   const scroller = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const turns = useMemo(() => toTurns(props.messages), [props.messages])
@@ -130,7 +130,7 @@ export function MessageTimeline(props: { session: Session; messages: Message[]; 
               assistants={turn.assistants}
               evaluationBusy={props.evaluationBusy} onEvaluate={props.onEvaluate}
               last={index === turns.length - 1}
-              preserveLineBreaks={!!props.session.localTest}
+              preserveLineBreaks={props.preserveLineBreaks || !!props.session.localTest} localTest={!!props.session.localTest}
               working={working && index === turns.length - 1}
               onCardClick={props.onCardClick ?? onCardClick}
             />
