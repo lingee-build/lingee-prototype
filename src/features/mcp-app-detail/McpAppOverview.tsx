@@ -6,6 +6,7 @@ import { useSync } from "@/stores/sync"
 import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
 import { getField } from "@/vendor/kcode-web/src/utils/mcp-app-check"
 import { statusKey } from "./status"
+import { CloudOperationLogEntries, useCloudOperations } from "@/features/cloud-backup/CloudOperationLog"
 
 function ApplicationIcon(props: { className?: string }) {
   return (
@@ -33,6 +34,7 @@ export function McpAppOverview(props: { app: McpApp }) {
   const { app } = props
   const project = useSync((s) => s.projects.find((x) => x.id === app.projectId))
   const user = useSync((s) => s.user)
+  const operations = useCloudOperations("mcp", app.appCode)
   const componentDir = `${project?.worktree ?? ""}/mcp-app/${app.appCode}`
   const connectors = connectorsOf(app)
   const instanceIds = connectors.map((x) => x.mcpInstanceId).filter((x): x is string => typeof x === "string" && x.length > 0)
@@ -128,9 +130,10 @@ export function McpAppOverview(props: { app: McpApp }) {
         </div>
       </div>
 
-      {artifacts.length > 0 && (
+      {(artifacts.length > 0 || operations.length > 0) && (
         <div className="mt-5">
           <div className="text-[16px] font-medium leading-[24px] text-text-strong mb-3">{t("kcode.mcpApp.preview.changelog")}</div>
+          {operations.length > 0 && <div className="agent-changelog mb-4"><CloudOperationLogEntries operations={operations} /></div>}
           <div className="flex flex-col">
             {artifacts.map((entry, index) => (
               <div key={`${entry.version}-${entry.createdAt}`} className="flex gap-[8px]">

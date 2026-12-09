@@ -2244,7 +2244,7 @@ export const dict = {
   "kcode.agentDev.edit.draft": 'Edit "{{name}}": ',
   "kcode.agentDev.delete.title": "Delete Agent",
   "kcode.agentDev.delete.content":
-    "Deleting this agent will remove its file from the local workspace. This action cannot be undone. Confirm deletion?",
+    "Deleting this agent removes its local workspace file and also deletes the cloud artifact, draft backup, and enterprise distribution backup. This action cannot be undone. Confirm deletion?",
   "kcode.agentDev.delete.cancel": "Cancel",
   "kcode.agentDev.edit.confirmTitle": "Edit Agent",
   "kcode.agentDev.edit.confirmContent":
@@ -2488,7 +2488,7 @@ export const dict = {
   "kcode.mcpApp.action.delete": "Delete",
   "kcode.mcpApp.delete.title": "Delete Confirmation",
   "kcode.mcpApp.delete.confirm.uploaded":
-    "Are you sure you want to delete this business component file from the local project? This action is irreversible.\nUploaded versions in Enterprise Management (Console) are not affected. To delete them, please contact your enterprise administrator.",
+    "Delete this local business component file and also delete the cloud artifact, draft backup, and enterprise distribution backup? This action is irreversible.\nFormal versions uploaded to Enterprise Management (Console) are not affected. To delete them, please contact your enterprise administrator.",
   "kcode.mcpApp.delete.cancel": "Cancel",
   "kcode.mcpApp.delete.success": "Deleted successfully",
   "kcode.mcpApp.delete.failed": "Deletion failed",
@@ -3335,7 +3335,7 @@ export const dict = {
   "kcode.skillDev.batch.dialog.checkSingleTitle": "Check skill",
   "kcode.skillDev.batch.dialog.deleteSingleTitle": "Delete skill",
   "kcode.skillDev.batch.dialog.deleteConfirmBody": "{{count}} selected skills will be deleted. This action cannot be undone.",
-  "kcode.skillDev.batch.dialog.deleteLocalWarn": "This only deletes local project files. Versions already uploaded to Enterprise Management (Console) are unaffected; contact your admin to delete those.",
+  "kcode.skillDev.batch.dialog.deleteLocalWarn": "This deletes local project files and also deletes the cloud artifact, draft backup, and enterprise distribution backup. Formal versions uploaded to Enterprise Management (Console) are unaffected; contact your admin to delete those.",
   "kcode.skillDev.batch.dialog.deleteDoneTitle": "Deletion complete",
   "kcode.skillDev.batch.dialog.deleteDoneTxt": "{{count}} skills deleted successfully.",
   "kcode.skillDev.batch.dialog.deleteDoneFail": "{{count}} failed to delete.",
@@ -3443,7 +3443,7 @@ export const dict = {
   "kcode.skillDev.detail.loadFailed.not-found": "This skill was not found in the server response.",
   "kcode.skillDev.detail.retry": "Retry",
   "kcode.skillDev.delete.title": "Delete skill",
-  "kcode.skillDev.delete.confirm": "Are you sure you want to delete this skill file from the local project? This action cannot be undone.\nUploaded versions in Console (enterprise management) are unaffected. To delete them, contact your enterprise administrator.",
+  "kcode.skillDev.delete.confirm": "Delete this local skill file and also delete the cloud artifact, draft backup, and enterprise distribution backup? This action cannot be undone.\nFormal versions uploaded to Console (enterprise management) are unaffected. To delete them, contact your enterprise administrator.",
   "kcode.skillDev.delete.success": "Deleted successfully",
   "kcode.skillDev.delete.failed": "Delete failed",
   "kcode.skillDev.deleted": "Skill not found",

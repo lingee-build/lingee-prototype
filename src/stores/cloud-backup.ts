@@ -56,6 +56,18 @@ export interface CloudNewInfo {
   demo?: boolean
 }
 
+export type CloudOperationAction = "backup" | "publish" | "apply" | "applyRef"
+
+/** 当前端实际执行过的端云操作；独立保存在本地，不写入 BackupRecord，避免日志随备份循环同步。 */
+export interface CloudOperationRecord {
+  id: string
+  action: CloudOperationAction
+  createdAt: string
+  slot: BackupSlot
+  source: BackupSource
+  device: DeviceName
+}
+
 export interface ArtifactBackup {
   key: string
   draft?: BackupRecord
@@ -72,6 +84,8 @@ export interface ArtifactBackup {
   deleteEvent?: DeleteEvent
   /** 云端新增信息（产物不在本设备时展示「来自云端 · 新增」） */
   cloudNew?: CloudNewInfo
+  /** 本端操作历史，不属于产物内容版本，也不随云端槽位上传 */
+  operations?: CloudOperationRecord[]
 }
 
 export const artifactKey = (kind: ArtifactKind, id: string) => `${kind}:${id}`
@@ -95,6 +109,10 @@ const SEED: Record<string, ArtifactBackup> = {
     key: "skill:sk_delivery",
     localRev: 4, alignedRev: 4, localBackupAt: "11-24 09:30",
     draft: { slot: "draft", at: "11-26 15:40", source: "Web自动同步", device: "Web端", summary: "发货通知单查询 · Web 端最新修改", refKeys: [], eventId: "seed-draft-delivery", contentRev: 5, handled: false, demo: true },
+    operations: [
+      { id: "seed-op-delivery-apply", action: "apply", createdAt: "2026-11-25T16:20:00+08:00", slot: "draft", source: "Web自动同步", device: "Web端" },
+      { id: "seed-op-delivery-backup", action: "backup", createdAt: "2026-11-24T09:30:00+08:00", slot: "draft", source: "手动上传", device: "其他客户端" },
+    ],
     ignoredEventIds: [],
   },
   // 技能：关联产物覆盖，引用另一份有云端内容的本地技能
@@ -108,7 +126,7 @@ const SEED: Record<string, ArtifactBackup> = {
   "skill:sk_price": {
     key: "skill:sk_price",
     localRev: 3, alignedRev: 3, localBackupAt: "11-20 14:00",
-    draft: { slot: "draft", at: "11-26 10:15", source: "手动上传", device: "其他客户端", summary: "价格表批量调价 · 提交时自动备份", refKeys: [], eventId: "seed-draft-price", contentRev: 4, handled: true, demo: true },
+    draft: { slot: "draft", at: "11-26 10:15", source: "企业分发提交", device: "Web端", summary: "价格表批量调价 · 提交发布时自动备份", refKeys: [], eventId: "seed-draft-price", contentRev: 4, handled: true, demo: true },
     published: { slot: "published", at: "11-26 18:30", source: "提交审批", device: "Web端", summary: "价格表批量调价 · 企业分发成功自动备份", refKeys: [], eventId: "seed-pub-price", contentRev: 4, handled: false, demo: true },
     ignoredEventIds: [],
   },
@@ -116,6 +134,7 @@ const SEED: Record<string, ArtifactBackup> = {
   "agent:scm-collab-assistant": {
     key: "agent:scm-collab-assistant",
     localRev: 2, alignedRev: 2, localBackupAt: "11-25 10:02",
+    draft: { slot: "draft", at: "11-26 13:55", source: "企业分发提交", device: "Web端", summary: "供应链协同助手 · 提交发布时自动备份", refKeys: ["skill:sk_stock", "skill:cloud_remote_quote"], eventId: "seed-draft-agent", contentRev: 3, handled: true, demo: true },
     published: { slot: "published", at: "11-26 14:10", source: "提交审批", device: "Web端", summary: "供应链协同助手 · 企业分发成功自动备份", refKeys: ["skill:sk_stock", "skill:cloud_remote_quote"], eventId: "seed-pub-agent", contentRev: 3, handled: false, demo: true },
     ignoredEventIds: [],
   },
@@ -130,6 +149,7 @@ const SEED: Record<string, ArtifactBackup> = {
   "skill:sk_invoice": {
     key: "skill:sk_invoice",
     localRev: 3, alignedRev: 3, localBackupAt: "11-24 10:20",
+    draft: { slot: "draft", at: "11-26 16:20", source: "企业分发提交", device: "Web端", summary: "发票自动识别 · 提交发布时自动备份", refKeys: [], eventId: "seed-draft-invoice", contentRev: 4, handled: true, demo: true },
     published: { slot: "published", at: "11-26 16:30", source: "提交审批", device: "Web端", summary: "发票自动识别 · 企业分发成功自动备份", refKeys: [], eventId: "seed-pub-invoice", contentRev: 4, handled: false, demo: true },
     ignoredEventIds: [],
   },
@@ -217,6 +237,8 @@ interface CloudBackupState {
   resolveUpdate: (key: string, mode: ResolveMode, applyRev?: number) => void
   /** 覆盖勾选的本地关联产物：采用其云端最新内容，并收敛该关联产物的待处理提示 */
   applyCloudRef: (key: string) => void
+  /** 记录当前端覆盖本地操作；云端新增、忽略等状态迁移不误记为覆盖 */
+  recordOperation: (key: string, input: Omit<CloudOperationRecord, "id" | "createdAt">) => void
   /** 按演示开关过滤后的备份视图（关闭演示时隐藏预置种子数据，保留用户真实上传） */
   visibleBackup: (key: string) => ArtifactBackup | undefined
   /** 云端是否存在本端未处理的新写入 */
@@ -242,6 +264,14 @@ const ensure = (state: CloudBackupState, key: string): ArtifactBackup =>
   state.backups[key] ?? { key, localRev: 1, alignedRev: 1, ignoredEventIds: [] }
 
 const settled = (r?: BackupRecord): BackupRecord | undefined => r ? { ...r, handled: true } : undefined
+
+const prependOperation = (
+  prev: ArtifactBackup,
+  input: Omit<CloudOperationRecord, "id" | "createdAt">,
+): CloudOperationRecord[] => [
+  { ...input, id: nextEventId(), createdAt: new Date().toISOString() },
+  ...(prev.operations ?? []),
+].slice(0, 50)
 
 export const useCloudBackup = create<CloudBackupState>()(
   persist(
@@ -278,6 +308,9 @@ export const useCloudBackup = create<CloudBackupState>()(
                 cloudNew: input.remote && prev.cloudNew
                   ? { ...prev.cloudNew, at: record.at, device: record.device }
                   : prev.cloudNew,
+                operations: input.remote ? prev.operations : prependOperation(prev, {
+                  action: "backup", slot: record.slot, source: record.source, device: record.device,
+                }),
               },
             },
           }
@@ -294,7 +327,26 @@ export const useCloudBackup = create<CloudBackupState>()(
             contentRev: input.contentRev ?? prev.localRev, handled: !input.remote,
           }
           result = record
-          return { backups: { ...state.backups, [key]: { ...prev, draft: settled(prev.draft), published: record } } }
+          // 审批事件可能单独到达；补齐同次提交必然产生的草稿，保证「已发布但草稿为空」不再出现。
+          const submissionDraft: BackupRecord = prev.draft ?? {
+            slot: "draft", at: record.at, source: "企业分发提交", device: record.device,
+            summary: `${input.summary.split(" · ")[0]} · 提交发布时自动备份`, refKeys: record.refKeys,
+            eventId: nextEventId(), eventOrder: (record.eventOrder ?? 0) - 1,
+            contentRev: record.contentRev, handled: record.handled,
+          }
+          return {
+            backups: {
+              ...state.backups,
+              [key]: {
+                ...prev,
+                draft: settled(submissionDraft),
+                published: record,
+                operations: input.remote ? prev.operations : prependOperation(prev, {
+                  action: "publish", slot: record.slot, source: record.source, device: record.device,
+                }),
+              },
+            },
+          }
         })
         return result
       },
@@ -357,9 +409,16 @@ export const useCloudBackup = create<CloudBackupState>()(
               published: settled(prev.published),
               localRev: latest.contentRev,
               alignedRev: latest.contentRev,
+              operations: prependOperation(prev, {
+                action: "applyRef", slot: latest.slot, source: latest.source, device: latest.device,
+              }),
             },
           },
         }
+      }),
+      recordOperation: (key, input) => set((state) => {
+        const prev = ensure(state, key)
+        return { backups: { ...state.backups, [key]: { ...prev, operations: prependOperation(prev, input) } } }
       }),
       visibleBackup: (key) => viewOf(get().backups[key], get().demoData),
       hasUpdate: (key) => {
@@ -372,11 +431,12 @@ export const useCloudBackup = create<CloudBackupState>()(
       },
     }),
     {
-      name: "proto-cloud-backup", version: 8,
+      name: "proto-cloud-backup", version: 11,
       partialize: (state) => ({ backups: state.backups, demoData: state.demoData }),
       migrate: (persisted) => {
         // v3 及更早：判定基于 localSyncedEventId 单点，且种子数据会覆盖新演示数据。
         // v4：以最新 SEED 为唯一演示基准；用户真实操作产生的备份记录（非 seed- 事件）保留并补齐新字段。
+        // v11：为发货通知单查询补齐预置端云操作日志，保留已有真实操作记录。
         const state = (persisted ?? {}) as Partial<Pick<CloudBackupState, "backups" | "demoData">>
         const seed = structuredClone(SEED)
         const backups: Record<string, ArtifactBackup> = { ...seed }
@@ -388,6 +448,10 @@ export const useCloudBackup = create<CloudBackupState>()(
           const draft = b.draft && !isSeedEvent(b.draft.eventId) ? norm(b.draft, base.localRev) : base.draft
           const published = b.published && !isSeedEvent(b.published.eventId) ? norm(b.published, base.localRev) : base.published
           const keptReal = (b.draft && !isSeedEvent(b.draft.eventId)) || (b.published && !isSeedEvent(b.published.eventId))
+          const operations = [...(b.operations ?? [])]
+          for (const operation of base.operations ?? []) {
+            if (!operations.some((item) => item.id === operation.id)) operations.push(operation)
+          }
           backups[key] = {
             ...base,
             draft,
@@ -397,8 +461,18 @@ export const useCloudBackup = create<CloudBackupState>()(
             localRev: base.localRev,
             alignedRev: keptReal ? base.localRev : base.alignedRev,
             localBackupAt: keptReal ? b.localBackupAt : base.localBackupAt,
+            operations: b.operations || base.operations ? operations : undefined,
             ignoredEventIds: b.ignoredEventIds ?? base.ignoredEventIds,
           }
+        }
+        // v9 曾合并 Web 端与云端来源；回滚后把旧演示记录恢复为明确的来源端。
+        const normalizeDevice = (device: string): DeviceName => device === "其他客户端" ? device : "Web端"
+        for (const b of Object.values(backups)) {
+          if (b.draft) b.draft.device = normalizeDevice(b.draft.device)
+          if (b.published) b.published.device = normalizeDevice(b.published.device)
+          if (b.deleteEvent) b.deleteEvent.device = normalizeDevice(b.deleteEvent.device)
+          if (b.cloudNew) b.cloudNew.device = normalizeDevice(b.cloudNew.device)
+          b.operations = b.operations?.map((operation) => ({ ...operation, device: normalizeDevice(operation.device) }))
         }
         return { backups, demoData: state.demoData ?? true }
       },

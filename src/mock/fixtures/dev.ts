@@ -331,13 +331,13 @@ export const mcpApps: McpApp[] = [
     }),
   },
   {
-    appCode: "kdcloud_scm_stock_table", appName: "库存明细表格（其他端已删除）", appDescription: "可排序、可筛选的即时库存表格组件，支持按仓库分组折叠。", projectId: "scm-skills",
+    appCode: "kdcloud_scm_stock_table", appName: "库存明细表格（云端已删除）", appDescription: "可排序、可筛选的即时库存表格组件，支持按仓库分组折叠。", projectId: "scm-skills",
     mcpStatus: "PENDING_REVIEW", buildStatus: "success", tested: true, packageKind: "source", version: "1.0.1",
     artifacts: [
       { version: "1.0.0", createdAt: "2026-09-01T03:00:00Z", changeDesc: "首次构建" },
       { version: "1.0.1", createdAt: "2026-09-26T08:45:00Z", changeDesc: "用户手动打包" },
     ],
-    info: info("kdcloud_scm_stock_table", "库存明细表格（其他端已删除）", "即时库存表格", {
+    info: info("kdcloud_scm_stock_table", "库存明细表格（云端已删除）", "即时库存表格", {
       version: "1.0.1",
       mcpConnector: [{ type: "MCP", mcpInstanceId: "scm-inventory-service", relateTools: [{ name: "realtime_stock_query" }] }],
     }),

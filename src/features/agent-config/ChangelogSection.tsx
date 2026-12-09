@@ -1,6 +1,8 @@
 import { cx } from "@/lib/cx"
 import { useT } from "@/i18n"
 import type { Agent } from "@/mock/fixtures/dev"
+import type { ArtifactKind } from "@/stores/cloud-backup"
+import { CloudOperationLogEntries, useCloudOperations } from "@/features/cloud-backup/CloudOperationLog"
 
 type Version = Agent["changelog"]["versions"][number]
 
@@ -38,9 +40,10 @@ function VersionEntry(props: { entry: Version; latest?: boolean; publishedLabel?
   )
 }
 
-/** 版本时间线：展示待发布修改与各版本，最新版本展开，旧版本可展开查看。 */
-export function ChangelogSection(props: { changelog: Agent["changelog"]; compact?: boolean; embedded?: boolean; pendingLabel?: string; publishedLabel?: string }) {
+/** 版本时间线：展示端云操作、待发布修改与各版本，最新版本展开，旧版本可展开查看。 */
+export function ChangelogSection(props: { changelog: Agent["changelog"]; compact?: boolean; embedded?: boolean; pendingLabel?: string; publishedLabel?: string; artifactKind?: ArtifactKind; artifactId?: string }) {
   const t = useT()
+  const operations = useCloudOperations(props.artifactKind, props.artifactId)
   const pending = [...props.changelog.pending].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
   const versions = [...props.changelog.versions].reverse()
 
@@ -48,7 +51,8 @@ export function ChangelogSection(props: { changelog: Agent["changelog"]; compact
     <section aria-label={t("kcode.agentChangelog.title")}>
       {!props.embedded && <h3 className="agent-config-section-title mb-3">{t("kcode.agentChangelog.title")}</h3>}
       <div className={cx("agent-changelog", !props.embedded && "agent-config-surface")}>
-        {!pending.length && !versions.length && <div className="py-2 text-[13px] text-text-weak">{t("kcode.agentChangelog.empty")}</div>}
+        {!operations.length && !pending.length && !versions.length && <div className="py-2 text-[13px] text-text-weak">{t("kcode.agentChangelog.empty")}</div>}
+        <CloudOperationLogEntries operations={operations} />
         {pending.length > 0 && (
           <div className="changelog-entry changelog-entry-pending">
             <div className="flex flex-wrap items-center gap-2 mb-1.5">

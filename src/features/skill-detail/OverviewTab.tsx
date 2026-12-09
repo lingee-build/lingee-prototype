@@ -36,7 +36,7 @@ export function OverviewTab(props: { skill: Skill; detail: SkillDetail }) {
           <SkillScopeInfo skill={skill} />
         </div>
       </section>
-      <ChangelogSection changelog={changelog} pendingLabel="未提交修改" publishedLabel="发布版本" />
+      <ChangelogSection changelog={changelog} pendingLabel="未提交修改" publishedLabel="发布版本" artifactKind="skill" artifactId={skill.id} />
     </div>
   )
 }

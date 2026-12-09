@@ -97,7 +97,7 @@ export function CloudDemoSwitch(props: { kind: ArtifactKind }) {
 }
 
 /**
- * 产物页顶部的云端差异汇总：展示当前类型产物中「云端有更新 / 其他端已删除」的数量，
+ * 产物页顶部的云端差异汇总：展示当前类型产物中「云端有更新 / 云端已删除」的数量，
  * 支持一键应用（逐项覆盖或删除本地）与一键忽略。
  */
 export function CloudDiffSummary(props: { kind: ArtifactKind }) {

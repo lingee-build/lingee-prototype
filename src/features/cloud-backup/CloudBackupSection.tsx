@@ -204,7 +204,7 @@ export function useCloudDemoVisible() {
   return useCloudBackup((s) => s.demoData)
 }
 
-/** 卡片上的轻量提示：云端有更新（一条，不标注槽名）/ 在其他端已删除。可点开详情，可忽略 */
+/** 卡片上的轻量提示：云端有更新（一条，不标注槽名）/ 云端已删除。可点开详情，可忽略 */
 export function CloudBadge(props: { kind: ArtifactKind; id: string; onOpen: () => void; compact?: boolean }) {
   const t = useT()
   const visible = useCloudDemoVisible()
@@ -218,15 +218,17 @@ export function CloudBadge(props: { kind: ArtifactKind; id: string; onOpen: () =
   if (!visible || (!updated && !deleted)) return null
 
   const stop = (e: React.MouseEvent) => e.stopPropagation()
-  if (deleted) {
+  if (deleted && backup?.deleteEvent) {
+    const event = backup.deleteEvent
     return (
       <span className="cloud-badge cloud-badge-danger" onClick={stop}>
-        <Icon name="info" size="small" className="size-3.5" />
-        <span>{t("proto.cloud.deleteBadge")}</span>
-        {backup?.deleteEvent && !props.compact && (
-          <button type="button" className="cloud-badge-x" title={t("proto.cloud.ignore")} onClick={(e) => { stop(e); ignoreEvent(key, backup.deleteEvent!.eventId) }}>{t("proto.cloud.ignore")}</button>
+        <Icon name="cloud-upload" size="small" className="size-3.5" />
+        <Tooltip value={t("proto.cloud.updatedFrom", { at: event.at, device: event.device })} placement="top" gutter={4}>
+          <button type="button" className="cloud-badge-main" onClick={(e) => { stop(e); props.onOpen() }}>{t("proto.cloud.deleteBadge")}</button>
+        </Tooltip>
+        {!props.compact && (
+          <button type="button" className="cloud-badge-x" title={t("proto.cloud.ignore")} onClick={(e) => { stop(e); ignoreEvent(key, event.eventId) }}>{t("proto.cloud.ignore")}</button>
         )}
-        <button type="button" className="cloud-badge-x" title={t("proto.cloud.apply")} onClick={(e) => { stop(e); props.onOpen() }}>{t("proto.cloud.applyDelete")}</button>
       </span>
     )
   }
@@ -455,6 +457,7 @@ export function applyCloudRecordToLocal(kind: ArtifactKind, id: string, record: 
   const key = artifactKey(kind, id)
   const previousLocalRev = store.get(key)?.localRev ?? record.contentRev
   const artifact = findArtifact(kind, id)
+  store.recordOperation(key, { action: "apply", slot: record.slot, source: record.source, device: record.device })
   store.resolveUpdate(key, "apply", record.contentRev)
   selectedRefs.forEach((refKey) => store.applyCloudRef(refKey))
   const published = record.slot === "published"

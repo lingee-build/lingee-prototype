@@ -158,7 +158,7 @@ export const AgentConfigPanel = forwardRef<AgentConfigHandle, Props>(function Ag
       {tab === "basic" && (
         <div ref={sections} className="agent-config-sections flex-1 min-h-0 overflow-y-auto pb-5">
           <BasicInfoTab agentId={props.agent.id} form={form} set={set} readonly={readonly} displayAttempt={displayAttempt}
-            history={<ChangelogSection changelog={props.agent.changelog} />} />
+            history={<ChangelogSection changelog={props.agent.changelog} artifactKind="agent" artifactId={props.agent.id} />} />
         </div>
       )}
       {tab === "skills" && (

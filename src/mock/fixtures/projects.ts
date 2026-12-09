@@ -33,9 +33,10 @@ export const sessions: Session[] = [
   ...salesTests.map((test, index) =>
     session(test.id, "workspace", test.title, (index + 2) * MIN, { localTest: { objectId: salesTestObject } }),
   ),
-  session("ses_cloud_upload", "scm-skills", "端云协同 备份到云端与草稿备份", 6 * MIN, { unread: true }),
-  session("ses_cloud_update", "scm-skills", "端云协同 跨端更新提示与覆盖本地", 18 * MIN),
-  session("ses_cloud_lifecycle", "scm-skills", "端云协同 审批回写与跨端删除", 42 * MIN),
+  session("ses_cloud_upload", "scm-skills", "端云协同 备份到云端与草稿备份", 2 * MIN, { unread: true }),
+  session("ses_cloud_update", "scm-skills", "端云协同 跨端更新提示与覆盖本地", 4 * MIN),
+  session("ses_cloud_lifecycle", "scm-skills", "端云协同 审批回写与企业发布备份", 6 * MIN),
+  session("ses_cloud_deleted", "scm-skills", "端云协同 云端产物删除", 8 * MIN),
   session("ses_envsource", "scm-skills", "订单查询工具清单核对", 9 * MIN),
   session("ses_delivery", "scm-skills", "创建发货通知单查询技能", 12 * MIN),
   session("ses_stock", "scm-skills", "即时库存查询技能增加仓位维度", 3 * HOUR, { unread: true }),
