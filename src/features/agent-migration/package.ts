@@ -12,11 +12,25 @@ const field = (content: string, key: string) => {
   return value.replace(/^['"]|['"]$/g, "")
 }
 
+/** 读取 manifest.yaml 顶层标量字段（原型只需 name / displayName / description 等简单键值） */
+const yamlField = (content: string, key: string) => (new RegExp(`^${key}:\\s*(.*)$`, "m").exec(content)?.[1]?.trim() ?? "").replace(/^['"]|['"]$/g, "")
+
 /** 原型只保存解析后的展示数据，ZIP 内实际文件不会写入本地项目。 */
 export async function readMigrationPackage(file: File, projectId: string): Promise<Bundle> {
   if (!file.name.toLowerCase().endsWith(".zip") || file.size > 10 * 1024 * 1024) throw new Error("请选择不超过 10 MB 的 ZIP 文件。")
   let zip: JSZip
-  try { zip = await JSZip.loadAsync(file) } catch { throw new Error("无法读取 ZIP 文件，请检查文件是否损坏。") }
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer())
+  const sig = String.fromCharCode(...head)
+  if (!sig.startsWith("PK")) {
+    const kind = sig.startsWith("Rar!") ? "RAR" : sig.startsWith("7z") ? "7z" : head[0] === 0x1f && head[1] === 0x8b ? "gzip" : sig.startsWith("<") ? "网页（下载未完成或下载链接不对）" : "非 ZIP"
+    throw new Error(`该文件实际是 ${kind} 格式，只是扩展名为 .zip。请重新用 ZIP 格式压缩后上传。`)
+  }
+  try { zip = await JSZip.loadAsync(file) } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    console.error("[迁移包] JSZip 解析失败", e)
+    if (/encrypt/i.test(msg)) throw new Error("不支持带密码的 ZIP，请去掉密码后重新压缩。")
+    throw new Error(`无法读取 ZIP 文件：${msg}`)
+  }
   const entries = Object.values(zip.files).filter(f => !f.dir)
   if (entries.some(f => f.unsafeOriginalName && f.unsafeOriginalName !== f.name)) throw new Error("压缩包包含不安全的文件路径。")
   const configs = entries.filter(f => /^agents\/[^/]+\/assistant\.json$/.test(f.name))
@@ -28,25 +42,29 @@ export async function readMigrationPackage(file: File, projectId: string): Promi
   const skills: Skill[] = []
   const issues: SkillIssue[] = []
   for (const dir of skillDirs) {
+    const manifestFile = zip.file(`skills/${dir}/manifest.yaml`)
+    if (!manifestFile) throw new Error(`技能 ${dir} 缺少 manifest.yaml。`)
+    const manifest = await manifestFile.async("string")
     const md = zip.file(`skills/${dir}/SKILL.md`)
-    if (!md) throw new Error(`技能 ${dir} 缺少 SKILL.md。`)
-    const content = await md.async("string")
+    const skillMd = md ? await md.async("string") : ""
+    const get = (key: string) => yamlField(manifest, key) || field(skillMd, key)
     let meta: Partial<Skill> = {}
     const metaFile = zip.file(`skills/${dir}/prototype.json`)
     if (metaFile) { try { meta = JSON.parse(await metaFile.async("string")) as Partial<Skill> } catch { /* 可选的原型数据 */ } }
-    const name = field(content, "name") || text(meta.name) || dir
+    const name = get("name") || text(meta.name) || dir
     const id = text(meta.id) || name
-    if (!field(content, "name")) issues.push({ skillId: id, checkId: "yaml", reason: "SKILL.md 缺少 name 字段", detail: "请补充技能名称", status: "fail" })
-    if (!field(content, "description")) issues.push({ skillId: id, checkId: "yaml", reason: "SKILL.md 缺少 description 字段", detail: "请补充技能描述", status: "fail" })
-    skills.push({ id, name, displayName: text(meta.displayName) || field(content, "displayName") || name, desc: text(meta.desc) || field(content, "description"), category: text(meta.category), projectId, personalInstalled: false, enterpriseStatus: "saved", componentRef: text(meta.componentRef) || undefined })
+    if (!get("name")) issues.push({ skillId: id, checkId: "yaml", reason: "manifest.yaml 缺少 name 字段", detail: "请补充技能名称", status: "fail" })
+    if (!get("description")) issues.push({ skillId: id, checkId: "yaml", reason: "manifest.yaml 缺少 description 字段", detail: "请补充技能描述", status: "fail" })
+    skills.push({ id, name, displayName: text(meta.displayName) || get("displayName") || name, desc: text(meta.desc) || get("description"), category: text(meta.category), projectId, personalInstalled: false, enterpriseStatus: "saved", componentRef: text(meta.componentRef) || undefined })
   }
   const componentDirs = [...new Set(entries.map(f => /^mcpapps\/([^/]+)\//.exec(f.name)?.[1]).filter((x): x is string => !!x))]
   const components: McpApp[] = []
   const componentWarnings: string[] = []
   for (const dir of componentDirs) {
     const infoFile = zip.file(`mcpapps/${dir}/info.json`)
+    if (!infoFile) throw new Error(`业务组件 ${dir} 缺少 info.json。`)
     let info: Record<string, unknown> = {}
-    if (infoFile) { try { info = JSON.parse(await infoFile.async("string")) as Record<string, unknown> } catch { throw new Error(`业务组件 ${dir} 的 info.json 无法解析。`) } }
+    { try { info = JSON.parse(await infoFile.async("string")) as Record<string, unknown> } catch { throw new Error(`业务组件 ${dir} 的 info.json 无法解析。`) } }
     const code = text(info.appCode) || dir
     if (text(info.appCode) && info.appCode !== dir) throw new Error(`业务组件目录 ${dir} 与 info.json 中的 appCode 不一致。`)
     const hasSource = entries.some(f => f.name.startsWith(`mcpapps/${dir}/`) && !f.name.startsWith(`mcpapps/${dir}/dist/`) && !f.name.endsWith("info.json"))
@@ -83,6 +101,7 @@ export async function writeMigrationPackage(bundle: Bundle): Promise<Blob> {
     const dir = folder(skill.name)
     const content = skillDetailOf(skill).content
     zip.file(`skills/${dir}/SKILL.md`, content.startsWith("---") ? content : `---\nname: ${skill.name}\ndescription: ${JSON.stringify(skill.desc)}\n---\n${content}`)
+    zip.file(`skills/${dir}/manifest.yaml`, `name: ${JSON.stringify(skill.name)}\ndisplayName: ${JSON.stringify(skill.displayName)}\ndescription: ${JSON.stringify(skill.desc)}\n`)
     zip.file(`skills/${dir}/prototype.json`, JSON.stringify(skill, null, 2))
   }
   for (const app of bundle.components) zip.file(`mcpapps/${folder(app.appCode)}/info.json`, JSON.stringify({ ...app.info, appCode: app.appCode, appName: app.appName, description: app.appDescription, version: app.version }, null, 2))

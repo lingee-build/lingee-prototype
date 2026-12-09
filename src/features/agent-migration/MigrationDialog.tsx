@@ -27,6 +27,17 @@ async function checkSkill(skill: Skill): Promise<SkillIssue[]> {
   })
 }
 
+/** 迁移包无法解析时的演示数据：取一个带技能的业务智能体，换新 id 避免误覆盖演示数据 */
+function mockBundle(file: File, projectId: string): Bundle {
+  const source = devStore.agents.find(a => a.purpose === "business" && a.skills.length) ?? devStore.agents.find(a => a.purpose === "business") ?? devStore.agents[0]
+  const name = file.name.replace(/\.zip$/i, "") || source?.name || "演示智能体"
+  const base: Agent = source ? structuredClone(source) : { id: "", projectId, name, desc: "", avatar: "", status: "saved", domain: "", createdAt: new Date().toISOString(), purpose: "business", role: "", skills: [], knowledge: [], changelog: { pending: [], versions: [] } } as Agent
+  const bundle = collect({ ...base, knowledge: [] })
+  bundle.agent = { ...bundle.agent, id: `mock-${crypto.randomUUID()}`, name, projectId }
+  bundle.missing = bundle.missing.filter(m => !m.includes("知识库"))
+  return bundle
+}
+
 function collect(agent: Agent): Bundle {
   const skills: Skill[] = [], components: McpApp[] = [], missing: string[] = []
   for (const ref of agent.skills) {
@@ -77,7 +88,8 @@ export function AgentMigrationImportDialog({ onDone }: { onDone: () => void }) {
   const inspect = async () => {
     if (!file) return
     try {
-      const data = await readMigrationPackage(file, projectId)
+      // 原型演示：包解析失败也不拦截，改用 mock 数据展示预检与导入结果
+      const data = await readMigrationPackage(file, projectId).catch(e => { console.warn("[迁移包] 解析失败，使用 mock 数据", e); return mockBundle(file, projectId) })
       setBundle(data); setError(""); setChoices({}); setStep("preview")
       setChecking({ done: 0, total: data.skills.length })
       const issues = [...(data.issues ?? [])]
@@ -127,7 +139,7 @@ export function AgentMigrationImportDialog({ onDone }: { onDone: () => void }) {
   const t = useT()
   const [over, setOver] = useState(false)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
-  const take = (f?: File) => { if (!f) return; if (!f.name.toLowerCase().endsWith(".zip")) return void showToast({ variant: "warning", title: "仅支持 .zip 文件" }); setFile(f); setError("") }
+  const take = (f?: File) => { if (!f) return; setFile(f); setError("") }
   const avatar = bundle ? publicUrl(bundle.agent.avatar || pickAvatar(bundle.agent.id)) : ""
 
   // 演示切换（右键预检区域循环切换）：实际结果 → 全部通过 → 有问题；仅影响展示
@@ -191,7 +203,7 @@ export function AgentMigrationImportDialog({ onDone }: { onDone: () => void }) {
           <span className="text-[16px] font-medium text-text-strong">导入要求</span>
           <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[13px] text-text-weak">
             <li>选择 .zip 文件，每次导入一个业务智能体</li>
-            <li>需包含智能体 agents/&lt;目录&gt;/assistant.json，可选技能 skills/、业务组件 mcpapps/</li>
+            <li>需包含 agents/&lt;目录&gt;/assistant.json，可选 skills/&lt;目录&gt;/manifest.yaml、mcpapps/&lt;目录&gt;/info.json</li>
           </ul>
         </div>
         {error && <p role="alert" className="m-0 text-[13px] text-[#dc2626]">{error}</p>}
