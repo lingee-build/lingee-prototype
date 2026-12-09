@@ -202,8 +202,8 @@ export function AgentMigrationImportDialog({ onDone }: { onDone: () => void }) {
         <div className="flex flex-col gap-2">
           <span className="text-[16px] font-medium text-text-strong">导入要求</span>
           <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[13px] text-text-weak">
-            <li>选择 .zip 文件，每次导入一个业务智能体</li>
-            <li>需包含 agents/&lt;目录&gt;/assistant.json，可选 skills/&lt;目录&gt;/manifest.yaml、mcpapps/&lt;目录&gt;/info.json</li>
+            <li>每次导入一个智能体，必须包含 agents/&lt;目录&gt;/assistant.json</li>
+            <li>关联技能和业务组件可一起导入，技能需含 skills/&lt;目录&gt;/manifest.yaml，业务组件需含 mcpapps/&lt;目录&gt;/info.json</li>
           </ul>
         </div>
         {error && <p role="alert" className="m-0 text-[13px] text-[#dc2626]">{error}</p>}
