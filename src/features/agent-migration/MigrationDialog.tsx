@@ -73,9 +73,9 @@ function Contents({ bundle }: { bundle: Bundle }) {
 export function AgentMigrationExportDialog({ agent }: { agent: Agent }) {
   const dialog = useDialog(), [bundle] = useState(() => collect(agent)), [busy, setBusy] = useState(false)
   const unresolved = bundle.missing.some(x => x.includes("未获取到内容"))
-  return <Dialog title="导出业务智能体迁移包" fit className="w-[640px] !max-w-[92vw] !rounded-[24px] overflow-hidden">
+  return <Dialog title="导出业务智能体" fit className="w-[640px] !max-w-[92vw] !rounded-[24px] overflow-hidden">
     <div className="max-h-[65vh] overflow-auto px-6 pb-4"><p className="mb-4 text-[14px] text-text-weak">已扫描智能体及其关联技能、业务组件。此原型导出的是模拟数据，不包含真实资产文件。</p><Contents bundle={bundle} />{unresolved && <p className="mt-3 text-[13px] text-[#946200]">部分必需依赖未获取，导出的包不完整，请在目标环境补齐。</p>}</div>
-    <div className="flex justify-end gap-3 px-6 pb-6"><BrandButton variant="secondary" size="normal" onClick={dialog.close}>取消</BrandButton><BrandButton variant="primary" size="normal" disabled={busy} onClick={() => { setBusy(true); void download(bundle).then(dialog.close).finally(() => setBusy(false)) }}>{unresolved ? "导出不完整包" : "导出迁移包"}</BrandButton></div>
+    <div className="flex justify-end gap-3 px-6 pb-6"><BrandButton variant="secondary" size="normal" onClick={dialog.close}>取消</BrandButton><BrandButton variant="primary" size="normal" disabled={busy} onClick={() => { setBusy(true); void download(bundle).then(dialog.close).finally(() => setBusy(false)) }}>{unresolved ? "导出不完整包" : "导出"}</BrandButton></div>
   </Dialog>
 }
 

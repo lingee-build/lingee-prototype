@@ -82,8 +82,7 @@ export function AgentCardActions(props: { agent: Agent; onChanged: () => void })
               {item("test-flask", t("kcode.agentConfig.localTest"), () => void actions.localTest(agent), "localTest", true)}
               {item("cloud-test", t("kcode.agentConfig.test"), () => actions.cloudTest(agent), "test", true)}
               {item("checklist", <EvaluationLabel />, () => navigate(`/dev/agent/${encodeURIComponent(agent.id)}/evaluation`, { state: { evaluationOnboarding: true } }))}
-              {item("export", "导出", () => void actions.export(agent))}
-              {item("export", "导出迁移包", () => dialog.show(() => <AgentMigrationExportDialog agent={agent} />, undefined, { closeOnOverlayClick: false }))}
+              {item("export", "导出", () => dialog.show(() => <AgentMigrationExportDialog agent={agent} />, undefined, { closeOnOverlayClick: false }))}
               {item("submit-upload", t("kcode.agentConfig.submit"), () => actions.submit(agent), "submit")}
               </>
             )}
