@@ -110,7 +110,7 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
   ]
   const blockReason =
     tenantPending ? "租户内共享审核中"
-      : scope === "team" ? (picked.length ? undefined : "请选择发布的空间")
+      : scope === "team" ? (picked.length ? undefined : !inSpaces ? "请选择发布的空间" : status === "active" && record!.activeVersion === version ? "没有新的修改" : undefined)
       : status === "pending" ? "审核中"
       : status === "active" && record!.activeVersion === version ? "没有新的修改"
       : undefined
@@ -248,15 +248,20 @@ function SpaceSelect(props: { spaces: Array<{ id: string; name: string }>; picke
   const name = (id: string) => props.spaces.find((x) => x.id === id)?.name ?? id
   const joined = props.spaces.filter((x) => props.stateOf(x.id) === "joined").map((x) => x.name)
   const reviewing = props.spaces.filter((x) => props.stateOf(x.id) === "reviewing").map((x) => x.name)
-  const status = [joined.length ? `已加入：${joined.join("、")}` : "", reviewing.length ? `审核中：${reviewing.join("、")}` : ""].filter(Boolean).join("；")
   const toggle = (id: string) => props.setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
   return (
     <div className="mt-2 flex flex-col gap-1.5" data-testid="space-picker">
       <span className="text-[14px] font-medium text-text-strong">发布到空间<span className="ml-0.5 text-[var(--red-600,#d93026)]">*</span></span>
       <DropdownMenu open={open} onOpenChange={setOpen} placement="bottom-start">
         <DropdownMenu.Trigger className={cx("flex min-h-9 w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-[12px] border bg-transparent px-3 py-1.5 text-left", open ? "border-[#495DFF]" : "border-[var(--border-weak-base)] hover:border-[var(--border-base,#c9cdd4)]")}>
-          {props.picked.length ? props.picked.map((id) => (
-            <span key={id} className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-[var(--neutral-50)] px-2 text-[12px] text-text-strong">
+          {/* 已加入 / 审核中的空间作为固定标签，不能删除；新选的可删除 */}
+          {props.spaces.filter((x) => props.stateOf(x.id) === "joined" || props.stateOf(x.id) === "reviewing").map((x) => (
+            <span key={x.id} className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-[var(--neutral-50)] px-2 text-[12px] text-text-weak" title="已发布的空间不能取消">
+              {x.name}<span>· {props.stateOf(x.id) === "joined" ? "已加入" : "审核中"}</span>
+            </span>
+          ))}
+          {props.picked.length || joined.length || reviewing.length ? props.picked.map((id) => (
+            <span key={id} className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-[rgba(73,93,255,0.08)] px-2 text-[12px] text-[#495DFF]">
               {name(id)}
               <span role="button" aria-label={`移除${name(id)}`} className="flex cursor-pointer" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); toggle(id) }}><Icon name="close-small" size="small" /></span>
             </span>
@@ -281,7 +286,6 @@ function SpaceSelect(props: { spaces: Array<{ id: string; name: string }>; picke
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu>
-      {status && <span className="text-[12px] text-text-weak">{status}</span>}
     </div>
   )
 }

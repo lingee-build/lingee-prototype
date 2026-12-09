@@ -24,6 +24,7 @@ import { DEV_GRID, DevPageLayout } from "@/features/dev-page/DevPageLayout"
 import { useDevList } from "@/features/dev-page/use-dev-list"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { AgentCardActions } from "./AgentCardActions"
+import { AgentMigrationImportDialog } from "@/features/agent-migration/MigrationDialog"
 
 const TABS = ["all", "saved", "submitted", "published", "rejected"]
 /** 开发智能体 / 团队的状态筛选：未提交 / 审核中 / 空间发布 / 租户发布 / 已驳回 */
@@ -80,7 +81,7 @@ export function AgentDevPage() {
       onSearchChange={data.setQuery}
       onRefresh={data.refresh}
       searchPlaceholder={t("kcode.agentDev.search")}
-      addBeforeAction={purpose === "business" ? undefined : <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <DevImportDialog kind={purpose} onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton>}
+      addBeforeAction={purpose === "business" ? <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <AgentMigrationImportDialog onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton> : <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <DevImportDialog kind={purpose} onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton>}
     >
       {list.length === 0 ? (
         !data.loading && (
@@ -109,7 +110,7 @@ export function AgentDevPage() {
               </span> : undefined}
               nameExtra={isDevLike(agent) ? <Tooltip value="发起对话" placement="top"><button type="button" aria-label="发起对话" data-testid="tile-chat"
                 onClick={(e) => { e.stopPropagation(); startDev(agent.id, agent.purpose === "devTeam" ? "agentTeam" : "personal", "personal") }}
-                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent text-[#495DFF] hover:bg-[rgba(73,93,255,0.08)]"><Icon name="chat" size="small" /></button></Tooltip> : undefined}
+                className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent text-[#495DFF] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-[rgba(73,93,255,0.08)]"><Icon name="chat" size="small" /></button></Tooltip> : undefined}
               backendStatus={agent.backendStatus}
               changedTipText={(status) => t(`kcode.agentDev.changedTip.${status}`)}
               reason={isDevLike(agent) ? records.find((r) => r.agentId === agent.id && r.pending?.state === "rejected")?.pending?.reason : agent.rejectionRemark}

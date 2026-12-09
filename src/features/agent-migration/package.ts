@@ -1,0 +1,91 @@
+import JSZip from "jszip"
+import type { Agent, AgentSkill, Skill, McpApp } from "@/mock/fixtures/dev"
+import { skillDetailOf } from "@/mock/fixtures/skill-detail"
+
+export type SkillIssue = { skillId: string; checkId: string; reason: string; detail?: string; status: "fail" | "warn"; blocking?: boolean }
+export type Bundle = { agent: Agent; skills: Skill[]; components: McpApp[]; missing: string[]; issues?: SkillIssue[] }
+const text = (v: unknown) => typeof v === "string" ? v : ""
+const folder = (v: string) => v.replace(/[\\/\x00-\x1f]/g, "_") || "asset"
+const field = (content: string, key: string) => {
+  const front = /^---\s*\r?\n([\s\S]*?)\r?\n---/.exec(content)?.[1] ?? ""
+  const value = new RegExp(`^${key}:\\s*(.*)$`, "m").exec(front)?.[1]?.trim() ?? ""
+  return value.replace(/^['"]|['"]$/g, "")
+}
+
+/** 原型只保存解析后的展示数据，ZIP 内实际文件不会写入本地项目。 */
+export async function readMigrationPackage(file: File, projectId: string): Promise<Bundle> {
+  if (!file.name.toLowerCase().endsWith(".zip") || file.size > 10 * 1024 * 1024) throw new Error("请选择不超过 10 MB 的 ZIP 文件。")
+  let zip: JSZip
+  try { zip = await JSZip.loadAsync(file) } catch { throw new Error("无法读取 ZIP 文件，请检查文件是否损坏。") }
+  const entries = Object.values(zip.files).filter(f => !f.dir)
+  if (entries.some(f => f.unsafeOriginalName && f.unsafeOriginalName !== f.name)) throw new Error("压缩包包含不安全的文件路径。")
+  const configs = entries.filter(f => /^agents\/[^/]+\/assistant\.json$/.test(f.name))
+  if (configs.length !== 1) throw new Error("请在 agents/<智能体目录>/ 下提供一个 assistant.json，每次导入一个业务智能体。")
+  const agentDir = configs[0].name.split("/")[1]
+  let cfg: Record<string, unknown>
+  try { const parsed: unknown = JSON.parse(await configs[0].async("string")); if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw Error(); cfg = parsed as Record<string, unknown> } catch { throw new Error("智能体的 assistant.json 无法解析。") }
+  const skillDirs = [...new Set(entries.map(f => /^skills\/([^/]+)\//.exec(f.name)?.[1]).filter((x): x is string => !!x))]
+  const skills: Skill[] = []
+  const issues: SkillIssue[] = []
+  for (const dir of skillDirs) {
+    const md = zip.file(`skills/${dir}/SKILL.md`)
+    if (!md) throw new Error(`技能 ${dir} 缺少 SKILL.md。`)
+    const content = await md.async("string")
+    let meta: Partial<Skill> = {}
+    const metaFile = zip.file(`skills/${dir}/prototype.json`)
+    if (metaFile) { try { meta = JSON.parse(await metaFile.async("string")) as Partial<Skill> } catch { /* 可选的原型数据 */ } }
+    const name = field(content, "name") || text(meta.name) || dir
+    const id = text(meta.id) || name
+    if (!field(content, "name")) issues.push({ skillId: id, checkId: "yaml", reason: "SKILL.md 缺少 name 字段", detail: "请补充技能名称", status: "fail" })
+    if (!field(content, "description")) issues.push({ skillId: id, checkId: "yaml", reason: "SKILL.md 缺少 description 字段", detail: "请补充技能描述", status: "fail" })
+    skills.push({ id, name, displayName: text(meta.displayName) || field(content, "displayName") || name, desc: text(meta.desc) || field(content, "description"), category: text(meta.category), projectId, personalInstalled: false, enterpriseStatus: "saved", componentRef: text(meta.componentRef) || undefined })
+  }
+  const componentDirs = [...new Set(entries.map(f => /^mcpapps\/([^/]+)\//.exec(f.name)?.[1]).filter((x): x is string => !!x))]
+  const components: McpApp[] = []
+  const componentWarnings: string[] = []
+  for (const dir of componentDirs) {
+    const infoFile = zip.file(`mcpapps/${dir}/info.json`)
+    let info: Record<string, unknown> = {}
+    if (infoFile) { try { info = JSON.parse(await infoFile.async("string")) as Record<string, unknown> } catch { throw new Error(`业务组件 ${dir} 的 info.json 无法解析。`) } }
+    const code = text(info.appCode) || dir
+    if (text(info.appCode) && info.appCode !== dir) throw new Error(`业务组件目录 ${dir} 与 info.json 中的 appCode 不一致。`)
+    const hasSource = entries.some(f => f.name.startsWith(`mcpapps/${dir}/`) && !f.name.startsWith(`mcpapps/${dir}/dist/`) && !f.name.endsWith("info.json"))
+    const hasDist = entries.some(f => f.name.startsWith(`mcpapps/${dir}/dist/`))
+    if (!hasSource && !hasDist) componentWarnings.push(`业务组件 ${code} 未发现源码或构建产物，需补齐文件`)
+    components.push({ appCode: code, appName: text(info.appName) || code, appDescription: text(info.description), projectId, mcpStatus: "", buildStatus: null, tested: false, packageKind: hasSource ? "source" : hasDist ? "dist" : null, version: text(info.version) || "", artifacts: [], info })
+  }
+  const refs: AgentSkill[] = Array.isArray(cfg.skills) ? cfg.skills.flatMap((item): AgentSkill[] => {
+    const ref = typeof item === "string" ? { skillName: item } : item && typeof item === "object" ? item as Record<string, unknown> : {}
+    const name = text(ref.skillName) || text(ref.name)
+    if (!name) return []
+    const skill = skills.find(s => s.name === name || s.id === text(ref.id))
+    return [{ id: skill?.id || name, name: skill?.displayName || text(ref.displayName) || name, skillName: name, desc: skill?.desc || text(ref.desc), builtin: ref.builtin === true, source: ref.source === "marketplace" || ref.source === "cloud" || !!ref.skillId ? "marketplace" : "local" }]
+  }) : []
+  const missing: string[] = [...componentWarnings]
+
+  skills.forEach(s => { if (s.componentRef && !components.some(c => c.appCode === s.componentRef)) missing.push(`技能 ${s.displayName} → 业务组件 ${s.componentRef}（包内未找到）`) })
+  if (Array.isArray(cfg.knowledge) && cfg.knowledge.length) missing.push(`知识关联 ${cfg.knowledge.length} 项（需重新绑定）`)
+  if (!zip.file(`agents/${agentDir}/agent.yaml`)) missing.push("缺少 agent.yaml，需检查智能体交付配置")
+  if (!zip.file(`agents/${agentDir}/agent.md`)) missing.push("缺少 agent.md，需检查角色配置")
+
+  const md = zip.file(`agents/${agentDir}/agent.md`)
+  const agent: Agent = { id: agentDir, projectId, name: text(cfg.displayName) || text(cfg.name) || agentDir, desc: text(cfg.description) || text(cfg.desc), avatar: "/avatar-agent-1.png", status: "saved", domain: text(cfg.domain), createdAt: new Date().toISOString(), purpose: "business", role: text(cfg.role) || (md ? await md.async("string") : ""), skills: refs, knowledge: [], changelog: { pending: [], versions: [] } }
+  return { agent, skills, components, missing, issues }
+}
+
+export async function writeMigrationPackage(bundle: Bundle): Promise<Blob> {
+  const zip = new JSZip(), agentDir = folder(bundle.agent.id)
+  zip.file(`agents/${agentDir}/assistant.json`, JSON.stringify(bundle.agent, null, 2))
+  zip.file(`agents/${agentDir}/agent.md`, bundle.agent.role || "")
+  zip.file(`agents/${agentDir}/agent.yaml`, `name: ${JSON.stringify(bundle.agent.id)}\ndisplayName: ${JSON.stringify(bundle.agent.name)}\ndescription: ${JSON.stringify(bundle.agent.desc)}\n`)
+  zip.file(`agents/${agentDir}/yaml-i18n/zh-CN.txt`, "# 原型演示数据\n")
+  for (const skill of bundle.skills) {
+    const dir = folder(skill.name)
+    const content = skillDetailOf(skill).content
+    zip.file(`skills/${dir}/SKILL.md`, content.startsWith("---") ? content : `---\nname: ${skill.name}\ndescription: ${JSON.stringify(skill.desc)}\n---\n${content}`)
+    zip.file(`skills/${dir}/prototype.json`, JSON.stringify(skill, null, 2))
+  }
+  for (const app of bundle.components) zip.file(`mcpapps/${folder(app.appCode)}/info.json`, JSON.stringify({ ...app.info, appCode: app.appCode, appName: app.appName, description: app.appDescription, version: app.version }, null, 2))
+  zip.file("README.txt", "Build 原型演示数据，不包含真实源码、附件或凭据，不能用于生产迁移。")
+  return zip.generateAsync({ type: "blob" })
+}

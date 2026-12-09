@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router"
 import { EvaluationLabel } from "@/features/evaluation/EvaluationPanel"
-import { DropdownMenu, Icon, type IconName } from "@/ui"
+import { DropdownMenu, Icon, useDialog, type IconName } from "@/ui"
+import { AgentMigrationExportDialog } from "@/features/agent-migration/MigrationDialog"
 import { useT } from "@/i18n"
 import type { Agent } from "@/mock/fixtures/dev"
 import { DOT_BUTTON } from "@/features/dev-page/DevPageLayout"
@@ -21,6 +22,7 @@ const Spinner = () => (
  */
 export function AgentCardActions(props: { agent: Agent; onChanged: () => void }) {
   const t = useT()
+  const dialog = useDialog()
   const navigate = useNavigate()
   const { agent } = props
   const [open, setOpen] = useState(false)
@@ -81,6 +83,7 @@ export function AgentCardActions(props: { agent: Agent; onChanged: () => void })
               {item("cloud-test", t("kcode.agentConfig.test"), () => actions.cloudTest(agent), "test", true)}
               {item("checklist", <EvaluationLabel />, () => navigate(`/dev/agent/${encodeURIComponent(agent.id)}/evaluation`, { state: { evaluationOnboarding: true } }))}
               {item("export", "导出", () => void actions.export(agent))}
+              {item("export", "导出迁移包", () => dialog.show(() => <AgentMigrationExportDialog agent={agent} />, undefined, { closeOnOverlayClick: false }))}
               {item("submit-upload", t("kcode.agentConfig.submit"), () => actions.submit(agent), "submit")}
               </>
             )}

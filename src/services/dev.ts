@@ -47,6 +47,12 @@ export const agentService = {
     store.agents = [agent, ...store.agents]
     return latency(agent, 300)
   },
+  /** 将已安装资产的当前配置转为独立草稿，编码和更新记录属于新资产。 */
+  customize(sourceId: string, input: Pick<Agent, "name" | "desc" | "purpose" | "role"> & Partial<Agent>) {
+    const id = `agent-${crypto.randomUUID()}`
+    const summary = `基于已添加的智能体（编码：${sourceId}）进行个性化定制，转为自主维护的开发智能体（编码：${id}）。`
+    return this.create({ ...structuredClone(input), id, changelog: { pending: [{ createdAt: new Date().toISOString(), operator: currentDisplayName(), summary }], versions: [] } })
+  },
   /** 保存配置面板的改动：本地标成「已编辑未提交」，并把改动摘要记进待发布列表 */
   save(id: string, patch: Partial<Agent>, changes: string[]) {
     const now = new Date().toISOString()

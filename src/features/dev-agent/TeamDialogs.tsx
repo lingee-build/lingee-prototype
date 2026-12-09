@@ -138,7 +138,7 @@ export function TeamDetailDialog(props: { agent: Agent; initialTab?: string; onC
 /** 编辑页右侧：只读展示，与详情一致 */
 export function TeamConfigView(props: { agent: Agent }) {
   const records = useDevAgents((s) => s.records)
-  return <TeamView m={teamModelOf(props.agent, devVersion(records, props.agent.id))} status={<DevStatusTag id={props.agent.id} />} evaluation={<TeamEvalPanel agent={props.agent} />} />
+  return <TeamView hideHead m={teamModelOf(props.agent, devVersion(records, props.agent.id))} evaluation={<TeamEvalPanel agent={props.agent} />} />
 }
 
 const OUTPUTS: Record<string, string> = {

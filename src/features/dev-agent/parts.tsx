@@ -75,7 +75,11 @@ export function DevStatusTag(props: { id: string; withVersion?: boolean }) {
   return (
     <span className="flex shrink-0 items-center gap-1 whitespace-nowrap" data-testid="dev-status-tag" title={reason ? `驳回原因：${reason}` : undefined}>
       {props.withVersion && <DevVersionTag id={props.id} />}
-      <Tag type={DEV_LIFECYCLE_TAG[st]} style={{ whiteSpace: "nowrap", flexShrink: 0 }}>{DEV_LIFECYCLE_LABEL[st]}</Tag>
+      {/* 样式同业务智能体状态标签：灰色，驳回为红色并带提示图标 */}
+      <Tag type={st === "rejected" ? "error" : "normal"} className="whitespace-nowrap shrink-0">
+        {st === "rejected" && <Icon name="info" className="size-4 text-[var(--danger-600)] mr-1 inline-block" />}
+        {DEV_LIFECYCLE_LABEL[st]}
+      </Tag>
     </span>
   )
 }
