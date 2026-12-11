@@ -179,14 +179,40 @@ export function BasicTool(props: BasicToolProps) {
   let collapsibleEl: HTMLElement | undefined
   let mirrorContainer: HTMLElement | undefined
   const [mirror, setMirror] = createStore({ stuck: false, top: 0, left: 0, width: 0, bg: "" })
-  
+
+  // rAF 兜底：现有 scroll/resize/ResizeObserver 只能覆盖"有事件"的布局变化。但卡片在吸顶期间
+  // 若发生"无 scroll/resize 的回流"（如虚拟列表 overflow-anchor:none 下上方内容回流），或该卡片
+  // 随 AI 编辑而重渲染、使一次性绑定的 ResizeObserver 落在被替换掉的死节点上，updateMirror 就
+  // 不再被调用，镜像冻结、与真实卡片脱节。此处在吸顶期间每帧重采样兜底，收起/不再吸顶即停。
+  let mirrorRaf: number | undefined
+  let lastCloneText: string | undefined
+  const stopMirrorRaf = () => {
+    if (mirrorRaf === undefined) return
+    cancelAnimationFrame(mirrorRaf)
+    mirrorRaf = undefined
+  }
+  const tickMirror = () => {
+    mirrorRaf = undefined
+    if (!props.stickyTrigger || !open()) return
+    updateMirror() // 内部在仍吸顶时会再次 ensureMirrorRaf 续帧
+  }
+  const ensureMirrorRaf = () => {
+    if (mirrorRaf !== undefined) return
+    if (!props.stickyTrigger || !open() || !mirror.stuck) return
+    mirrorRaf = requestAnimationFrame(tickMirror)
+  }
+  onCleanup(stopMirrorRaf)
+
   const updateMirror = () => {
     if (!props.stickyTrigger || !triggerEl) return
     if (!open()) {
       if (mirror.stuck) setMirror("stuck", false)
       mirrorContainer?.replaceChildren()
+      lastCloneText = undefined
+      stopMirrorRaf()
       return
     }
+    const wasStuck = mirror.stuck
     const rect = triggerEl.getBoundingClientRect()
     // 使用外层 .tool-collapsible（含 border + padding）的 rect 计算左偏移和宽度，
     // 这样镜像宽度与外层卡片 border box 对齐，而不是仅跟随内层 trigger 内容宽度。
@@ -210,9 +236,21 @@ export function BasicTool(props: BasicToolProps) {
       width: outerRect.width,
       bg,
     })
+    // 吸顶期间启动 rAF 兜底续帧（覆盖无事件回流 / ResizeObserver 死节点场景）。
+    if (stuck) ensureMirrorRaf()
     if (!mirrorContainer) return
-    if (stuck) mirrorContainer.replaceChildren(triggerEl.cloneNode(true))
-    else mirrorContainer.replaceChildren()
+    // 克隆收敛：仅在吸顶切换或 trigger 文案变化（如 pending 进度文字）时重建镜像内容，
+    // 避免 rAF 每帧 cloneNode 造成 DOM churn 与镜像内动画（TextShimmer）反复重启。
+    if (stuck) {
+      const text = triggerEl.textContent ?? ""
+      if (!wasStuck || text !== lastCloneText) {
+        mirrorContainer.replaceChildren(triggerEl.cloneNode(true))
+        lastCloneText = text
+      }
+    } else if (wasStuck) {
+      mirrorContainer.replaceChildren()
+      lastCloneText = undefined
+    }
   }
 
   createEffect(

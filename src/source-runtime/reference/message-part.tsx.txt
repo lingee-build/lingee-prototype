@@ -16,6 +16,7 @@ import {
 import { createStore } from "solid-js/store"
 import stripAnsi from "strip-ansi"
 import { Dynamic } from "solid-js/web"
+import { McpAppPart } from "./mcp-app-part"
 import {
   AgentPart,
   AssistantMessage,
@@ -29,7 +30,6 @@ import {
   UserMessage,
   Todo,
   QuestionAnswer,
-  QuestionInfo,
 } from "@opencode-ai/sdk/v2"
 import { useData } from "../context"
 import { useFileComponent } from "../context/file"
@@ -64,6 +64,8 @@ import { split as splitRenderBlocks } from "./render-block"
 import { RenderCard } from "./render-card"
 import { inlineToolPartCards, projectToolPresentationCards, tailDeliveryCards } from "./tool-presentation"
 import {
+  turnProcessPolicy,
+  turnProcessOpen,
   agentTitle,
   segmentedFinalResponseTextPartIDs,
   getDocumentTitle,
@@ -159,7 +161,6 @@ export interface MessageProps {
   showReasoningSummaries?: boolean
   onShare?: () => void
   onCardClick?: (kind: string, config: Record<string, string>) => void
-  isLocalTestCardDisabled?: (kind: string, config: Record<string, string>) => boolean
 }
 
 export type SessionAction = (input: { sessionID: string; messageID: string }) => Promise<void> | void
@@ -174,6 +175,10 @@ export type UserActions = {
    * 新轮，让模型接着上次处推进，避免"重试"重跑同样超时。
    */
   continue?: SessionAction
+  /** 重试等待横幅的「取消」：中止正在等待自动重试的轮次（session 级 abort）。 */
+  abortRetry?: SessionAction
+  /** 重试等待横幅的「继续重试」：跳过倒计时，立即重新发起本轮。 */
+  retryNow?: SessionAction
   /** 标题「已编辑 个文件」入口：展开审查面板并查看本轮全部变更（不指定具体文件）。 */
   openReview?: SessionAction
   /** 单个文件行入口：展开审查面板并打开该文件。 */
@@ -192,6 +197,7 @@ export interface MessagePartProps {
   compactToolRow?: boolean
   defaultOpen?: boolean
   processView?: boolean
+  compacted?: boolean
   singleStep?: boolean
   autoOpenWhenSingle?: boolean
   showAssistantCopyPartID?: string | null
@@ -202,7 +208,6 @@ export interface MessagePartProps {
   onRegenerate?: () => void
   onShare?: () => void
   onCardClick?: (kind: string, config: Record<string, string>) => void
-  isLocalTestCardDisabled?: (kind: string, config: Record<string, string>) => boolean
   imageAttachments?: ToolAttachment[]
   // 工具结构化展示投影出的卡片（例如专家阶段卡），键为 `${messageID}:${partID}`；null 表示被合并到更早的卡片。
   toolPresentationCards?: ReadonlyMap<string, Record<string, string> | null>
@@ -362,7 +367,7 @@ function PacedMarkdown(props: {
   text: string
   cacheKey: string
   streaming: boolean
-  onFilePath?: (path: string) => void
+  onFilePath?: (path: string, deliveryDirectory?: string, lines?: { start: number; end: number }) => void
 }) {
   const value = createPacedValue(
     () => props.text,
@@ -770,7 +775,7 @@ function stageParts(parts: { messageID: string; part: PartType }[]) {
     }
 
     // 子 Agent 使用独立卡片展示，不能并入普通工具阶段。
-    if (item.part.type === "tool" && !isAgentToolPart(item.part)) {
+    if (item.part.type === "tool" && !isAgentToolPart(item.part) && !hasRenderCardPresentation(item.part)) {
       if (refs.length === 0) key = `tool_stage:${item.messageID}:${item.part.id}`
       refs.push(...thinking)
       thinking = []
@@ -854,9 +859,9 @@ function mergeReasoningParts(parts: (PartType | undefined)[]) {
 function ReasoningRunDisplay(props: {
   parts: (PartType | undefined)[]
   message: AssistantMessage
+  compacted?: boolean
   showAssistantCopyPartID?: string | null
   onCardClick?: (kind: string, config: Record<string, string>) => void
-  isLocalTestCardDisabled?: (kind: string, config: Record<string, string>) => boolean
 }) {
   const merged = createMemo(
     () => mergeReasoningParts(props.parts),
@@ -869,9 +874,9 @@ function ReasoningRunDisplay(props: {
       <Part
         part={merged()!}
         message={props.message}
+        compacted={props.compacted}
         showAssistantCopyPartID={props.showAssistantCopyPartID}
         onCardClick={props.onCardClick}
-        isLocalTestCardDisabled={props.isLocalTestCardDisabled}
       />
     </Show>
   )
@@ -946,29 +951,21 @@ function TurnProcessGroup(props: {
   working?: boolean
   completed?: boolean
   failed?: boolean
+  policy: "pending" | "preserve" | "collapse"
+  keepOpen?: boolean
   turnDurationMs?: number
   blockStartMs?: number
   blockEndMs?: number
   children: JSX.Element
 }) {
   const i18n = useI18n()
-  const [open, setOpen] = createSignal(!props.completed)
+  const policy = () => (!props.completed ? "pending" : props.keepOpen ? "preserve" : props.policy)
+  const [open, setOpen] = createSignal(policy() !== "collapse")
   const handleOpenChange = (value: boolean) => {
     if (!props.completed) return
     setOpen(value)
   }
-  createEffect(
-    on(
-      () => !!props.completed,
-      (completed, previous) => {
-        if (!completed) {
-          setOpen(true)
-          return
-        }
-        if (previous === false) setOpen(false)
-      },
-    ),
-  )
+  createEffect(on(policy, (value, previous) => setOpen((open) => turnProcessOpen(open, value, previous))))
   const [tick, setTick] = createSignal(0)
   const [finalMs, setFinalMs] = createSignal<number | undefined>(undefined)
   createEffect(() => {
@@ -1034,6 +1031,7 @@ function TurnProcessGroup(props: {
 
 export function AssistantParts(props: {
   messages: AssistantMessage[]
+  compacted?: boolean
   showAssistantCopyPartID?: string | null
   turnDurationMs?: number
   turnCredits?: number | null
@@ -1047,7 +1045,6 @@ export function AssistantParts(props: {
   onRegenerate?: () => void
   onShare?: () => void
   onCardClick?: (kind: string, config: Record<string, string>) => void
-  isLocalTestCardDisabled?: (kind: string, config: Record<string, string>) => boolean
   getParts?: (messageID: string) => PartType[] | undefined
 }) {
   const data = useData()
@@ -1057,13 +1054,13 @@ export function AssistantParts(props: {
   const part = createMemo(
     () =>
       new Map(
-        props.messages.map((message) => [message.id, index(list(data.store.part?.[message.id], emptyParts))] as const),
+        props.messages.map((message) => [message.id, index(list(resolveMessageParts(message.id, props.getParts, data.store.part?.[message.id]), emptyParts))] as const),
       ),
   )
 
   const flattened = createMemo(() => {
     const parts = props.messages.flatMap((message) =>
-      list(data.store.part?.[message.id], emptyParts).map((part) => ({
+      list(resolveMessageParts(message.id, props.getParts, data.store.part?.[message.id]), emptyParts).map((part) => ({
           messageID: message.id,
           part,
         })),
@@ -1078,9 +1075,22 @@ export function AssistantParts(props: {
   // 回合收起后卡片仍在折叠头外可见；kdexpert 阶段卡不在其中（仍内联在所属工具 part）。
   const tailCards = createMemo(() => tailDeliveryCards(toolPresentationCards()))
   const allParts = createMemo(() => flattened().map((item) => item.part))
+  const appParts = createMemo(() => new Map(
+    allParts()
+      .filter((part): part is ToolPart => {
+        if (part.type !== "tool") return false
+        if (part.state.metadata?.mcpAppReadonly === true) return true
+        if (part.state.status === "completed") return !!part.state.metadata.mcpApp
+        const app = part.state.metadata?.mcpApp
+        return (part.state.status === "pending" || part.state.status === "running") &&
+          typeof app === "object" && app !== null && "streaming" in app && app.streaming === true
+      })
+      .map((part) => [part.id, part] as const),
+  ))
+  const appIDs = createMemo(() => [...appParts().keys()], [], { equals: same })
   const turnImageAttachments = createMemo(() =>
     allParts()
-      .filter((p): p is ToolPart => p.type === "tool" && p.state.status === "completed")
+      .filter((p): p is ToolPart => p.type === "tool" && (p.tool === "generate_image" || p.tool === "edit_image") && p.state.status === "completed")
       .flatMap((p) => (p.state as { attachments?: ToolAttachment[] } | undefined)?.attachments ?? [])
       .filter((a) => a.mime.startsWith("image/")),
   )
@@ -1165,6 +1175,8 @@ export function AssistantParts(props: {
         <TurnProcessGroup
           working={props.working}
           completed={completed()}
+          policy={turnProcessPolicy(props.messages, props.compacted)}
+          keepOpen={[...toolPresentationCards().values()].some((card) => card?.kind === "kdexpert")}
           failed={failed()}
           turnDurationMs={props.turnDurationMs}
           blockStartMs={blockStartMs()}
@@ -1204,6 +1216,7 @@ export function AssistantParts(props: {
                       <Show when={items().length > 0}>
                         <ToolStageGroup
                           stageKey={entryAccessor().key}
+                          toolPresentationCards={toolPresentationCards()}
                           items={items()}
                           busy={busy()}
                           working={props.working}
@@ -1220,7 +1233,6 @@ export function AssistantParts(props: {
                           onRegenerate={props.onRegenerate}
                           onShare={props.onShare}
                           onCardClick={props.onCardClick}
-                          isLocalTestCardDisabled={props.isLocalTestCardDisabled}
                         />
                       </Show>
                     )
@@ -1244,7 +1256,9 @@ export function AssistantParts(props: {
                         <Show when={item()}>
                           <Part
                             part={item()!}
+                            toolPresentationCards={toolPresentationCards()}
                             message={message()!}
+                            compacted={props.compacted}
                             showAssistantCopyPartID={inlineCopyPartID()}
                             turnDurationMs={props.turnDurationMs}
                             defaultOpen={partDefaultOpen(
@@ -1255,7 +1269,6 @@ export function AssistantParts(props: {
                             onRegenerate={props.onRegenerate}
                             onShare={props.onShare}
                             onCardClick={props.onCardClick}
-                            isLocalTestCardDisabled={props.isLocalTestCardDisabled}
                           />
                         </Show>
                       </Show>
@@ -1277,9 +1290,9 @@ export function AssistantParts(props: {
                         <ReasoningRunDisplay
                           parts={merged()?.parts ?? []}
                           message={merged()?.message as AssistantMessage}
+                          compacted={props.compacted}
                           showAssistantCopyPartID={inlineCopyPartID()}
                           onCardClick={props.onCardClick}
-                          isLocalTestCardDisabled={props.isLocalTestCardDisabled}
                         />
                       </Show>
                     )
@@ -1291,6 +1304,13 @@ export function AssistantParts(props: {
         }}
       </Index>
       </TurnProcessGroup>
+      </Show>
+      <Show when={appIDs().length}>
+        <div data-slot="turn-mcp-apps">
+          <For each={appIDs()}>
+            {(id) => <McpAppPart part={appParts().get(id)!} render={data.mcpApp} />}
+          </For>
+        </div>
       </Show>
       <For each={finalTextParts()}>
         {(item, idx) => (
@@ -1305,7 +1325,6 @@ export function AssistantParts(props: {
             onRegenerate={props.onRegenerate}
             onShare={props.onShare}
             onCardClick={props.onCardClick}
-            isLocalTestCardDisabled={props.isLocalTestCardDisabled}
             imageAttachments={turnImageAttachments()}
             tailCards={idx() === finalTextParts().length - 1 ? tailCards() : undefined}
           />
@@ -1318,7 +1337,6 @@ export function AssistantParts(props: {
             <RenderCard
               kind={card.kind}
               config={card}
-              localTestDisabled={props.isLocalTestCardDisabled?.(card.kind, card)}
               onCardClick={props.onCardClick}
             />
           )}
@@ -1425,6 +1443,7 @@ function ToolStageStatusRow(props: {
 
 function ToolStageGroup(props: {
   stageKey: string
+  toolPresentationCards?: ReadonlyMap<string, Record<string, string> | null>
   items: StageItem[]
   busy?: boolean
   working?: boolean
@@ -1437,7 +1456,6 @@ function ToolStageGroup(props: {
   onRegenerate?: () => void
   onShare?: () => void
   onCardClick?: (kind: string, config: Record<string, string>) => void
-  isLocalTestCardDisabled?: (kind: string, config: Record<string, string>) => boolean
 }) {
   const i18n = useI18n()
   const emptyTools: ToolPart[] = []
@@ -1560,6 +1578,7 @@ function ToolStageGroup(props: {
                               {(item) => (
                                 <Part
                                   part={item.part}
+                                  toolPresentationCards={props.toolPresentationCards}
                                   message={item.message}
                                   compactToolRow
                                   showAssistantCopyPartID={props.showAssistantCopyPartID}
@@ -1573,7 +1592,6 @@ function ToolStageGroup(props: {
                                   onRegenerate={props.onRegenerate}
                                   onShare={props.onShare}
                                   onCardClick={props.onCardClick}
-                                  isLocalTestCardDisabled={props.isLocalTestCardDisabled}
                                 />
                               )}
                             </For>
@@ -1592,6 +1610,7 @@ function ToolStageGroup(props: {
                             <Show when={item()}>
                               <Part
                                 part={item()?.part as PartType}
+                                toolPresentationCards={props.toolPresentationCards}
                                 message={item()?.message as AssistantMessage}
                                 compactToolRow
                                 showAssistantCopyPartID={props.showAssistantCopyPartID}
@@ -1605,7 +1624,6 @@ function ToolStageGroup(props: {
                                 onRegenerate={props.onRegenerate}
                                 onShare={props.onShare}
                                 onCardClick={props.onCardClick}
-                                isLocalTestCardDisabled={props.isLocalTestCardDisabled}
                               />
                             </Show>
                           )
@@ -1628,7 +1646,6 @@ function ToolStageGroup(props: {
                                 message={merged()?.message as AssistantMessage}
                                 showAssistantCopyPartID={props.showAssistantCopyPartID}
                                 onCardClick={props.onCardClick}
-                                isLocalTestCardDisabled={props.isLocalTestCardDisabled}
                               />
                             </Show>
                           )
@@ -1697,7 +1714,6 @@ export function Message(props: MessageProps) {
               showAssistantCopyPartID={props.showAssistantCopyPartID}
               showReasoningSummaries={props.showReasoningSummaries}
               onCardClick={props.onCardClick}
-              isLocalTestCardDisabled={props.isLocalTestCardDisabled}
             />
           </Match>
         </Switch>
@@ -1712,7 +1728,6 @@ export function AssistantMessageDisplay(props: {
   showAssistantCopyPartID?: string | null
   showReasoningSummaries?: boolean
   onCardClick?: (kind: string, config: Record<string, string>) => void
-  isLocalTestCardDisabled?: (kind: string, config: Record<string, string>) => boolean
 }) {
   const part = createMemo(() => index(props.parts))
   const flattened = createMemo(() =>
@@ -1768,7 +1783,7 @@ export function AssistantMessageDisplay(props: {
 
                   return (
                     <Show when={items().length > 0}>
-                      <ToolStageGroup stageKey={entryAccessor().key} items={items()} onCardClick={props.onCardClick} isLocalTestCardDisabled={props.isLocalTestCardDisabled} />
+                      <ToolStageGroup stageKey={entryAccessor().key} items={items()} onCardClick={props.onCardClick} />
                     </Show>
                   )
                 })()}
@@ -1790,7 +1805,6 @@ export function AssistantMessageDisplay(props: {
                       autoOpenWhenSingle={canInlineSingle(item()!)}
                       showAssistantCopyPartID={props.showAssistantCopyPartID}
                       onCardClick={props.onCardClick}
-                      isLocalTestCardDisabled={props.isLocalTestCardDisabled}
                     />
                   </Show>
                 )
@@ -1810,7 +1824,6 @@ export function AssistantMessageDisplay(props: {
                       message={merged()?.message as AssistantMessage}
                       showAssistantCopyPartID={props.showAssistantCopyPartID}
                       onCardClick={props.onCardClick}
-                      isLocalTestCardDisabled={props.isLocalTestCardDisabled}
                     />
                   </Show>
                 )
@@ -1824,11 +1837,15 @@ export function AssistantMessageDisplay(props: {
         <div data-component="assistant-message-attachments" style={{ display: "flex", "flex-wrap": "wrap", gap: "12px", "margin-top": "8px" }}>
           <For each={messageImageAttachments()}>
             {(img) => (
-              <img
-                src={img.url}
-                alt={img.filename ?? "Generated image"}
-                style={{ "max-width": "100%", "border-radius": "8px" }}
-              />
+              <WatermarkedUrl url={img.url} filename={img.filename}>
+                {(url) => (
+                  <img
+                    src={url()}
+                    alt={img.filename ?? "Generated image"}
+                    style={{ "max-width": "100%", "border-radius": "8px" }}
+                  />
+                )}
+              </WatermarkedUrl>
             )}
           </For>
         </div>
@@ -1910,6 +1927,12 @@ export function UserMessageDisplay(props: {
   const appContextAppName = createMemo(() => {
     const part = props.parts?.find((p) => p.type === "text" && (p as TextPart).metadata?.appContext) as TextPart | undefined
     return ((part?.metadata as { appName?: string } | undefined)?.appName) ?? ""
+  })
+  // 发送时快照的 ERP 环境名（主 text part metadata.envName，见 build-request-parts）：
+  // 时间线技能 pill 只读回显发送当刻的环境，切换环境不回溯旧消息
+  const promptEnvName = createMemo(() => {
+    const part = props.parts?.find((p) => p.type === "text" && (p as TextPart).metadata?.envName) as TextPart | undefined
+    return ((part?.metadata as { envName?: string } | undefined)?.envName) ?? ""
   })
   const compact = createMemo(() => {
     if (skills().length === 0) return text()
@@ -2215,6 +2238,7 @@ export function UserMessageDisplay(props: {
                         skills={skills()}
                         skillDetail={skillDetail()}
                         appName={appContextAppName()}
+                        env={promptEnvName()}
                         references={inlineFiles()}
                         originAgentMentions={originAgentMentions()}
                         rules={ruleRefs()}
@@ -2257,6 +2281,7 @@ export function UserMessageDisplay(props: {
               <Show when={props.actions?.revert}>
                 <Tooltip value={i18n.t("ui.message.revertMessage")} placement="top" gutter={4}>
                   <IconButton
+                    data-diag-action="session.regenerate"
                     icon="reset"
                     size="normal"
                     variant="ghost"
@@ -2364,7 +2389,7 @@ const SKILL_DISPLAY_NAME_PATTERN = new RegExp(
 const replaceSkillDisplayNames = (text: string): string =>
   text.replace(SKILL_DISPLAY_NAME_PATTERN, (name) => SKILL_DISPLAY_NAMES[name] ?? name)
 
-function SkillPill(props: { text: string; detail?: string; app?: string; iconName?: Parameters<typeof Icon>[0]["name"] }) {
+function SkillPill(props: { text: string; detail?: string; app?: string; env?: string; iconName?: Parameters<typeof Icon>[0]["name"] }) {
   return (
     <Tooltip
       placement="top-start"
@@ -2380,11 +2405,17 @@ function SkillPill(props: { text: string; detail?: string; app?: string; iconNam
       }
     >
       <span data-slot="user-message-skill">
-        <Icon name={props.iconName ?? "skill-bolt"} size="small" class="shrink-0 text-[#2970FF]" />
+        <Icon name={props.iconName ?? "skill-bolt"} size="small" class="shrink-0 text-[var(--skill-pill-icon)]" />
         <span data-slot="user-message-skill-label">{props.text}</span>
+        <Show when={props.env}>
+          <span aria-hidden="true" class="inline-block w-px h-3.5 bg-[var(--skill-pill-divider-bg,var(--primary-200,rgba(0,0,0,0.1)))] shrink-0 mx-1" />
+          <span class="text-[var(--skill-pill-app-text,var(--neutral-800))] truncate max-w-[140px]" title={props.env}>{props.env}</span>
+        </Show>
         <Show when={props.app}>
           <span aria-hidden="true" class="inline-block w-px h-3.5 bg-[var(--skill-pill-divider-bg,var(--primary-200,rgba(0,0,0,0.1)))] shrink-0 mx-1" />
-          <span class="text-[var(--skill-pill-app-text,var(--neutral-800))] truncate max-w-[140px]">{props.app}</span>
+          <span class="text-[var(--skill-pill-app-text,var(--neutral-800))] truncate max-w-[140px]" title={props.app}>
+            {props.app}
+          </span>
         </Show>
       </span>
     </Tooltip>
@@ -2460,6 +2491,7 @@ function SkillInlineText(props: {
   skills: AgentPart[]
   skillDetail?: string
   appName?: string
+  env?: string
   references: FilePart[]
   originAgentMentions: OriginAgentMention[]
   rules?: RuleRef[]
@@ -2516,6 +2548,7 @@ function SkillInlineText(props: {
                 text={SKILL_DISPLAY_NAMES[segment.skill!.name] ?? segment.skill!.name}
                 detail={props.skillDetail}
                 app={COSMIC_APP_SKILLS.has(segment.skill!.name) ? props.appName : undefined}
+                env={COSMIC_APP_SKILLS.has(segment.skill!.name) ? props.env : undefined}
                 iconName={SKILL_ICON_NAME_MAP[segment.skill!.name]}
               />
             }
@@ -2545,6 +2578,7 @@ export function Part(props: MessagePartProps) {
           singleStep={props.singleStep}
           autoOpenWhenSingle={props.autoOpenWhenSingle}
           defaultOpen={props.defaultOpen}
+          compacted={props.compacted}
           showAssistantCopyPartID={props.showAssistantCopyPartID}
           turnDurationMs={props.turnDurationMs}
           turnCredits={props.turnCredits}
@@ -2553,7 +2587,6 @@ export function Part(props: MessagePartProps) {
           onRegenerate={props.onRegenerate}
           onShare={props.onShare}
           onCardClick={props.onCardClick}
-          isLocalTestCardDisabled={props.isLocalTestCardDisabled}
           imageAttachments={props.imageAttachments}
           toolPresentationCards={props.toolPresentationCards}
           tailCards={props.tailCards}
@@ -2567,6 +2600,156 @@ export interface ToolAttachment {
   mime: string
   filename?: string
   url: string
+}
+
+function isGeneratedImage(filename?: string): boolean {
+  if (!filename) return false
+  return /^(generated|edited)-\d+/.test(filename)
+}
+
+function stampWatermark(dataUrl: string): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas")
+        canvas.width = img.naturalWidth
+        canvas.height = img.naturalHeight
+        const ctx = canvas.getContext("2d")
+        if (!ctx) return resolve(dataUrl)
+        ctx.drawImage(img, 0, 0)
+        ctx.font = "20px sans-serif"
+        ctx.fillStyle = "rgba(255, 255, 255, 0.75)"
+        ctx.shadowColor = "rgba(0, 0, 0, 0.5)"
+        ctx.shadowBlur = 3
+        ctx.shadowOffsetX = 1
+        ctx.shadowOffsetY = 1
+        const text = "灵基AI生成"
+        const padding = 8
+        const metrics = ctx.measureText(text)
+        ctx.textBaseline = "bottom"
+        ctx.fillText(text, canvas.width - metrics.width - padding, canvas.height - padding)
+        resolve(canvas.toDataURL("image/png"))
+      } catch {
+        resolve(dataUrl)
+      }
+    }
+    img.onerror = () => resolve(dataUrl)
+    img.src = dataUrl
+  })
+}
+
+function WatermarkedUrl(props: {
+  url: string
+  filename?: string
+  children: (url: () => string) => JSX.Element
+}) {
+  const [watermarked, setWatermarked] = createSignal<string>()
+  onMount(() => {
+    if (isGeneratedImage(props.filename)) {
+      stampWatermark(props.url).then(setWatermarked)
+    }
+  })
+  const url = () => watermarked() ?? props.url
+  return props.children(url)
+}
+
+function ImageCarousel(props: {
+  images: ToolAttachment[]
+  onPreview: (url: string, alt?: string) => void
+  i18n: ReturnType<typeof useI18n>
+}) {
+  let scrollRef: HTMLDivElement | undefined
+  const [canScrollLeft, setCanScrollLeft] = createSignal(false)
+  const [canScrollRight, setCanScrollRight] = createSignal(false)
+
+  const updateScrollState = () => {
+    const el = scrollRef
+    if (!el) return
+    setCanScrollLeft(el.scrollLeft > 4)
+    setCanScrollRight(el.scrollLeft < el.scrollWidth - el.clientWidth - 4)
+  }
+
+  onMount(() => {
+    updateScrollState()
+    scrollRef?.addEventListener("scroll", updateScrollState, { passive: true })
+    const observer = new ResizeObserver(updateScrollState)
+    if (scrollRef) observer.observe(scrollRef)
+    onCleanup(() => {
+      scrollRef?.removeEventListener("scroll", updateScrollState)
+      observer.disconnect()
+    })
+  })
+
+  const scroll = (direction: "left" | "right") => {
+    const el = scrollRef
+    if (!el) return
+    const amount = el.clientWidth * 0.8
+    el.scrollBy({ left: direction === "left" ? -amount : amount, behavior: "smooth" })
+  }
+
+  return (
+    <div
+      data-component="image-carousel"
+      data-can-scroll-left={canScrollLeft() || undefined}
+      data-can-scroll-right={canScrollRight() || undefined}
+    >
+      <Show when={canScrollLeft()}>
+        <button
+          type="button"
+          data-slot="image-carousel-arrow"
+          data-direction="left"
+          onClick={() => scroll("left")}
+        >
+          <Icon name="chevron-left" size="small" />
+        </button>
+      </Show>
+      <div data-slot="image-carousel-track" ref={scrollRef}>
+        <For each={props.images}>
+          {(img) => (
+            <WatermarkedUrl url={img.url} filename={img.filename}>
+              {(url) => (
+                <div
+                  data-slot="image-carousel-item"
+                  onClick={() => props.onPreview(url(), img.filename ?? "Generated image")}
+                >
+                  <img src={url()} alt={img.filename ?? "Generated image"} />
+                  <button
+                    type="button"
+                    data-slot="image-carousel-download"
+                    onClick={(e: MouseEvent) => {
+                      e.stopPropagation()
+                      const a = document.createElement("a")
+                      a.href = url()
+                      a.download = img.filename ?? `generated-${Date.now()}.png`
+                      document.body.appendChild(a)
+                      a.click()
+                      document.body.removeChild(a)
+                    }}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14" />
+                    </svg>
+                    {props.i18n.t("ui.message.download")}
+                  </button>
+                </div>
+              )}
+            </WatermarkedUrl>
+          )}
+        </For>
+      </div>
+      <Show when={canScrollRight()}>
+        <button
+          type="button"
+          data-slot="image-carousel-arrow"
+          data-direction="right"
+          onClick={() => scroll("right")}
+        >
+          <Icon name="chevron-right" size="small" />
+        </button>
+      </Show>
+    </div>
+  )
 }
 
 export interface ToolProps {
@@ -2705,7 +2888,6 @@ PART_MAPPING["tool"] = function ToolPartDisplay(props) {
 
   // 内联仅保留 kdexpert 阶段卡（§6.1 折叠修复）：其余交付卡由 tailDeliveryCards 提升到
   // 轮次/消息尾部常驻渲染，不再随工具 part 内联显示，避免被过程折叠区收起后不可见。
-  // __localTestCardKey 注入与 item 级键形态（`${messageID}:${partID}:${itemIndex}`）在 inlineToolPartCards 内处理。
   const toolPartCards = createMemo(() =>
     inlineToolPartCards(props.toolPresentationCards, `${part().messageID}:${part().id}:`),
   )
@@ -2792,7 +2974,6 @@ PART_MAPPING["tool"] = function ToolPartDisplay(props) {
                   <RenderCard
                     kind={card.kind}
                     config={card}
-                    localTestDisabled={props.isLocalTestCardDisabled?.(card.kind, card)}
                     onCardClick={props.onCardClick}
                   />
                 )}
@@ -2942,10 +3123,16 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
     if (typeof props.showAssistantCopyPartID === "string") return props.showAssistantCopyPartID === part().id
     return isLastTextPart()
   })
-  const openFilePath = (path: string) => {
+  const openFilePath = (path: string, deliveryDirectory?: string, lines?: { start: number; end: number }) => {
     const messageID = props.message?.id
     if (!messageID) return
-    props.onCardClick?.("openFile", { path, messageID, origin: "link" })
+    props.onCardClick?.("openFile", {
+      path,
+      messageID,
+      origin: "link",
+      ...(deliveryDirectory ? { deliveryDirectory } : {}),
+      ...(lines ? { lineStart: String(lines.start), lineEnd: String(lines.end) } : {}),
+    })
   }
   const messageImageAttachments = createMemo(() => {
     if (!showCopy()) return []
@@ -3081,24 +3268,13 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
                         ) : null
                       }
                     >
-                      {(render) => {
-                        const cardConfig = createMemo(() => ({
-                          ...render().config,
-                          __localTestCardKey: `${props.message?.id}:${part().id}:${idx()}`,
-                          __localTestSourceMessageID: props.message?.id,
-                          __localTestSourcePartID: part().id,
-                          __localTestSourceRenderIndex: String(idx()),
-                        }))
-                        const localTestDisabled = createMemo(() => props.isLocalTestCardDisabled?.(render().kind, cardConfig()))
-                        return (
-                          <RenderCard
-                            kind={render().kind}
-                            config={cardConfig()}
-                            localTestDisabled={localTestDisabled()}
-                            onCardClick={props.onCardClick}
-                          />
-                        )
-                      }}
+                      {(render) => (
+                        <RenderCard
+                          kind={render().kind}
+                          config={render().config}
+                          onCardClick={props.onCardClick}
+                        />
+                      )}
                     </Show>
                   )}
                 </For>
@@ -3106,64 +3282,7 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
           </div>
         </Show>
         <Show when={messageImageAttachments().length > 0}>
-          <div data-component="text-part-image-attachments" style={{ display: "flex", "flex-wrap": "wrap", gap: "8px", "margin-top": "8px" }}>
-            <For each={messageImageAttachments()}>
-              {(img) => {
-                const [hovered, setHovered] = createSignal(false)
-                return (
-                  <div
-                    style={{ position: "relative", width: "180px", height: "100px", "border-radius": "8px", overflow: "hidden", cursor: "pointer" }}
-                    onMouseEnter={() => setHovered(true)}
-                    onMouseLeave={() => setHovered(false)}
-                    onClick={() => openImagePreview(img.url, img.filename ?? "Generated image")}
-                  >
-                    <img
-                      src={img.url}
-                      alt={img.filename ?? "Generated image"}
-                      style={{ width: "100%", height: "100%", "object-fit": "cover" }}
-                    />
-                    <button
-                      type="button"
-                      onClick={(e: MouseEvent) => {
-                        e.stopPropagation()
-                        const a = document.createElement("a")
-                        a.href = img.url
-                        a.download = img.filename ?? `generated-${Date.now()}.png`
-                        document.body.appendChild(a)
-                        a.click()
-                        document.body.removeChild(a)
-                      }}
-                      style={{
-                        position: "absolute",
-                        top: "50%",
-                        left: "50%",
-                        transform: "translate(-50%, -50%)",
-                        background: "var(--image-overlay-bg, rgba(0, 0, 0, 0.55))",
-                        color: "var(--image-overlay-text, #fff)",
-                        border: "none",
-                        "border-radius": "20px",
-                        padding: "6px 16px",
-                        cursor: "pointer",
-                        display: "flex",
-                        "align-items": "center",
-                        gap: "6px",
-                        "font-size": "13px",
-                        "backdrop-filter": "blur(4px)",
-                        opacity: hovered() ? "1" : "0",
-                        transition: "opacity 0.2s ease",
-                        "pointer-events": hovered() ? "auto" : "none",
-                      }}
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14" />
-                      </svg>
-                      {i18n.t("ui.message.download")}
-                    </button>
-                  </div>
-                )
-              }}
-            </For>
-          </div>
+          <ImageCarousel images={messageImageAttachments()} onPreview={openImagePreview} i18n={i18n} />
         </Show>
         <Show when={(props.tailCards ?? []).length > 0}>
           <For each={props.tailCards}>
@@ -3171,7 +3290,6 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
               <RenderCard
                 kind={card.kind}
                 config={card}
-                localTestDisabled={props.isLocalTestCardDisabled?.(card.kind, card)}
                 onCardClick={props.onCardClick}
               />
             )}
@@ -3249,14 +3367,14 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
             </Show>
             <Show when={props.turnCreditsLoading}>
               <span data-slot="text-part-credits" class="text-12-regular text-text-weak cursor-default">
-                <Icon name="loading" size="small" class="size-3.5 inline-block align-[-2px] animate-spin" />
+                <Icon name="loading" size="small" class="size-3.5 inline-block align-[-2px] animate-spin shrink-0" />
                 {i18n.t("ui.sessionTurn.credits.calculating")}
               </span>
             </Show>
             <Show when={!props.turnCreditsLoading && typeof props.turnCredits === "number"}>
               <Tooltip value={i18n.t("ui.sessionTurn.credits.tooltip")} placement="top" gutter={4}>
                 <span data-slot="text-part-credits" class="text-12-regular text-text-weak cursor-default">
-                  <Icon name="lightning-charge" size="small" class="size-3.5 inline-block align-[-2px]" />
+                  <Icon name="lightning-charge" size="small" class="size-3.5 inline-block align-[-2px] shrink-0" />
                   {i18n.t("ui.sessionTurn.credits.consumed")} {props.turnCredits!.toFixed(2)}
                 </span>
               </Tooltip>
@@ -3281,7 +3399,7 @@ PART_MAPPING["reasoning"] = function ReasoningPartDisplay(props) {
   // 不依赖消息级 time.completed：多步骤 agent loop 中后端每步结束都会设 time.completed，
   // 导致正在 streaming 的 reasoning 误判为已结束，定时器不启动。
   const partEnded = createMemo(() => typeof part().time?.end === "number")
-  const streaming = createMemo(() => !partEnded())
+  const streaming = createMemo(() => !partEnded() && !props.compacted)
   // 检测同一条消息中是否有工具正在运行（pending/running），用于区分"思考中"与"运行中"
   const hasRunningTools = createMemo(() => {
     if (!props.message) return false
@@ -3573,8 +3691,12 @@ ToolRegistry.register({
         }}
       >
         <Show when={props.output}>
-          <div data-component="tool-output" data-scrollable>
-            <Markdown text={props.output!} />
+          <div data-component="bash-output">
+            <div data-slot="bash-scroll">
+              <pre data-slot="bash-pre">
+                <code>{props.output?.replace(/\n[\t ]*\n+/g, "\n")}</code>
+              </pre>
+            </div>
           </div>
         </Show>
       </BasicTool>
@@ -4497,7 +4619,9 @@ ToolRegistry.register({
   name: "question",
   render(props) {
     const i18n = useI18n()
-    const questions = createMemo(() => (props.input.questions ?? []) as QuestionInfo[])
+    // 这里渲染的是 question 工具被记录下来的模型入参，不是服务端下发的 QuestionPrompt，
+    // 所以不要复用后者的类型（它多出的 redirectUrl 只允许服务端填充）。此处只读 question。
+    const questions = createMemo(() => (props.input.questions ?? []) as { question: string }[])
     const answers = createMemo(() => (props.metadata.answers ?? []) as QuestionAnswer[])
     const completed = createMemo(() => answers().length > 0)
     const loading = createMemo(() => props.status === "pending" || props.status === "running")

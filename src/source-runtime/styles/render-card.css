@@ -7,7 +7,9 @@
   padding: 16px;
   border-radius: 16px;
   border: none;
-  background: color-mix(in srgb, var(--neutral-0) 82%, transparent);
+  /* 暗色下 --neutral-0 是近黑的 #1c1c1f，卡片会比页面底还暗、看不出卡片；
+   * 改用 --surface-raised-stronger-non-alpha（亮色 #fff，暗色 #232426），与开发页卡片同值。 */
+  background: color-mix(in srgb, var(--surface-raised-stronger-non-alpha) 82%, transparent);
   box-shadow: 0 1px 6px 0 var(--neutral-50);
   cursor: pointer;
   transition:
@@ -48,15 +50,30 @@
   gap: 2px;
 }
 
+[data-slot="render-card-heading"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+[data-slot="render-card-version"] {
+  flex-shrink: 0;
+  font-size: calc(12px * var(--ui-font-scale, 1));
+  line-height: calc(20px * var(--ui-font-scale, 1));
+  color: var(--neutral-500);
+}
+
 [data-slot="render-card-title"] {
+  min-width: 0;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 1));
   font-weight: 600;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale, 1));
   color: var(--neutral-1000, #000);
 }
 
@@ -66,18 +83,18 @@
   -webkit-line-clamp: 1;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale, 1));
   font-weight: 400;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale, 1));
   color: var(--neutral-500, rgba(0, 0, 0, 0.46));
   opacity: 0.5;
 }
 
 [data-slot="render-card-confirm"] {
   flex-shrink: 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 1));
   font-weight: 500;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale, 1));
   color: var(--neutral-800, rgba(0, 0, 0, 0.64));
   cursor: pointer;
   user-select: none;
@@ -87,39 +104,6 @@
 
 [data-slot="render-card-confirm"]:hover {
   color: var(--primary-600, #3370ff);
-}
-
-[data-slot="render-card-local-test"] {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 4px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 20px;
-  cursor: pointer;
-  user-select: none;
-  white-space: nowrap;
-  transition:
-    background 0.15s ease,
-    color 0.15s ease,
-    border-color 0.15s ease;
-  border: 1px solid var(--neutral-200, rgb(228, 228, 228));
-  background: var(--neutral-0, #fff);
-  color: var(--text-base, rgba(0, 0, 0, 0.88));
-}
-
-[data-slot="render-card-local-test"]:not([data-disabled]):hover {
-  background: var(--neutral-100, #f2f2f2);
-  border-color: var(--neutral-300, rgb(204, 204, 204));
-}
-
-[data-slot="render-card-local-test"][data-disabled] {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 /* ===================== Preview toggle & detail buttons =====================
@@ -135,9 +119,9 @@
   justify-content: center;
   padding: 4px 12px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 1));
   font-weight: 500;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale, 1));
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
@@ -145,8 +129,10 @@
     background 0.15s ease,
     color 0.15s ease,
     border-color 0.15s ease;
-  border: 1px solid var(--neutral-200, rgb(228, 228, 228));
-  background: var(--neutral-0, #fff);
+  /* 按钮底/边同样改随主题反相的语义 token：--neutral-0 暗色近黑、--neutral-200 暗色偏亮，
+   * 会形成「黑底亮边」且比卡片还暗。 */
+  border: 1px solid var(--border-base);
+  background: var(--surface-base);
   color: var(--neutral-800, rgba(0, 0, 0, 0.64));
 }
 
@@ -203,7 +189,7 @@
 }
 
 [data-slot="plan-card-loading"] {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 1));
   color: rgba(0, 0, 0, 0.36);
   color: var(--neutral-800);
 }
@@ -225,8 +211,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
-  line-height: 22px;
+  font-size: calc(13px * var(--ui-font-scale, 1));
+  line-height: calc(22px * var(--ui-font-scale, 1));
   color: var(--neutral-800);
 }
 
@@ -236,17 +222,17 @@
   justify-content: center;
   width: 16px;
   height: 22px;
-  font-size: 16px;
-  line-height: 22px;
+  font-size: calc(16px * var(--ui-font-scale, 1));
+  line-height: calc(22px * var(--ui-font-scale, 1));
 }
 
 [data-slot="plan-card-stat-value"] {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 1));
   font-weight: 400;
 }
 
 [data-slot="plan-card-footer"] {
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale, 1));
 }
 
 [data-component="render-card"][data-disabled] {
@@ -256,4 +242,109 @@
 
 [data-component="render-card"][data-disabled]:hover {
   box-shadow: 0 1px 6px 0 var(--neutral-50);
+}
+
+/* ===================== Expert Card (kdexpert — inline phase marker, not clickable) ===================== */
+
+[data-component="expert-card"] {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 2.5);
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 5);
+  border-radius: 16px;
+  background-color: var(--surface-raised-strong);
+  box-sizing: border-box;
+  /* 不可点击 — 与 task-tool-card 的可点击卡片视觉区分 */
+  cursor: default;
+}
+
+[data-component="expert-card-header"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+[data-component="expert-card-avatar"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  width: calc(var(--spacing) * 6);
+  height: calc(var(--spacing) * 6);
+  border-radius: 50%;
+  background-color: var(--neutral-300);
+  color: var(--neutral-0, #fff);
+
+  [data-component="expert-card-avatar-image"] {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
+  }
+}
+
+[data-component="expert-card-role"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-large);
+  color: var(--neutral-500, rgba(0, 0, 0, 0.46));
+}
+
+[data-component="expert-card-status"] {
+  flex-shrink: 0;
+  font-size: calc(12px * var(--ui-font-scale, 1));
+  font-weight: 400;
+  line-height: calc(20px * var(--ui-font-scale, 1));
+  color: var(--neutral-500);
+
+  &[data-tool-status="error"] {
+    color: var(--danger-600);
+  }
+}
+
+[data-component="expert-card-title"] {
+  width: 100%;
+  color: var(--neutral-900, var(--text-base));
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-large);
+  word-break: break-word;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* 头像呼吸动效 — 与 task-tool-card 一致 */
+@media (prefers-reduced-motion: no-preference) {
+  [data-component="expert-card-avatar"][data-tool-status="pending"],
+  [data-component="expert-card-avatar"][data-tool-status="running"] {
+    animation: expert-avatar-pulse 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes expert-avatar-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.7; transform: scale(0.92); }
+}
+
+/* 头像状态色 — 与 task-tool-card 一致 */
+[data-component="expert-card-avatar"][data-tool-status="pending"],
+[data-component="expert-card-avatar"][data-tool-status="running"] {
+  background-color: var(--syntax-constant);
+}
+
+[data-component="expert-card-avatar"][data-tool-status="completed"] {
+  background-color: var(--success-600);
+}
+
+[data-component="expert-card-avatar"][data-tool-status="error"] {
+  background-color: var(--danger-600);
 }

@@ -5,9 +5,9 @@ import { Icon, IconButton, Input, Tag, Tooltip, showToast } from "@/ui"
 import { AUDIENCE_LIMIT, displayInfoErrors, QUESTION_LIMIT, questionLength } from "./display-info"
 
 const key = (name: string) => `proto.agentDisplay.${name}`
-const introFields = ["coreValue", "coreAdvantage"] as const
 const scenarioFields = ["title", "problem", "solution", "question"] as const
 type ScenarioField = (typeof scenarioFields)[number]
+const bodyFields = ["problem", "solution", "question"] as const
 const emptyScenario = { title: "", problem: "", solution: "", question: "" }
 
 /** 只读的「标签 + 内容」行，标签列定宽让各卡片内容起点对齐 */
@@ -20,10 +20,6 @@ export function InfoRow({ label, children }: { label: string; children: ReactNod
   )
 }
 
-/** 长文本最多两行，超出显示「…」，悬停查看全文 */
-function Clamp({ text, empty }: { text: string; empty: ReactNode }) {
-  return text ? <p className="agent-clamp-2" title={text}>{text}</p> : <>{empty}</>
-}
 
 /** 适用人群标签：详情与编辑共用，填写时看到的就是展示效果 */
 export function AudienceTag({ label, removeLabel, onRemove }: { label: string; removeLabel?: string; onRemove?: () => void }) {
@@ -62,86 +58,66 @@ export function ExampleQuestion({ text }: { text: string }) {
   )
 }
 
-/**
- * 场景页签：沿用产品的下划线页签（tabs alt 样式），标签显示场景名称，未填名称时显示「场景 n」。
- * 编辑时末尾是「+ 添加」，当前场景可点 × 删除；有错误的场景名后加红点。
- */
-function ScenarioTabs({ titles, value, onChange, invalid, onAdd, onRemove }: {
-  titles: string[]; value: number; onChange: (index: number) => void
-  invalid?: (index: number) => boolean; onAdd?: () => void; onRemove?: (index: number) => void
-}) {
+/** 只读的业务场景列表：只铺序号和标题，点击展开问题、方案和示例问法 */
+function ScenarioList({ scenarios, empty }: { scenarios: AgentDisplayInfo["businessScenarios"]; empty: ReactNode }) {
   const t = useT()
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set())
+  const toggle = (index: number) => setExpanded(prev => {
+    const next = new Set(prev)
+    if (next.has(index)) next.delete(index)
+    else next.add(index)
+    return next
+  })
+  if (!scenarios.length) return <>{empty}</>
   return (
-    <div data-component="tabs" data-variant="alt" data-orientation="horizontal" className="agent-scenario-tabs">
-      <div data-slot="tabs-list" role="tablist" aria-label={t(key("scenarios"))}>
-        {titles.map((title, index) => {
-          const label = title.trim() || t(key("scenarioItem"), { index: index + 1 })
-          const selected = index === value
-          return (
-            <div key={index} data-slot="tabs-trigger-wrapper">
-              <button type="button" role="tab" aria-selected={selected} data-slot="tabs-trigger" data-selected={selected ? "" : undefined} title={label}
-                onClick={() => onChange(index)}>
-                <span className="agent-scenario-tab-label">{label}</span>
-                {invalid?.(index) && <i className="agent-tab-dot" aria-hidden="true" />}
-              </button>
-              {onRemove && selected && (
-                <span data-slot="tabs-trigger-close-button">
-                  <IconButton icon="close-small" variant="ghost" aria-label={t(key("removeScenario"), { index: index + 1 })} onClick={() => onRemove(index)} />
-                </span>
-              )}
-            </div>
-          )
-        })}
-        {onAdd && (
-          <div data-slot="tabs-trigger-wrapper">
-            <button type="button" data-slot="tabs-trigger" className="agent-scenario-add" onClick={onAdd}>
-              <Icon name="plus-16" size="small" />{t(key("add"))}
+    <div className="agent-scenario-accordion">
+      {scenarios.map((scenario, index) => {
+        const open = expanded.has(index)
+        const label = scenario.title || t(key("scenarioItem"), { index: index + 1 })
+        return (
+          <div key={index} className="agent-scenario-item" data-open={open || undefined}>
+            <button type="button" className="agent-scenario-item-head agent-scenario-item-toggle" aria-expanded={open} onClick={() => toggle(index)}>
+              <span className="agent-scenario-index">{index + 1}.</span>
+              <span className="agent-scenario-item-title" title={label}>{label}</span>
+              <Icon name={open ? "chevron-up" : "chevron-down"} size="small" className="agent-scenario-chevron" />
             </button>
+            {open && (
+              <div className="agent-scenario-body agent-scenario-form">
+                <div><div className="agent-scenario-label">{t(key("problem"))}</div>{scenario.problem ? <p>{scenario.problem}</p> : empty}</div>
+                <div><div className="agent-scenario-label">{t(key("solution"))}</div>{scenario.solution ? <p>{scenario.solution}</p> : empty}</div>
+                <div><div className="agent-scenario-label">{t(key("scenarioQuestion"))}</div>{scenario.question ? <ExampleQuestion text={scenario.question} /> : empty}</div>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        )
+      })}
     </div>
   )
 }
 
 /**
- * 详情（只读）：概览卡片（描述 / 人群 / 问法）+ 介绍与场景卡片。
- * 历史智能体没有这些字段时仍显示字段名，值显示「未填写」，让开发者知道需要补充，版式也不随数据变化。
+ * 详情（只读）：概览卡片（描述 / 示例问法）→ 模型策略（middle）→ 业务说明（业务场景、适用人群）。
+ * 历史智能体没有这些字段时仍显示字段名，值显示「未填写」，版式不随数据变化。
  */
-export function AgentDisplayOverview({ info, description }: { info: AgentDisplayInfo; description: string }) {
+export function AgentDisplayOverview({ info, description, middle }: { info: AgentDisplayInfo; description: string; middle?: ReactNode }) {
   const t = useT()
-  const [active, setActive] = useState(0)
   const empty = <span className="text-text-weak">{t(key("empty"))}</span>
-  const scenarios = info.businessScenarios
-  const current = Math.min(active, scenarios.length - 1)
-  const scenario = scenarios[current]
   return (
     <div className="agent-display-overview">
       <dl className="agent-config-surface agent-info-list">
         <InfoRow label={t("kcode.agentConfig.basic.desc")}>{description || empty}</InfoRow>
-        <InfoRow label={t(key("audience"))}>
-          {info.targetAudience.length ? (
-            <span className="agent-audience-tags">
-              {info.targetAudience.map((value, index) => <AudienceTag key={`${index}-${value}`} label={value} />)}
-            </span>
-          ) : empty}
-        </InfoRow>
         <InfoRow label={t(key("question"))}>{info.exampleQuestion ? <ExampleQuestion text={info.exampleQuestion} /> : empty}</InfoRow>
       </dl>
+      {middle}
       <section className="agent-display-group">
         <h3 className="agent-config-section-title">{t(key("introScenarios"))}</h3>
         <div className="agent-config-surface agent-info-list">
-          {introFields.map(field => <InfoRow key={field} label={t(key(field))}><Clamp text={info.detailedIntroduction[field]} empty={empty} /></InfoRow>)}
-          <InfoRow label={t(key("scenarios"))}>
-            {scenario ? (
-              <div className="agent-scenario-panel">
-                <ScenarioTabs titles={scenarios.map(item => item.title)} value={current} onChange={setActive} />
-                <div className="agent-scenario-body">
-                  <div><div className="agent-scenario-label">{t(key("problem"))}</div><Clamp text={scenario.problem} empty={empty} /></div>
-                  <div><div className="agent-scenario-label">{t(key("solution"))}</div><Clamp text={scenario.solution} empty={empty} /></div>
-                  <div><div className="agent-scenario-label">{t(key("scenarioQuestion"))}</div>{scenario.question ? <ExampleQuestion text={scenario.question} /> : empty}</div>
-                </div>
-              </div>
+          <InfoRow label={t(key("scenarios"))}><ScenarioList scenarios={info.businessScenarios} empty={empty} /></InfoRow>
+          <InfoRow label={t(key("audience"))}>
+            {info.targetAudience.length ? (
+              <span className="agent-audience-tags">
+                {info.targetAudience.map((value, index) => <AudienceTag key={`${index}-${value}`} label={value} />)}
+              </span>
             ) : empty}
           </InfoRow>
         </div>
@@ -223,22 +199,18 @@ function QuestionInput({ value, onChange, error }: { value: string; onChange: (v
   )
 }
 
-/** 适用人群与示例问法：放进「基本资料」卡片，紧跟功能描述 */
+
+/** 示例问法：留在「基本资料」卡片，紧跟功能描述 */
 export function AgentAudienceFields({ info, onChange, attempt }: { info: AgentDisplayInfo; onChange: (info: AgentDisplayInfo) => void; attempt: number }) {
   const t = useT()
   const errors = displayInfoErrors(info)
   const error = (name: string) => (attempt > 0 && errors[name] ? t(key(errors[name])) : undefined)
-  return (
-    <>
-      <AudienceField value={info.targetAudience} error={error("audience")} onChange={targetAudience => onChange({ ...info, targetAudience })} />
-      <QuestionInput value={info.exampleQuestion} error={error("question")} onChange={exampleQuestion => onChange({ ...info, exampleQuestion })} />
-    </>
-  )
+  return <QuestionInput value={info.exampleQuestion} error={error("question")} onChange={exampleQuestion => onChange({ ...info, exampleQuestion })} />
 }
 
 /**
- * 介绍与场景：核心价值、核心优势、业务场景放在同一张卡片。
- * 业务场景用页签切换，每次只显示一个场景；保存校验失败时切到第一个出错的场景。
+ * 业务说明：业务场景 + 适用人群。
+ * 业务场景只铺出标题，内容默认收起，点击标题展开；新增的场景和保存校验出错的场景自动展开。
  */
 export function AgentDisplayEditor({ info, onChange, attempt }: {
   info: AgentDisplayInfo
@@ -248,14 +220,11 @@ export function AgentDisplayEditor({ info, onChange, attempt }: {
 }) {
   const t = useT()
   const id = useId()
-  const [active, setActive] = useState(0)
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set())
   const errors = displayInfoErrors(info)
   const patch = (value: Partial<AgentDisplayInfo>) => onChange({ ...info, ...value })
   const error = (name: string) => (attempt > 0 && errors[name] ? t(key(errors[name])) : undefined)
-  // 没有场景时只显示「+ 添加」和提示，点击后才出现表单
   const scenarios = info.businessScenarios
-  const current = Math.min(active, scenarios.length - 1)
-  const scenario = scenarios[current]
   const fieldError = (index: number, field: ScenarioField) => errors[`scenario-${index}-${field}`]
   const fieldLabel = (field: ScenarioField) => t(key(field === "question" ? "scenarioQuestion" : field))
   const fieldHint = (field: ScenarioField) => t(key(field === "question" ? "scenarioQuestionPlaceholder" : `${field}Placeholder`))
@@ -264,52 +233,77 @@ export function AgentDisplayEditor({ info, onChange, attempt }: {
 
   useEffect(() => {
     if (!attempt) return
-    const index = scenarios.findIndex((_, i) => scenarioFields.some(field => fieldError(i, field)))
-    if (index >= 0) setActive(index)
+    const bad = scenarios.map((_, i) => i).filter(i => scenarioFields.some(field => fieldError(i, field)))
+    if (bad.length) setExpanded(prev => new Set([...prev, ...bad]))
   }, [attempt])
 
-  const updateScenario = (field: ScenarioField, value: string) =>
-    patch({ businessScenarios: scenarios.map((item, i) => (i === current ? { ...item, [field]: value } : item)) })
+  const toggle = (index: number) => setExpanded(prev => {
+    const next = new Set(prev)
+    if (next.has(index)) next.delete(index)
+    else next.add(index)
+    return next
+  })
+  const updateScenario = (index: number, field: ScenarioField, value: string) =>
+    patch({ businessScenarios: scenarios.map((item, i) => (i === index ? { ...item, [field]: value } : item)) })
   const addScenario = () => {
-    setActive(scenarios.length)
+    const index = scenarios.length
+    setExpanded(prev => new Set([...prev, index]))
     patch({ businessScenarios: [...scenarios, { ...emptyScenario }] })
-    requestAnimationFrame(() => document.getElementById(`${id}-scenario`)?.querySelector<HTMLInputElement>("input")?.focus())
+    requestAnimationFrame(() => document.querySelectorAll<HTMLInputElement>(".agent-scenario-title-input")[index]?.focus())
   }
   const removeScenario = (index: number) => {
     patch({ businessScenarios: scenarios.filter((_, i) => i !== index) })
-    setActive(Math.max(0, index - 1))
+    // 删除后，后面场景的下标前移
+    setExpanded(prev => new Set([...prev].filter(i => i !== index).map(i => (i > index ? i - 1 : i))))
   }
 
   return (
     <section className="agent-display-group">
       <h3 className="agent-config-section-title">{t(key("introScenarios"))}</h3>
       <div className="agent-config-surface agent-config-fields">
-        {introFields.map(field => (
-          <Input key={field} label={t(key(field))} multiline className="min-h-[56px] max-h-[160px] overflow-y-auto"
-            value={info.detailedIntroduction[field]} error={error(field)} placeholder={t(key(`${field}Placeholder`))}
-            onChange={value => patch({ detailedIntroduction: { ...info.detailedIntroduction, [field]: value } })} />
-        ))}
         <div data-component="form-input">
           <div data-slot="form-input-label-row">
             <span data-slot="form-input-label">{t(key("scenarios"))}</span>
+            <button type="button" className="agent-scenario-add agent-scenario-accordion-add" onClick={addScenario}>
+              <Icon name="plus-16" size="small" />{t(key("add"))}
+            </button>
           </div>
-          <div className="agent-scenario-panel agent-scenario-editor" data-display-invalid={scenariosError ? "" : undefined}>
-            <ScenarioTabs titles={scenarios.map(item => item.title)} value={current} onChange={setActive} invalid={scenarioInvalid}
-              onAdd={addScenario} onRemove={removeScenario} />
-            {scenario ? (
-              <div id={`${id}-scenario`} className="agent-config-fields agent-scenario-form" role="tabpanel" aria-label={t(key("scenarioItem"), { index: current + 1 })}>
-                {scenarioFields.map(field => (
-                  <Input key={`${current}-${field}`} label={fieldLabel(field)} required={field === "title"} multiline={field === "problem" || field === "solution"} value={scenario[field] ?? ""}
-                    className={field === "problem" || field === "solution" ? "min-h-[56px] max-h-[160px] overflow-y-auto" : undefined}
-                    placeholder={fieldHint(field)} error={attempt > 0 && fieldError(current, field) ? t(key(fieldError(current, field)!)) : undefined}
-                    onChange={value => updateScenario(field, value)} />
-                ))}
-              </div>
-            ) : (
-              <p className="agent-scenario-form agent-display-hint">{t(key("scenarioEmpty"))}</p>
-            )}
+          <div className="agent-scenario-accordion" data-display-invalid={scenariosError ? "" : undefined}>
+            {scenarios.map((scenario, index) => {
+              const open = expanded.has(index)
+              const placeholder = t(key("scenarioItem"), { index: index + 1 })
+              const label = scenario.title.trim() || placeholder
+              const titleError = attempt > 0 && fieldError(index, "title") ? t(key(fieldError(index, "title")!)) : undefined
+              return (
+                <div key={index} className="agent-scenario-item" data-open={open || undefined}>
+                  <div className="agent-scenario-item-head" onClick={event => { if (event.target === event.currentTarget) toggle(index) }}>
+                    <span className="agent-scenario-index" aria-hidden="true">{index + 1}.</span>
+                    {/* 场景名称直接在标题行编辑，前面显示序号，未填写时占位显示「场景名称」 */}
+                    <input className="agent-scenario-title-input" value={scenario.title} placeholder={t(key("title"))} aria-label={t(key("title"))}
+                      data-invalid={titleError ? "" : undefined} onChange={event => updateScenario(index, "title", event.currentTarget.value)} />
+                    {scenarioInvalid(index) && !open && <i className="agent-tab-dot" aria-hidden="true" />}
+                    <IconButton icon={open ? "chevron-up" : "chevron-down"} variant="ghost" iconSize="small" aria-expanded={open} aria-controls={`${id}-scenario-${index}`}
+                      aria-label={label} onClick={() => toggle(index)} />
+                    <IconButton icon="close-small" variant="ghost" aria-label={t(key("removeScenario"), { index: index + 1 })} onClick={() => removeScenario(index)} />
+                  </div>
+                  {titleError && <div data-slot="form-input-error" className="agent-scenario-title-error">{titleError}</div>}
+                  {open && (
+                    <div id={`${id}-scenario-${index}`} className="agent-config-fields agent-scenario-form">
+                      {bodyFields.map(field => (
+                        <Input key={`${index}-${field}`} label={fieldLabel(field)} multiline={field === "problem" || field === "solution"} value={scenario[field] ?? ""}
+                          className={field === "problem" || field === "solution" ? "min-h-[56px] max-h-[160px] overflow-y-auto" : undefined}
+                          placeholder={fieldHint(field)} error={attempt > 0 && fieldError(index, field) ? t(key(fieldError(index, field)!)) : undefined}
+                          onChange={value => updateScenario(index, field, value)} />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+            {!scenarios.length && <p className="agent-scenario-form agent-display-hint">{t(key("scenarioEmpty"))}</p>}
           </div>
         </div>
+        <AudienceField value={info.targetAudience} error={error("audience")} onChange={targetAudience => patch({ targetAudience })} />
       </div>
     </section>
   )

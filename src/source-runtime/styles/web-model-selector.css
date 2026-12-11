@@ -1,7 +1,26 @@
 /* Model selector popover — unified list of level models and specific models */
-.kcode-model-selector__popover {
+
+/* 品牌图标：SVG 内 fill 多为 black/灰度，亮色下正常，暗黑下不可见。
+   统一在暗黑下 invert 反相——黑色变白色，灰度同步反转为合适亮度。 */
+:root[data-color-scheme="dark"] .kcode-model-selector__brand-icon {
+  filter: invert(1);
+}
+
+/* 面板表面变量定义在 :root 全局，而非 .kcode-model-selector__popover 局部：
+   二/三级面板经 Portal 渲染到 body 下，脱离一级面板 DOM 层级，
+   局部变量继承不到会回退到 fallback(#fff)，暗黑下变白底。全局定义保证
+   所有层级面板共享同一表面色/阴影，暗黑翻转一致。 */
+:root {
   --kcode-model-surface: #fff;
   --kcode-model-surface-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+:root[data-color-scheme="dark"] {
+  --kcode-model-surface: #1c1c1c;
+  --kcode-model-surface-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.kcode-model-selector__popover {
   box-sizing: border-box;
   display: block;
   width: 270px;
@@ -16,11 +35,6 @@
   box-shadow: inset 0 0 0 0.5px var(--neutral-200, #e5e5e5), var(--kcode-model-surface-shadow);
   transform-origin: bottom center;
   z-index: 50;
-}
-
-:root[data-color-scheme="dark"] .kcode-model-selector__popover {
-  --kcode-model-surface: #1c1c1c;
-  --kcode-model-surface-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
 .kcode-model-selector__viewport {
@@ -56,7 +70,8 @@
   gap: 2px;
 }
 
-.kcode-model-selector__model-option {
+.kcode-model-selector__model-option,
+.kcode-model-selector__model-option[data-slot="dropdown-menu-sub-trigger"] {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -70,9 +85,10 @@
   gap: 4px;
   position: relative;
   color: var(--neutral-800, #1f1f1f);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 22px;
+  line-height: calc(22px * var(--ui-font-scale));
+  letter-spacing: normal;
   background: transparent;
   border: 0;
   border-radius: 999px;
@@ -108,7 +124,7 @@
 .kcode-model-selector__model-ratio {
   flex: 0 0 auto;
   color: rgba(0, 0, 0, 0.46);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
   font-weight: 400;
 }
 
@@ -146,8 +162,8 @@
   right: -4px;
 }
 
-/* ===== 模型上下文大小编辑入口 ===== */
-/* 可编辑模型项：编辑按钮绝对定位覆盖在系数位置，不占用布局空间 */
+/* ===== 模型悬停面板入口 ===== */
+/* 可编辑模型项：SubTrigger 充当模型行，hover 仅改背景，不额外提示子面板 */
 .kcode-model-selector__model-selectable {
   flex: 1;
   min-width: 0;
@@ -157,61 +173,14 @@
   cursor: pointer;
 }
 
-/* 编辑按钮：hover 模型项或菜单展开时显示，绝对定位覆盖在系数位置 */
-.kcode-model-selector__edit-btn {
-  display: none;
-  position: absolute;
-  right: 20px;
-  top: 50%;
-  transform: translateY(-50%);
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 20px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--neutral-500, #737373);
-  font-size: 12px;
-  font-weight: 400;
-  cursor: pointer;
-  padding: 0 4px;
-  z-index: 1;
-}
-
-.kcode-model-selector__edit-btn-label {
-  white-space: nowrap;
-}
-
-.kcode-model-selector__edit-btn:hover {
-  background: var(--neutral-100, rgba(0, 0, 0, 0.06));
-  color: var(--neutral-700, #404040);
-}
-
-:root[data-color-scheme="dark"] .kcode-model-selector__edit-btn:hover {
-  background: var(--neutral-700, rgba(255, 255, 255, 0.12));
-  color: var(--neutral-300, #d4d4d4);
-}
-
-/* hover 或菜单展开时：隐藏系数、显示编辑按钮 */
-.kcode-model-selector__model-option[data-can-edit]:hover .kcode-model-selector__model-ratio,
-.kcode-model-selector__model-option[data-edit-open] .kcode-model-selector__model-ratio {
-  display: none;
-}
-
-.kcode-model-selector__model-option[data-can-edit]:hover .kcode-model-selector__edit-btn,
-.kcode-model-selector__model-option[data-edit-open] .kcode-model-selector__edit-btn {
-  display: inline-flex;
-}
-
 /* 二级编辑菜单 */
 .kcode-model-selector__edit-popover {
   min-width: 152px;
   padding: 4px;
-  border-radius: 16px;
-  border: 0.5px solid var(--neutral-200, rgba(0, 0, 0, 0.12));
-  background: var(--surface-raised-stronger-non-alpha, #fff);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  border-radius: 20px;
+  border: 0;
+  background: var(--kcode-model-surface, #fff);
+  box-shadow: inset 0 0 0 0.5px var(--neutral-200, #e5e5e5), var(--kcode-model-surface-shadow, 0 4px 12px rgba(0, 0, 0, 0.08));
   z-index: 60;
   /* 关闭时立即移除，避免 Trigger 消失后 Content 跑到左上角的退出动画 */
   animation: none !important;
@@ -223,14 +192,9 @@
   display: none;
 }
 
-:root[data-color-scheme="dark"] .kcode-model-selector__edit-popover {
-  background: var(--surface-raised-stronger-non-alpha, #1c1c1c);
-  border-color: var(--neutral-700, rgba(255, 255, 255, 0.12));
-}
-
 .kcode-model-selector__edit-title {
   padding: 4px 8px;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-font-scale));
   font-weight: 400;
   color: var(--neutral-500, #737373);
 }
@@ -245,7 +209,7 @@
   border-radius: 999px;
   background: transparent;
   color: var(--neutral-700, #404040);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale));
   font-weight: 400;
   cursor: pointer;
 }
@@ -259,20 +223,36 @@
   font-weight: 500;
 }
 
+/* 二级面板行内已选值：箭头左侧显示当前选项 */
+.kcode-model-selector__edit-value {
+  flex: 0 0 auto;
+  max-width: 120px;
+  overflow: hidden;
+  color: var(--neutral-500, #737373);
+  font-size: calc(12px * var(--ui-font-scale));
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-color-scheme="dark"] .kcode-model-selector__edit-value {
+  color: var(--neutral-500, #a3a3a3);
+}
+
 :root[data-color-scheme="dark"] .kcode-model-selector__edit-option {
-  color: var(--neutral-300, #d4d4d4);
+  color: var(--neutral-800, #d4d4d4);
 }
 
 :root[data-color-scheme="dark"] .kcode-model-selector__edit-option:hover {
-  background: var(--neutral-700, rgba(255, 255, 255, 0.12));
+  background: var(--neutral-50, rgba(255, 255, 255, 0.03));
 }
 
 :root[data-color-scheme="dark"] .kcode-model-selector__edit-option--active {
-  color: var(--neutral-100, #f5f5f5);
+  color: var(--neutral-800, #f5f5f5);
 }
 
 :root[data-color-scheme="dark"] .kcode-model-selector__edit-check {
-  color: var(--neutral-100, #f5f5f5);
+  color: var(--neutral-800, #f5f5f5);
 }
 
 /* 窄会话面板（≤420px）下隐藏触发器文字与下拉箭头，仅留图标，避免底栏元素重叠；

@@ -1,7 +1,12 @@
+import type { DevelopmentSessionContextResult } from "@/utils/development-session-context-protocol"
+import { registerDevelopmentSessionComposer } from "@/utils/development-session-composer"
+import { resolveDevelopmentSessionKnowledge } from "@/utils/development-session-knowledge"
+import { resolveExpertTeam, resolveStandaloneExpert } from "@/utils/expert-team-resolve"
+import { compareMessages, messagesBefore } from "@/utils/session-message-order"
 import { Empty } from "@kcode/ui/empty"
 import { useFilteredList } from "@kcode/ui/hooks"
 import { useSpring } from "@kcode/ui/motion-spring"
-import { createEffect, on, Component, Show, For, onCleanup, onMount, createMemo, createSignal, createResource, type JSX } from "solid-js"
+import { batch, createEffect, on, Component, Show, For, onCleanup, onMount, createMemo, createSignal, type JSX } from "solid-js"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
 import { createStore, produce, reconcile as reconcileStore } from "solid-js/store"
 import { useLocal } from "@/context/local"
@@ -16,6 +21,7 @@ import {
   AgentPart,
   FileAttachmentPart,
   RuleAttachmentPart,
+  type PersonalArtifactTarget,
 } from "@/context/prompt"
 import { useLayout, type LocalProject } from "@/context/layout"
 import { CustomScrollContainer } from "@/components/custom-scroll-container"
@@ -31,18 +37,22 @@ import { Button } from "@kcode/ui/button"
 import { DockContainer, DockShellForm, DockTray } from "@kcode/ui/dock-surface"
 import { useTenantFeature } from "@/context/tenant-feature"
 import { canUseExpertSelection } from "@/utils/tenant-feature-policy"
-import "./prompt-input/prompt-input-bar.css"
+import { isPersonalEdition, skillDevTrigger } from "@/utils/host-edition"
+import { resolveExpertSelection } from "@/utils/expert-team-resolve"
 import { ExpertTeamPicker } from "./prompt-input/expert-team-picker"
+import { useChipLabelVisibility } from "./prompt-input/use-chip-label-visibility"
+import "./prompt-input/prompt-input-bar.css"
 import { DiffChanges } from "@kcode/ui/diff-changes"
 import { Icon } from "@kcode/ui/icon"
 import { Tooltip, TooltipKeybind } from "@kcode/ui/tooltip"
 import { IconButton } from "@kcode/ui/icon-button"
 import { DropdownMenu } from "@kcode/ui/dropdown-menu"
 import { useDialog } from "@kcode/ui/context/dialog"
-import { useCommand } from "@/context/command"
+import { useCommand, parseKeybind, matchKeybind, formatKeybind } from "@/context/command"
 import { Persist, persisted } from "@/utils/persist"
 import { usePermission } from "@/context/permission"
 import { useLanguage } from "@/context/language"
+import { useDevEnv } from "@/context/dev-env"
 import { usePlatform } from "@/context/platform"
 import { useSessionLayout } from "@/pages/session/session-layout"
 import { createSessionTabs } from "@/pages/session/helpers"
@@ -51,9 +61,9 @@ import { decode64 } from "@/utils/base64"
 import { SessionContextUsage } from "@/components/session-context-usage"
 import { WorktreeToggle } from "@/components/session/worktree-toggle"
 import { promptEnabled, promptProbe } from "@/testing/prompt"
-import { createTextFragment, getCursorPosition, setCursorPosition, setRangeEdge } from "./prompt-input/editor-dom"
+import { createTextFragment, getCursorPosition, setCursorPosition, setRangeEdge, snapRangeEdgesOutOfPills } from "./prompt-input/editor-dom"
 import { createPromptAttachments } from "./prompt-input/attachments"
-import { ACCEPTED_FILE_TYPES } from "./prompt-input/files"
+import { ACCEPTED_FILE_TYPES, isSupportedArtifactMime, artifactMime } from "./prompt-input/files"
 import {
   canNavigateHistoryAtCursor,
   navigatePromptHistory,
@@ -65,8 +75,14 @@ import {
 } from "./prompt-input/history"
 import { createPromptSubmit, type FollowupDraft } from "./prompt-input/submit"
 import { ENTERPRISE_KNOWLEDGE_BASE_ID } from "./prompt-input/build-request-parts"
+import { listArtifacts, downloadArtifact, type ArtifactItem } from "@/utils/artifact-api"
+import { ArtifactPickerDialog, formatRelativeTime, splitNameForTruncation } from "./prompt-input/artifact-picker"
 import { PromptPopover, type AtOption, type SlashCommand } from "./prompt-input/slash-popover"
+import { atFileMatchesQuery, atFileRootEntries } from "./prompt-input/at-file-prompt"
+import { slashCommandDescription } from "./prompt-input/slash-description"
 import { ModelSelector } from "./prompt-input/model-selector"
+import { SandboxPolicySelector, type SandboxMode } from "./prompt-input/sandbox-policy-selector"
+import { confirmFullAccess } from "./dialog-full-access"
 import {
   resolveSlashTrigger,
   resolveSlashQueryInSession,
@@ -79,7 +95,7 @@ import { PromptContextItems } from "./prompt-input/context-items"
 import { PromptImageAttachments, previewUrl } from "./prompt-input/image-attachments"
 import { PromptDragOverlay } from "./prompt-input/drag-overlay"
 import { promptPlaceholder } from "./prompt-input/placeholder"
-import { shouldClearExpertSelection, shouldClearExpertOnTenantChange } from "./prompt-input/expert-selection"
+import { clearSelectionPrompt, isDevelopmentSelection, isExpertSelectionLocked, shouldClearExpertOnTenantChange, targetForSelectedCreator } from "./prompt-input/expert-selection"
 import { ImagePreview } from "@kcode/ui/image-preview"
 import { getFilename } from "@opencode-ai/core/util/path"
 import { getLingeeBridge, getLingeeBridgeTenantId } from "@/utils/host-bridge"
@@ -98,20 +114,26 @@ import { useEnhance } from "./prompt-input/use-enhance"
 import { getConversationContext } from "./prompt-input/enhance-context-builder"
 import EnhanceButton from "./prompt-input/enhance-button"
 import { CosmicAppDropdown, type FlatCosmicApp } from "@/components/cosmic-app-dropdown"
+import { EnvPillDropdown } from "./prompt-input/env-pill-dropdown"
+import { TaskSpaceDropdown, type SelectedTaskSpace } from "./prompt-input/task-space-dropdown"
+import { ensureTaskSpaceBuildProject, loadTaskSpaces, type TaskSpaceOption } from "@/utils/task-spaces"
+import { getDefaultSpace } from "@/utils/manage-user-preference"
 import { Portal } from "solid-js/web"
 import { List } from "@kcode/ui/list"
 import { Switch } from "@kcode/ui/switch"
-import { deriveToolIconColors, myToolsStore, toggleTool as toggleMyTool } from "@/utils/tool-api"
 import { setActiveHomeView } from "@/context/kcode-state"
 import { showToast } from "@kcode/ui/toast"
-import { CubeIcon, SettingsGearIcon } from "@/components/icon"
 import type { KnowledgeBinding } from "@/pages/home/agent-config-components"
 import { loadTenantAllCategories } from "@/utils/knowledge-api"
 import { upsertAppMappingRow, findExistingAppByCode } from "@/utils/app-mapping"
+import { KTEAM_COLLAB_BASE_URL } from "@/utils/constants"
+import { getAuthHeaders, getCollaborationAuthHeaders } from "@/utils/server-helpers"
+import { diagnosticActionFeedback, runDiagnosticAction } from "@/utils/diagnostics/actions"
 
 // The implementation remains available for internal compatibility, while all
 // interactive customer entrypoints stay closed.
 const CUSTOMER_SHELL_MODE_ENABLED = false
+const DEFAULT_DIRECT_SEND_KEYBIND = "mod+enter"
 
 interface PromptInputProps {
   class?: string
@@ -139,13 +161,20 @@ interface PromptInputProps {
   onGitHeaderCreatePr?: (draft: boolean) => void
   onGitHeaderManualPr?: () => void
   onGitHeaderViewPr?: () => void
-  edit?: { id: string; prompt: Prompt; context: FollowupDraft["context"] }
+  edit?: {
+    id: string
+    prompt: Prompt
+    context: FollowupDraft["context"]
+    taskSpaceContext?: FollowupDraft["taskSpaceContext"]
+    personalArtifactTarget?: FollowupDraft["personalArtifactTarget"]
+  }
   onEditLoaded?: () => void
   shouldQueue?: () => boolean
   onQueue?: (draft: FollowupDraft) => void
   onAbort?: () => void
   onSubmit?: () => void
-  onSent?: (sent: { sessionId: string }) => void
+  /** 消息已被会话接收后调用（比 onSubmit 晚，发送失败时不调用）。 */
+  onSent?: (input: { sessionId: string }) => void
   /** When true, automatically trigger submit once prompt text and model/agent are ready. */
   autoSubmit?: boolean
   /** Called after auto-submit fires so the parent can reset its flag. */
@@ -157,7 +186,7 @@ interface PromptInputProps {
    *  square the composer's top corners when a hood sits on top of it. */
   goalBannerVisible?: boolean
   /** Local test target kind ("agent" | "skill"). When omitted, inferred from session info and route state. */
-  localTestKind?: "agent" | "skill" | false
+  localTestKind?: "agent" | "skill" | "mcpapp" | false
   /** Local test agent name to display. When omitted, inferred from session info and route state. */
   localTestAgentName?: string
   /** 暴露命令式 API（如光标处插入技能 pill）给组件外部，如底部技能 tab。 */
@@ -237,6 +266,7 @@ const MCP_ICON =
 /** 技能名称 → 图标 SVG 映射，与 utils/skill-entries.ts 中 SKILL_TABS 的 iconName 保持一致 */
 const SKILL_ICON_MAP: Record<string, string> = {
   "kingdee-skill-creator": SKILL_BOLT_ICON,
+  "skill-builder-personal": SKILL_BOLT_ICON,
   "ai-partner-creator": AI_PARTNER_ICON,
   "standalone-build": APP_GENERAL_ICON,
   "app-build": APP_COSMIC_ICON,
@@ -266,6 +296,13 @@ export type PromptAppItem = {
   data: Record<string, unknown> | null
 }
 
+/** 选中的专家团或专家信息（模块级信号；跨路由持久化；随会话持久化到 model-selection 存储，重启后恢复） */
+export type SelectedExpert =
+  | { type: "team"; teamId: string; teamName: string; origin?: "official" | "tenant" | "personal" }
+  | { type: "expert"; expertId: string; expertName: string; agentName: string; modelLevel?: string | null; origin?: "official" | "tenant" | "personal" }
+
+const [selectedExpert, setSelectedExpertSignal] = createSignal<SelectedExpert | null>(null)
+
 /** 选中的应用信息（模块级信号，跨路由持久化） */
 const [selectedApp, setSelectedAppSignal] = createSignal<PromptAppItem | null>(null)
 /** 记忆的选中应用（clearSelectedApp 不清空，用于回到新会话页时恢复苍穹下拉显示） */
@@ -276,39 +313,72 @@ function setSelectedApp(app: PromptAppItem | null) {
   if (app) setLastSelectedApp(app)
 }
 
-export { setSelectedApp }
-export { lastSelectedApp }
-
-/** 任务/专家页传入的会话专家绑定，供会话页首次打开时消费。 */
-export type SelectedExpert =
-  | { type: "team"; teamId: string; teamName: string }
-  | { type: "expert"; expertId: string; expertName: string; agentName: string }
-
-const [pendingSessionExpert, setPendingSessionExpert] = createSignal<{
-  sessionId: string
-  expert: SelectedExpert
-} | null>(null)
-
-export function setSessionExpertFromTask(sessionId: string, expert: SelectedExpert) {
-  setPendingSessionExpert({ sessionId, expert })
+/** 环境切换后清除已选应用：苍穹应用绑定具体环境（appId 等），换环境后旧应用在新环境
+    不存在。与 setSelectedApp(null) 的区别在于同时清 lastSelectedApp 记忆，避免回到
+    新会话页时从记忆恢复出已失效的旧应用（见恢复 effect） */
+export function clearSelectedAppOnEnvSwitch() {
+  setSelectedAppSignal(null)
+  setLastSelectedApp(null)
 }
 
-const [selectedExpert, setSelectedExpertSignal] = createSignal<SelectedExpert | null>(null)
+/** 任务页 → 会话页的一次性空间交接；进入目标草稿后立即写入按路由隔离的 prompt store。 */
+const [pendingTaskSpace, setPendingTaskSpace] = createSignal<SelectedTaskSpace | null>(null)
+export function setSelectedTaskSpace(space: SelectedTaskSpace | null) {
+  setPendingTaskSpace(space)
+}
+const takePendingTaskSpace = () => {
+  const value = pendingTaskSpace()
+  if (value) setPendingTaskSpace(null)
+  return value
+}
+
+/**
+ * 首页对话区内联「所属空间」的初值（C5 4′）：这里没有看板上下文，取**云端默认空间**。
+ *
+ * 读不到默认、默认空间还没铸 build 坐标、空间清单读失败——一律 null（空选，未选不可发送），
+ * 不在这里就地同步：铸坐标是一次写请求（PATCH），得由用户在下拉里显式选中才发。
+ */
+async function defaultTaskSpace(): Promise<SelectedTaskSpace | null> {
+  const preference = await getDefaultSpace()
+  if (preference.spaceManageId === null) return null
+  const spaces = await loadTaskSpaces().catch(() => [] as TaskSpaceOption[])
+  const space = spaces.find((item) => item.manageId === preference.spaceManageId)
+  if (!space?.buildProjectId) return null
+  return { projectId: space.buildProjectId, projectName: space.name }
+}
+
+export { setSelectedApp }
+export { lastSelectedApp }
 export { selectedExpert }
-export function setSelectedExpert(expert: SelectedExpert | null) {
-  setSelectedExpertSignal(expert)
+export function setSelectedExpert(team: SelectedExpert | null) {
+  setSelectedExpertSignal(team)
 }
 export function clearSelectedExpert() {
   setSelectedExpertSignal(null)
 }
+
+/** One-shot flag: expert page sets this so the prompt-input effect writes to draft once. */
 const [pendingExpertSync, setPendingExpertSync] = createSignal(false)
+const [pendingDraftExpert, setPendingDraftExpert] = createSignal<SelectedExpert | null>(null)
 export function setSelectedExpertFromPage(expert: SelectedExpert) {
   setSelectedExpertSignal(expert)
+  setPendingDraftExpert(expert)
   setPendingExpertSync(true)
 }
-const [pendingPrompt, setPendingPromptSignal] = createSignal<string | null>(null)
-export function setPendingPrompt(text: string | null) {
-  setPendingPromptSignal(text)
+
+/** One-shot handoff: 任务页跳转已有会话前设置，目标会话打开时以任务绑定的专家团覆盖该会话的选择并持久化。 */
+const [pendingSessionExpert, setPendingSessionExpert] = createSignal<{ sessionId: string; expert: SelectedExpert } | null>(null)
+export function setSessionExpertFromTask(sessionId: string, expert: SelectedExpert) {
+  setPendingSessionExpert({ sessionId, expert })
+}
+
+const [pendingPrompt, setPendingPromptSignal] = createSignal<{
+  text: string
+  personalArtifactEdit?: { directory: string; target: PersonalArtifactTarget }
+} | null>(null)
+export { pendingPrompt }
+export function setPendingPrompt(text: string | null, personalArtifactEdit?: { directory: string; target: PersonalArtifactTarget }) {
+  setPendingPromptSignal(text === null ? null : { text, personalArtifactEdit })
 }
 
 /** 技能名称 → devMode 白名单，用于技能选择时自动切换开发模式 */
@@ -318,6 +388,7 @@ export const SKILL_DEV_MODE_MAP: Record<string, string> = {
   "kingdee-app-router": "app",
   "standalone-build": "app",
   "kingdee-skill-creator": "skill",
+  "skill-builder-personal": "skill",
   "ai-partner-creator": "agent",
   "kingdee-design": "universal",
   "mcp-apps-builder": "app",
@@ -327,12 +398,14 @@ export const SKILL_DEV_MODE_MAP: Record<string, string> = {
 /**
  * 技能开发 pill → 会话绑定 AI partner 映射。
  * 发送时输入框含对应技能开发 pill 则优先按此绑定 partner（见 createPromptSubmit 的
- * aiPartnerID 入参）：后端按 aiPartnerID 注入 partner 专属工具，query_my_tools /
- * list_mcp_tools / list_skill_types / skill_install 仅 skill-builder-partner 会话可用。
+ * aiPartnerID 入参）：后端按 aiPartnerID 注入 partner 专属工具，list_mcp_tools /
+ * list_skill_types / skill_install 仅 skill-builder-partner 会话可用；query_mcp_tools
+ * 同样按 partner 门禁（仅技能/业务组件开发会话注入，见 opencode registry.ts）。
  * 不绑定则普通新会话落默认 kingdee-design，技能开发交互生效但专属工具不注入。
  */
 export const SKILL_PARTNER_MAP: Record<string, string> = {
   "kingdee-skill-creator": "skill-builder-partner",
+  "skill-builder-personal": "skill-builder-partner",
   "ai-partner-creator": "ai-partner-builder",
 }
 
@@ -342,10 +415,13 @@ export const SKILL_DISPLAY_NAME_MAP: Record<string, string> = {
   "kd-frontend-development": "cosmic-kwc-builder",
   "standalone-build": "general-app-builder",
   "kingdee-skill-creator": "skill-builder",
+  // 个人版显示名带 -personal 后缀，与按钮/会话标题同源，让用户可感知 edition 切换生效
+  "skill-builder-personal": "skill-builder-personal",
   "ai-partner-creator": "agent-builder",
   "kingdee-design": "prototype-builder",
 }
 export const getSkillDisplayName = (trigger: string): string => SKILL_DISPLAY_NAME_MAP[trigger] ?? trigger
+const TASK_BUILDER_SKILL = "task-builder"
 
 /** Extract the skill-dev name from an agent part.
  *  Slash-command pills carry name=trigger; @-mention pills carry id=skill-name
@@ -384,7 +460,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   })
   const globalSDK = useGlobalSDK()
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams<{
+  const [searchParams, setSearchParams] = useSearchParams<{
     starterAgentID?: string
     agent?: string
     agentPid?: string
@@ -396,23 +472,35 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const local = useLocal()
   const files = useFile()
   const prompt = usePrompt()
+  const selectedTaskSpace = () => prompt.taskSpace.current() ?? null
   const layout = useLayout()
   const comments = useComments()
   const dialog = useDialog()
   const command = useCommand()
+  // 快捷键 profile 中的发送/直接发送/换行绑定（宿主配置优先，其次本地配置，最后默认值）
+  const sendKeybinds = createMemo(() => parseKeybind(command.resolveKeybind("chat.send-message", "enter") ?? "enter"))
+  const directSendKeybind = createMemo(() => command.resolveKeybind("chat.send-direct", DEFAULT_DIRECT_SEND_KEYBIND) ?? DEFAULT_DIRECT_SEND_KEYBIND)
+  const directSendKeybinds = createMemo(() => parseKeybind(directSendKeybind()))
+  const newlineKeybinds = createMemo(() => parseKeybind(command.resolveKeybind("chat.newline", "shift+enter") ?? "shift+enter"))
   const permission = usePermission()
   const language = useLanguage()
+  const devEnv = useDevEnv()
   const licensePlan = createHostLicensePlan()
   const platform = usePlatform()
   const { params, tabs, view } = useSessionLayout()
   const promptDropdownPlacement = createMemo(() => (params.id ? "top-start" : "bottom-start"))
+  /** 协作任务会话：专家团由任务绑定，输入框里的专家 chip 只读。 */
   const collabSession = isCollabSession(() => params.id)
   const collabSessionResolved = isCollabSessionResolved(() => params.id)
   const tenantFeature = useTenantFeature()
   const expertSelectionAllowed = () => canUseExpertSelection(tenantFeature.policy().expertSelection, collabSession())
   createEffect(on(tenantFeature.tenantCode, (tenant, previousTenant) => {
+    if (!local.expertTeam.ready()) return
     if (!shouldClearExpertOnTenantChange({ previousTenant, tenant, taskBound: collabSession() || !collabSessionResolved() })) return
     setSelectedExpertSignal(null)
+    prompt.personalArtifactTarget.set(undefined)
+    local.expertTeam.clearDraft()
+    setPendingDraftExpert(null)
     if (local.expertTeam.get()) local.expertTeam.set(null)
     setPendingSessionExpert(null)
     setPendingExpertSync(false)
@@ -428,6 +516,48 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const [starterDropdownOpen, setStarterDropdownOpen] = createSignal(false)
   const [projectDropdownOpen, setProjectDropdownOpen] = createSignal(false)
   const [selectedKnowledge, setSelectedKnowledge] = createSignal<KnowledgeBinding[]>([])
+  // 引用工作产物：hover 面板多选 + 全量弹窗
+  // 手动 fetch + signal，避开 createResource 的 Suspense 集成：DropdownMenu Portal 内
+  // 局部 Suspense 边界会被 createRoot 打断，pending 冒泡到路由级导致菜单漂移
+  const [artifacts, setArtifacts] = createSignal<{ items: ArtifactItem[]; total: number } | undefined>(undefined)
+  const [artifactsLoading, setArtifactsLoading] = createSignal(true)
+  const [selectedArtifactIds, setSelectedArtifactIds] = createSignal<Set<string>>(new Set())
+  const [hoveredUnsupportedId, setHoveredUnsupportedId] = createSignal<string | null>(null)
+  const [tooltipPos, setTooltipPos] = createSignal<{x: number, y: number, left: boolean} | null>(null)
+  const [artifactSubOpen, setArtifactSubOpen] = createSignal(false)
+  const ARTIFACT_FETCH_TTL = 30_000
+  let lastArtifactFetchAt = 0
+
+  const loadArtifacts = async () => {
+    setArtifactsLoading(true)
+    const data = await listArtifacts()
+    setArtifacts(data)
+    setArtifactsLoading(false)
+    // 只有成功获取到非空数据时才更新时间戳，避免失败后 TTL 阻止重试
+    if (data.items.length > 0) lastArtifactFetchAt = Date.now()
+  }
+
+  onMount(() => {
+    void loadArtifacts()
+  })
+
+  createEffect(on(artifactSubOpen, (open) => {
+    if (!open) return
+    // 当前数据为空时忽略 TTL，总是重新加载（处理 onMount 时 auth 未就绪等场景）
+    const hasData = (artifacts()?.items?.length ?? 0) > 0
+    if (hasData && Date.now() - lastArtifactFetchAt < ARTIFACT_FETCH_TTL) return
+    void loadArtifacts()
+  }))
+  const [promptMenuOpen, setPromptMenuOpen] = createSignal(false)
+  const toggleArtifact = (item: ArtifactItem) => {
+    if (!isSupportedArtifactMime(item.mime, item.name)) return
+    setSelectedArtifactIds((prev) => {
+      const next = new Set<string>(prev)
+      if (next.has(item.id)) next.delete(item.id)
+      else next.add(item.id)
+      return next
+    })
+  }
   const openKnowledgePicker = async () => {
     try {
       const latestTree = await loadTenantAllCategories()
@@ -457,6 +587,101 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   }
   const removeKnowledge = (id: string) => {
     setSelectedKnowledge((prev) => prev.filter((k) => k.id !== id))
+  }
+
+  // 引用工作产物：全量弹窗（本地 dialog，覆盖 webview 内部）
+  const openArtifactPicker = () => {
+    setArtifactSubOpen(false)
+    setPromptMenuOpen(false)
+    dialog.show(() => (
+      <ArtifactPickerDialog
+        items={artifacts()?.items ?? []}
+        onConfirm={(selected) => {
+          void addArtifactsToPrompt(selected)
+        }}
+      />
+    ))
+  }
+
+  // 引用工作产物：下载到本地 → 构造附件 part（与引用文件夹同构：dataUrl 空 + filePath）
+  // 下载单个产物并更新对应的占位 part（成功填充 filePath/dataUrl，失败标记 failed + 原因）
+  const downloadArtifactPart = async (part: ImageAttachmentPart, item: ArtifactItem) => {
+    try {
+      const { filePath, dataUrl } = await downloadArtifact(item)
+      prompt.set(
+        prompt.current().map((p) =>
+          p.type === "image" && p.id === part.id
+            ? { ...p, filePath, dataUrl: dataUrl ?? "", pending: false, failed: false }
+            : p,
+        ),
+        prompt.cursor(),
+      )
+    } catch (e) {
+      showToast({ variant: "error", title: language.t("prompt.tools.artifactDownloadFailed") })
+      prompt.set(
+        prompt.current().map((p) =>
+          p.type === "image" && p.id === part.id
+            ? { ...p, pending: false, failed: true, downloadError: e instanceof Error ? e.message : String(e) }
+            : p,
+        ),
+        prompt.cursor(),
+      )
+    }
+  }
+
+  // 重试失败产物：基于 artifactId 从产物列表找回 item，重新下载
+  const retryArtifact = async (part: ImageAttachmentPart) => {
+    const item = artifacts()?.items.find((i: ArtifactItem) => i.id === part.artifactId)
+    if (!item) {
+      showToast({ variant: "warning", title: language.t("prompt.tools.artifactRetryNotFound") })
+      return
+    }
+    prompt.set(
+      prompt.current().map((p) =>
+        p.type === "image" && p.id === part.id ? { ...p, pending: true, failed: false } : p,
+      ),
+      prompt.cursor(),
+    )
+    await downloadArtifactPart(part, item)
+  }
+
+  const addArtifactsToPrompt = async (items: ArtifactItem[]) => {
+    // 输入框内去重：已引用的「产物 ID + 版本指纹」（版本 = updatedAt，产物更新后可再次引用新版）
+    const referenced = new Set(
+      prompt.current().flatMap((p) =>
+        p.type === "image" && p.artifactId ? [`${p.artifactId}:${p.artifactUpdatedAt ?? ""}`] : [],
+      ),
+    )
+    const pending = items.filter((i) => !referenced.has(`${i.id}:${i.updatedAt}`))
+
+    // 全部已引用 → warning，不下载不注入
+    if (pending.length === 0) {
+      showToast({ variant: "warning", title: language.t("prompt.tools.artifactAlreadyAdded") })
+      setSelectedArtifactIds(new Set<string>())
+      return
+    }
+
+    // 先注入下载中占位（pending 态，输入框显示 spinner）
+    const placeholders = pending.map((item) => ({
+      type: "image" as const,
+      id: crypto.randomUUID(),
+      filename: item.name,
+      mime: artifactMime(item.mime, item.name),
+      dataUrl: "",
+      fileSize: item.size,
+      artifactId: item.id,
+      artifactUpdatedAt: item.updatedAt,
+      pending: true,
+    }))
+    prompt.set([...prompt.current(), ...placeholders], prompt.cursor())
+
+    // 逐个下载（成功填充 filePath/dataUrl，失败标记 failed 保留卡片）
+    for (const ph of placeholders) {
+      const item = pending.find((i) => i.id === ph.artifactId && i.updatedAt === ph.artifactUpdatedAt)
+      if (!item) continue
+      await downloadArtifactPart(ph, item)
+    }
+    setSelectedArtifactIds(new Set<string>())
   }
 
   // 存储 key 带租户 ID，按现有租户隔离逻辑区分不同租户的数据
@@ -672,6 +897,90 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     return paths
   })
   const info = createMemo(() => (params.id ? sync.session.get(params.id) : undefined))
+  const [sandboxPolicy, setSandboxPolicy] = createStore<{
+    mode?: SandboxMode
+    compatibilityError?: boolean
+    request?: number
+    savedRequest?: number
+  }>({})
+  const sandboxMode = createMemo<SandboxMode>(() => sandboxPolicy.mode ?? info()?.sandboxMode ?? (params.id || globalSync.sandbox.state.windowsVersionUnsupported ? "full-access" : globalSync.sandbox.state.defaultMode))
+  const prepareSandbox = async () => {
+    const sessionID = params.id
+    const directory = info()?.directory ?? sdk.directory
+    return globalSync.sandbox.ensure(directory, info() ?? (sessionID ? { id: sessionID } : undefined)).then(
+      () => {
+        if (sessionID !== params.id || directory !== (info()?.directory ?? sdk.directory)) return false
+        setSandboxPolicy("compatibilityError", false)
+        return true
+      },
+      () => {
+        if (sessionID === params.id && directory === (info()?.directory ?? sdk.directory))
+          setSandboxPolicy("compatibilityError", true)
+        return false
+      },
+    )
+  }
+  createEffect(
+    on(
+      () => [params.id, info()?.id, info()?.sandboxMode, globalSync.sandbox.state.windowsVersionUnsupported] as const,
+      ([sessionID, loadedSessionID, mode, unsupported]) => {
+        setSandboxPolicy("compatibilityError", false)
+        if (!unsupported) return
+        setSandboxPolicy("mode", undefined)
+        if (!sessionID || loadedSessionID !== sessionID || mode === "full-access") return
+        void prepareSandbox()
+      },
+    ),
+  )
+  createEffect(
+    on(
+      () => params.id,
+      (sessionID, previousSessionID) => {
+        if (sessionID === previousSessionID) return
+        setSandboxPolicy("mode", undefined)
+      },
+    ),
+  )
+  let sandboxSelection = 0
+  onCleanup(() => sandboxSelection++)
+  const updateSandboxMode = async (mode: SandboxMode) => {
+    if (globalSync.sandbox.state.windowsVersionUnsupported && mode !== "full-access") return
+    const sessionID = params.id
+    const directory = info()?.directory ?? sdk.directory
+    const selection = ++sandboxSelection
+    if (mode === "full-access" && sandboxMode() !== mode) {
+      if (!(await confirmFullAccess(dialog, language.t("sandbox.policy.fullAccessTitle")))) return
+      if (selection !== sandboxSelection || sessionID !== params.id || directory !== (info()?.directory ?? sdk.directory)) return
+    }
+    if (!sessionID) {
+      setSandboxPolicy("mode", mode)
+      return
+    }
+    if (mode === sandboxMode()) return
+    const request = (sandboxPolicy.request ?? 0) + 1
+    setSandboxPolicy({ mode, request })
+    const result = await globalSDK.client.session
+      .update({ directory, sessionID, sandboxMode: mode })
+      .catch(() => undefined)
+    if (sessionID !== params.id || directory !== (info()?.directory ?? sdk.directory)) return
+    const saved = result?.data
+    if (result?.error || !saved) {
+      if (request !== sandboxPolicy.request) return
+      setSandboxPolicy("mode", undefined)
+      showToast({
+        variant: "error",
+        title: language.t("sandbox.policy.updateFailed"),
+      })
+      return
+    }
+    if (request < (sandboxPolicy.savedRequest ?? 0)) return
+    const [, setChildStore] = globalSync.child(directory, { bootstrap: false })
+    batch(() => {
+      setChildStore("session", (item) => item.id === sessionID, "sandboxMode", saved.sandboxMode)
+      setSandboxPolicy("savedRequest", request)
+      if (request === sandboxPolicy.request) setSandboxPolicy("mode", undefined)
+    })
+  }
   // 当前会话是否已归档：已归档时输入区替换为「取消归档」提示
   const sessionArchived = createMemo(() => !!info()?.time?.archived)
 
@@ -680,7 +989,16 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   // - branchHeaderVisible：git 项目会话头（项目名/分支/变更/Commit·PR）——沿用原展示条件。
   // - goalBannerVisible：目标模式进度 banner 是否可见（由 SessionGoalBanner 上抬到父级）。
   // 展示一个 → padding 8/16/32/16；展示两个 → padding 12/12/46/12，且两条之间加 1px 分隔线。
-  const branchHeaderVisible = createMemo(() => !sessionArchived() && (props.gitHeaderVisible ?? !!params.id))
+  //
+  // 协作开发会话整条不展示：该链路的产物提交由阶段审核条的「确认」按钮完成（审批通过后由后端
+  // 流转阶段并提交产物），这一行的「提交更改」会和它重叠成两个入口，用户点哪个都像是在提交。
+  // 整行隐藏而不是只隐藏按钮：留下项目名 + 分支名反而会让人以为还要自己提交一次。
+  // 判定走 isCollabSession（collabSession 已在上方声明），它订阅了 sidecar 反查的 backfillTick——
+  // 自动发起的下一阶段会话本地没有标记，裸读 localStorage 建 memo 在反查补上标记后不会重算。
+  // 取不到标记时（清过 localStorage / 换机器）退化成普通会话，这一行照常显示，与改动前一致。
+  const branchHeaderVisible = createMemo(
+    () => !sessionArchived() && !collabSession() && (props.gitHeaderVisible ?? !!params.id),
+  )
   const bannerCount = createMemo(() => (branchHeaderVisible() ? 1 : 0) + (props.goalBannerVisible ? 1 : 0))
   const hoodVisible = createMemo(() => bannerCount() > 0)
   const [unarchiving, setUnarchiving] = createSignal(false)
@@ -719,6 +1037,38 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       },
   )
   const working = createMemo(() => !isSessionIdle(status(), sync.data.message[params.id ?? ""]))
+  // 依据用户消息中的智能体/团队上下文判断是否已实际对话，供菜单显示「已选择」。
+  // 仅在输入框选中但尚未发送，不计为已使用。
+  const expertSelectionUsed = createMemo(() =>
+    (sync.data.message[params.id ?? ""] ?? []).some((message) => message.role === "user" &&
+      (sync.data.part[message.id] ?? []).some((part) => part.type === "text" &&
+        (part.metadata?.expertTeamContext === true || part.metadata?.expertContext === true))),
+  )
+  // 单独缓存历史绑定判断，避免运行状态变化及逐条过滤 /命令时重复扫描历史文本。
+  // 智能体/团队已使用的判断复用上面的缓存；否则再检查开发技能。
+  const selectionBound = createMemo(() => expertSelectionUsed() ||
+    (sync.data.message[params.id ?? ""] ?? []).some((message) => message.role === "user" &&
+        (sync.data.part[message.id] ?? []).some((part) => {
+          if (isDevelopmentSelection(part)) return true
+          if (part.type !== "text") return false
+          // 技能可能以结构化片段或 /命令文本存储；优先使用原始输入识别开发技能。
+          const text = typeof part.metadata?.origin === "string" ? part.metadata.origin : part.text
+          return text.split(/\s+/).some((token) => token.startsWith("/") &&
+            isDevelopmentSelection({ type: "agent", name: token.slice(1) }))
+        })),
+  )
+  // 只有已发送的开发技能或智能体/团队消息、协作任务绑定才锁定选择。
+  // 普通对话、其他技能调用及其运行状态不单独触发锁定。
+  const expertSelectionLocked = createMemo(() => isExpertSelectionLocked({
+    sessionID: params.id,
+    selectionBound: selectionBound(),
+    taskBound: collabSession(),
+    working: working(),
+  }))
+  // 智能体/团队会话锁定后，禁止再插入六类开发技能；开发技能会话本身不受此限制。
+  const developmentSkillsLocked = createMemo(() => expertSelectionLocked() && Boolean(
+    selectedExpert() || local.expertTeam.get() || collabSession(),
+  ))
   // 会话任务条(子代理 + 后台进程)的统一状态,渲染见下方 SessionTaskDock;
   // visible 同时参与 hood/输入框外框的拼接判断,保证灰色列连续。
   const taskDock = createSessionTaskState(() => params.id)
@@ -794,7 +1144,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   })
   const buttons = createMemo(() => motion(buttonsSpring()))
   const shell = createMemo(() => motion(1 - buttonsSpring()))
-  const control = createMemo(() => ({ height: "36px", padding: "9px 12px", "border-radius": "18px", background: "#FAFAFA", color: "rgba(0, 0, 0, 0.64)", "font-family": "\"Microsoft YaHei\"", "font-size": "12px", "font-style": "normal", "font-weight": "400", "line-height": "18px", ...buttons() }))
+  const control = createMemo(() => ({ height: "36px", padding: "9px 12px", "border-radius": "18px", background: "#FAFAFA", color: "rgba(0, 0, 0, 0.64)", "font-family": "\"Microsoft YaHei\"", "font-size": "calc(12px*var(--ui-font-scale, 1))", "font-style": "normal", "font-weight": "400", "line-height": "calc(18px*var(--ui-font-scale, 1))", ...buttons() })) /* theme-exempt: 存量调色板/token 引用，本次仅接线字号行高 */
 
   // ── Project selector for new sessions ──
   // List every project, ordered by latest session updated time (most recent first).
@@ -994,16 +1344,22 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     setSelectedProjectDir(undefined)
   }, { defer: true }))
 
+  // Restore expert team selection from per-session persisted state (like spec mode).
+  // Fires on session change and when persisted data finishes loading from storage after restart.
+  // 从任务跳转进入时优先消费一次性交接：写入本会话持久化状态，之后按常规路径从持久化状态恢复。
   createEffect(() => {
     const sessionID = params.id
-    selectedExpert()
+    if (!local.expertTeam.ready()) return
     if (!expertSelectionAllowed()) {
       setSelectedExpertSignal(null)
       if (collabSessionResolved()) {
         if (local.expertTeam.get()) local.expertTeam.set(null)
         if (pendingSessionExpert()) setPendingSessionExpert(null)
       }
-      if (pendingExpertSync()) setPendingExpertSync(false)
+      if (pendingExpertSync()) {
+        setPendingExpertSync(false)
+        setPendingDraftExpert(null)
+      }
       return
     }
     if (!sessionID) return
@@ -1017,18 +1373,32 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     setSelectedExpertSignal(local.expertTeam.get())
   })
 
-  createEffect(on(() => params.id, (sessionID, previousSessionID) => {
-    if (!shouldClearExpertSelection({ sessionID, prevSessionID: previousSessionID, pendingExpertSync: pendingExpertSync() })) return
-    setSelectedExpertSignal(null)
+  // 对外接口带 aiPartnerID 创建的会话（如 AI DevOps 下发数字员工）客户端没有专家团/专家选择，
+  // chip 会缺失：会话字段到达后按 专家团 → 独立专家 顺序解析一次并写入按会话持久化；
+  // 之后用户改选/清空已落持久化（has() 为 true），不会被本副作用覆盖。
+  createEffect(on(() => [params.id, info()?.aiPartnerID, local.expertTeam.ready()] as const, ([sessionID, partnerID, ready]) => {
+    if (!ready || !sessionID || !partnerID || !expertSelectionAllowed() || local.expertTeam.has()) return
+    void resolveExpertSelection(partnerID).then((selection) => {
+      if (!selection || params.id !== sessionID || !expertSelectionAllowed() || local.expertTeam.has()) return
+      setSelectedExpertSignal(selection)
+      local.expertTeam.set(selection)
+    })
   }))
 
+  // Restore only this project's draft after hydration. Explicit page handoffs win.
   createEffect(() => {
-    if (params.id || !expertSelectionAllowed()) return
-    const expert = selectedExpert()
-    if (!expert) return
-    if (pendingExpertSync()) setPendingExpertSync(false)
-    if (local.expertTeam.get()) return
-    local.expertTeam.set(expert)
+    if (params.id || !expertSelectionAllowed() || !local.expertTeam.ready()) return
+    if (pendingExpertSync()) {
+      const expert = pendingDraftExpert()
+      batch(() => {
+        local.expertTeam.set(expert)
+        setSelectedExpertSignal(expert)
+        setPendingExpertSync(false)
+        setPendingDraftExpert(null)
+      })
+      return
+    }
+    setSelectedExpertSignal(local.expertTeam.get())
   })
 
   // 应用开发模式下，项目选择器切换到的目标项目需要主动 bootstrap，
@@ -1212,6 +1582,11 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     setStore("applyingHistory", true)
     applyHistoryComments(entry.comments)
     prompt.set(p, length)
+    const selection = selectedExpert()
+    prompt.personalArtifactTarget.set(targetForSelectedCreator(
+      entry.personalArtifactTarget,
+      expertSelectionAllowed() && selection?.type === "expert" ? selection.expertId : undefined,
+    ))
     requestAnimationFrame(() => {
       editorRef.focus()
       setCursorPosition(editorRef, length)
@@ -1337,6 +1712,15 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     })
   }
 
+  // 专家页点击常见触发词后，把文本写入输入框并聚焦（一次性消费）。
+  createEffect(on(() => pendingPrompt(), (pending) => {
+    if (!pending?.text || pending.personalArtifactEdit) return
+    setEditorText(pending.text)
+    handleInput()
+    focusEditorEnd()
+    setPendingPromptSignal(null)
+  }))
+
   const currentCursor = () => {
     const selection = window.getSelection()
     if (!selection || selection.rangeCount === 0 || !editorRef.contains(selection.anchorNode)) return null
@@ -1414,12 +1798,15 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   // })
 
   const starterRecommendationCards = createMemo(() => {
+    // 个人版以 /skill-builder-personal 取代企业版技能开发卡（partner ID 与企业版共用 skill-builder-partner）
+    // （starterAgentID 白名单、默认选中态与卡片跳转同口径，见 utils/skill-entries.ts 的 effectiveSkillTabs）
+    const personal = isPersonalEdition()
     const cards = [
       {
         id: 'skill-builder-partner',
         title: language.t("kcode.nav.skillDev"),
         subtitle: language.t("kcode.starter.skill.subtitle"),
-        prompt: `@${language.t("kcode.nav.skillDev")}`,
+        prompt: personal ? "/skill-builder-personal" : `@${language.t("kcode.nav.skillDev")}`,
         devMode: "skill" as const,
         iconName: "skill-bolt" as const,
         iconColor: "#FF6D37",
@@ -1446,6 +1833,16 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
         iconBg: "linear-gradient(135deg, var(--lime-50, #F0FBE4) 0%, var(--teal-50, #EFFEFC) 100%)",
       },
       {
+        id: 'standalone-build',
+        title: language.t(isPersonalEdition() ? "kcode.starter.app.general.personal" : "kcode.starter.app.general"),
+        subtitle: language.t("kcode.starter.app.subtitle"),
+        prompt: `@${language.t(isPersonalEdition() ? "kcode.starter.app.general.personal" : "kcode.starter.app.general")}`,
+        devMode: "app" as const,
+        iconName: "app-grid" as const,
+        iconColor: "#08C787",
+        iconBg: "linear-gradient(135deg, var(--lime-50, #F0FBE4) 0%, var(--teal-50, #EFFEFC) 100%)",
+      },
+      {
         id: 'app-builder-partner',
         title: language.t("kcode.starter.app.cosmic"),
         subtitle: language.t("kcode.starter.app.subtitle"),
@@ -1457,7 +1854,16 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       },
     ]
 
-    return cards
+    // 个人版隐藏智能体开发、苍穹应用（只保留技能开发、原型探索、通用应用/应用开发）
+    // 企业版隐藏通用应用（原有行为不变）
+    return cards.filter((c) => {
+      if (isPersonalEdition()) {
+        if (c.id === "ai-partner-builder" || c.id === "app-builder-partner") return false
+      } else {
+        if (c.id === "standalone-build") return false
+      }
+      return true
+    })
   })
   const starterAgentIDs = createMemo(() => new Set(starterRecommendationCards().map((item) => item.id)))
   const defaultStarterAgentID = createMemo(() => {
@@ -1542,13 +1948,13 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     if (selected) return selected.title
     return options[0]?.title ?? language.t("kcode.nav.appDev")
   })
-  const localTestKind = createMemo((): "agent" | "skill" | false => {
+  const localTestKind = createMemo((): "agent" | "skill" | "mcpapp" | false => {
     if (props.localTestKind !== undefined) return props.localTestKind
     const id = params.id
     if (id) {
       const sessionKind = (sync.session.get(id) as { localTest?: { targetKind?: string } } | undefined)?.localTest
         ?.targetKind
-      if (sessionKind === "agent" || sessionKind === "skill") return sessionKind
+      if (sessionKind === "agent" || sessionKind === "skill" || sessionKind === "mcpapp") return sessionKind
     }
     if (searchParams.localTestSkill) return "skill"
     if (searchParams.localTestAgent) return "agent"
@@ -1565,7 +1971,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       if (currentSession?.localTest?.targetKind === "agent") {
         return currentSession.localTest.targetName || currentSession.localTest.targetID || ""
       }
-      if (currentSession?.localTest?.targetKind === "skill") {
+      if (currentSession?.localTest?.targetKind === "skill" || currentSession?.localTest?.targetKind === "mcpapp") {
         return ""
       }
       if (currentSession?.localTest) {
@@ -1587,6 +1993,8 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     }
     return ""
   })
+  const keybindLabel = (config: string) =>
+    formatKeybind(config, language.t).replace(language.t("common.key.enter"), "↵")
   const placeholder = createMemo(() =>
     promptPlaceholder({
       mode: store.mode,
@@ -1596,6 +2004,12 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       starterAgentName: selectedStarterAgent(),
       agent: local.agent.current()?.name,
       localTestKind: localTestKind(),
+      shortcuts: props.onQueue && props.shouldQueue?.()
+        ? {
+            send: keybindLabel(directSendKeybind()),
+            queue: keybindLabel(command.resolveKeybind("chat.send-message", "enter") ?? "enter"),
+          }
+        : undefined,
       t: (key, params) => language.t(key as Parameters<typeof language.t>[0], params as never),
     }),
   )
@@ -1606,28 +2020,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
 
   /** 是否处于应用开发模式（仅由技能选择驱动） */
   const isAppDevMode = createMemo(() => skillDevMode() === "app")
-
-  /** 会话历史兜底：发送后输入框技能 pill 被清空、skillDevMode 复位，
-   *  按「用户消息 agent part → 会话 aiPartnerID」顺序还原开发模式，
-   *  避免「工具」等入口在进入会话后消失。 */
-  const SESSION_PARTNER_DEV_MODE: Record<string, string> = {
-    "skill-builder-partner": "skill",
-  }
-  const sessionSkillDevMode = createMemo(() => {
-    const sessionID = params.id
-    if (!sessionID) return undefined
-    const fromParts = (sync.data.message[sessionID] ?? [])
-      .filter((m) => m.role === "user")
-      .flatMap((m) => sync.data.part[m.id] ?? [])
-      .map((p) => getSkillDevName(p))
-      .find((x): x is string => x !== undefined)
-    if (fromParts) return SKILL_DEV_MODE_MAP[fromParts]
-    const partner = info()?.aiPartnerID
-    return partner ? SESSION_PARTNER_DEV_MODE[partner] : undefined
-  })
-
-  /** 是否处于技能开发模式（当前技能选择优先、会话历史兜底，决定是否展示“工具”选择入口） */
-  const isSkillDevMode = createMemo(() => (skillDevMode() ?? sessionSkillDevMode()) === "skill")
 
   const selectedAppName = createMemo(() => selectedApp()?.name ?? "")
 
@@ -1648,6 +2040,31 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     }
     return [...seen]
   })
+  const isTaskBuilderMode = createMemo(() =>
+    prompt.current().some((part) => part.type === "agent" && part.content === `/${TASK_BUILDER_SKILL}`),
+  )
+  createEffect(
+    on(
+      () => [isTaskBuilderMode(), pendingTaskSpace()] as const,
+      ([active]) => {
+        if (!active) return
+        const pending = takePendingTaskSpace()
+        if (pending) {
+          prompt.taskSpace.set(pending)
+          return
+        }
+        // 没有看板上下文（不是任务页交接过来的）：所属空间取云端默认空间，读不到就空选。
+        if (prompt.taskSpace.current()) return
+        const scopeKey = `${params.dir}:${params.id ?? ""}`
+        void defaultTaskSpace().then((space) => {
+          if (!space) return
+          // 异步回来时可能已经切走草稿、退出任务模式，或用户自己选过了：三种都不覆盖。
+          if (scopeKey !== `${params.dir}:${params.id ?? ""}` || !isTaskBuilderMode() || prompt.taskSpace.current()) return
+          prompt.taskSpace.set(space)
+        })
+      },
+    ),
+  )
   /** 触发苍穹应用下拉的技能白名单：app-build 与 kd-frontend-development 均需要选择苍穹应用 */
   const COSMIC_APP_SKILLS = new Set(["app-build", "kd-frontend-development"])
   /** 是否处于 ERP(苍穹) 应用开发模式：app-build 或 kd-frontend-development 技能触发，用于显示苍穹应用下拉 */
@@ -1689,6 +2106,23 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const [appRequired, setAppRequired] = createSignal(false)
   /** 苍穹应用下拉的挂载点：指向当前编辑器中 cosmic-app 技能 pill 内的 trigger 容器 */
   const [cosmicAppTriggerMount, setCosmicAppTriggerMount] = createSignal<HTMLElement | null>(null)
+  /** 环境 pill 下拉的挂载点：指向 cosmic-app 技能 pill 内环境选择器的 trigger 容器 */
+  const [cosmicEnvTriggerMount, setCosmicEnvTriggerMount] = createSignal<HTMLElement | null>(null)
+  const [taskSpaceRequired, setTaskSpaceRequired] = createSignal(false)
+  const [taskSpaceTriggerMount, setTaskSpaceTriggerMount] = createSignal<HTMLElement | null>(null)
+  let taskSpacePickVersion = 0
+
+  const handlePickTaskSpace = async (space: TaskSpaceOption): Promise<SelectedTaskSpace> => {
+    const version = ++taskSpacePickVersion
+    const scopeKey = `${params.dir}:${params.id ?? ""}`
+    const selected = { projectId: await ensureTaskSpaceBuildProject(space), projectName: space.name }
+    if (version !== taskSpacePickVersion || scopeKey !== `${params.dir}:${params.id ?? ""}` || !isTaskBuilderMode()) {
+      return selected
+    }
+    prompt.taskSpace.set(selected)
+    setTaskSpaceRequired(false)
+    return selected
+  }
 
   /** 选中苍穹应用：构造 PromptAppItem（约定 archive.json 路径）并 setSelectedApp，
    *  既更新苍穹下拉触发器显示，也驱动 app-context 注入（build-request-parts 据此生成 <app-context>）。
@@ -1737,23 +2171,85 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const specEnabled = createMemo(() => agentNames().includes("spec"))
   const questEnabled = createMemo(() => agentNames().includes("quest"))
   const currentMode = createMemo(() => local.agent.current()?.name ?? "build")
-  const toggleMode = (name: "spec" | "quest") => {
-    const next = currentMode() === name ? "build" : name
-    // Leaving 目标(quest) mode while a goal is autonomously running: stop it the SAME way the goal
-    // banner's delete does (soft-cancel via ui_goal_delete → the in-flight round finishes and the
-    // loop exits gracefully). Without this, flipping the mode only changes the composer's next-turn
-    // agent; the backend keeps looping rounds with no banner and no edit/delete controls — an
-    // orphaned goal that only the native stop button could end. See session-goal-banner.tsx remove().
-    if (currentMode() === "quest" && next !== "quest" && working()) {
-      const sessionID = params.id
-      if (sessionID) void sdk.client.session.abort({ sessionID, reason: "ui_goal_delete" }).catch(() => {})
+  const [modeBusy, setModeBusy] = createSignal(false)
+  const toggleMode = async (name: "spec" | "quest") => {
+    if (modeBusy()) return
+    setModeBusy(true)
+    try {
+      const next = currentMode() === name ? "build" : name
+      // Leaving 目标(quest) mode while a goal is autonomously running: stop it the SAME way the goal
+      // banner's delete does (soft-cancel via ui_goal_delete → the in-flight round finishes and the
+      // loop exits gracefully). Without this, flipping the mode only changes the composer's next-turn
+      // agent; the backend keeps looping rounds with no banner and no edit/delete controls — an
+      // orphaned goal that only the native stop button could end. See session-goal-banner.tsx remove().
+      if (currentMode() === "quest" && next !== "quest") {
+        const sessionID = params.id
+        if (sessionID) {
+          const messages = sync.data.message[sessionID] ?? []
+          const revertID = sync.session.get(sessionID)?.revert?.messageID
+          const boundary = revertID
+            ? messages.find((m) => m.id === revertID) ??
+              (await sdk.client.session.message({ sessionID, messageID: revertID }, { throwOnError: true })).data?.info
+            : undefined
+          if (params.id !== sessionID || currentMode() !== "quest") return
+          const messageID = (revertID ? messagesBefore(messages, boundary) : messages)
+            .filter((m) => m.role === "user" && m.agent === "quest")
+            .sort(compareMessages)
+            .at(-1)?.id
+          const result = await sdk.client.session.abort({ sessionID, reason: "ui_goal_delete", messageID })
+          if (params.id !== sessionID || currentMode() !== "quest") return
+          if (result.error) {
+            showToast({ title: language.t("common.requestFailed") })
+            return
+          }
+        }
+      }
+      local.agent.set(next)
+      restoreFocus()
+    } catch {
+      showToast({ title: language.t("common.requestFailed") })
+    } finally {
+      setModeBusy(false)
     }
-    local.agent.set(next)
-    restoreFocus()
   }
   const modeChip = createMemo<"spec" | "quest" | undefined>(() => {
     const m = currentMode()
     return m === "spec" || m === "quest" ? m : undefined
+  })
+
+  // 本地测试智能体 / Spec 模式 chip 的名称 label 可视性：icon-only（≤420px 隐藏 label）
+  // 或截断时由 Tooltip 接管 hover 提示（替代原生 title，与专家团 chip 同口径）。
+  const localTestLabelVisibility = useChipLabelVisibility()
+  const modeLabelVisibility = useChipLabelVisibility()
+
+  // 底栏空间自适应紧凑：功能全开（专家团 + Spec + 本地测试智能体等）时内容需求超过
+  // bar 实际宽度——任一名称 label 截断即给 bar 挂 data-chips-compact：缩小元素间距、
+  // 压缩 chip 内边距并隐藏上下文用量图标，腾出的宽度让名称继续显示（最多省略号），
+  // 不进 icon-only。触发基于实际空间而非固定断点，覆盖任意面板宽度；面板拖宽超过
+  // 进入时宽度 +8px（滞回）后恢复宽松。
+  const [barEl, setBarEl] = createSignal<HTMLElement | undefined>()
+  const [expertLabelTruncated, setExpertLabelTruncated] = createSignal(false)
+  const [modelLabelTruncated, setModelLabelTruncated] = createSignal(false)
+  const [chipsCompact, setChipsCompact] = createSignal(false)
+  let chipsCompactThreshold = 0
+  // 任一名称 label 截断 = 内容需求超过 bar 实际宽度的可见信号
+  const chipsCrowded = createMemo(() =>
+    (!!localTestAgentName() && localTestLabelVisibility.needsTooltip()) ||
+    (!!modeChip() && modeLabelVisibility.needsTooltip()) ||
+    (expertSelectionAllowed() && expertLabelTruncated()) ||
+    (store.mode !== "shell" && modelLabelTruncated()),
+  )
+  // 退出需同时满足：面板拖宽超过进入时宽度 +8px（滞回），且当前名称无截断——名称
+  // 常态截断（长名且空间确实不足）时保持紧凑，拖动过程不反复进出闪烁
+  createResizeObserver(() => barEl(), () => {
+    const el = barEl()
+    if (el && chipsCompact() && el.clientWidth > chipsCompactThreshold + 8 && !chipsCrowded()) setChipsCompact(false)
+  })
+  createEffect(() => {
+    if (chipsCrowded() && !chipsCompact()) {
+      chipsCompactThreshold = barEl()?.clientWidth ?? 0
+      setChipsCompact(true)
+    }
   })
 
   const handleAtSelect = (option: AtOption | undefined) => {
@@ -1805,6 +2301,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     return `file:${x.path}`
   }
 
+  const [atQuery, setAtQuery] = createSignal("")
   const {
     flat: atFlat,
     active: atActive,
@@ -1816,18 +2313,32 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       // 智能体暂不进 @ 菜单（产品决策，恢复时在列表头部加回 agent 类型条目）。
       const open = recent()
       const seen = new Set(open)
-      const pinned: AtOption[] = open.map((path) => ({ type: "file", path, display: path, recent: true }))
+      const pinned: AtOption[] = open
+        .filter((path) => atFileMatchesQuery(path, query))
+        .map((path) => ({ type: "file", path, display: path, name: getFilename(path), recent: true }))
       // @ 菜单只展示 manual 规则：always_on 自动注入、glob 随文件命中、model_decision 走索引，各有自己的链路。
       const rules = ruleOptions().filter((rule) => rule.type === "rule" && rule.ruleType === "manual")
-      if (!query.trim()) return [...pinned, ...rules]
+      if (!query.trim()) {
+        await files.tree.list("")
+        const root: AtOption[] = atFileRootEntries(files.tree.children(""))
+          .filter((item) => !seen.has(item.path))
+          .map((item) => ({
+            type: "file",
+            path: item.path,
+            display: item.path,
+            name: getFilename(item.path),
+            directory: item.directory,
+          }))
+        return [...pinned, ...rules, ...root]
+      }
       const paths = await files.searchFilesAndDirectories(query)
       const fileOptions: AtOption[] = paths
-        .filter((path) => !seen.has(path))
-        .map((path) => ({ type: "file", path, display: path }))
+        .filter((path) => !seen.has(path) && atFileMatchesQuery(path, query))
+        .map((path) => ({ type: "file", path, display: path, name: getFilename(path) }))
       return [...pinned, ...rules, ...fileOptions]
     },
     key: atKey,
-    filterKeys: ["display"],
+    filterKeys: ["name", "display"],
     groupBy: (item) => {
       if (item.type === "agent") return "agent"
       if (item.type === "rule") return "rule"
@@ -1912,13 +2423,14 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     // /create-pr、/review 需要 git 仓库支持，非 git 项目下隐藏
     const backendCmds = (effectiveStore?.command ?? sync.data.command)
       .filter((cmd) => cmd.name !== "init")
+      .filter((cmd) => !developmentSkillsLocked() || !isDevelopmentSelection({ type: "agent", name: cmd.name }))
       .filter((cmd) => !["create-pr", "review"].includes(cmd.name) || isGitRepo)
       .filter((cmd) => cmd.source !== "skill" || canShowSkillTab(licensePlan(), cmd.name))
       .map((cmd) => ({
         id: `custom.${cmd.name}`,
         trigger: cmd.name,
         title: cmd.source === "skill" ? (SKILL_DISPLAY_NAME_MAP[cmd.name] ?? cmd.name) : cmd.name,
-        description: cmd.description,
+        description: slashCommandDescription(cmd, language.t),
         type: "custom" as const,
         source: cmd.source,
         skillScope: cmd.skillScope,
@@ -1949,7 +2461,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
 
     const custom = [
       ...backendCmds,
-      ...(hasSkillCommands && !hasStandaloneBuild && canShowSkillTab(licensePlan(), "standalone-build")
+      ...(hasSkillCommands && !hasStandaloneBuild && !developmentSkillsLocked() && canShowSkillTab(licensePlan(), "standalone-build")
         ? [{
             id: "alias.standalone-build",
             trigger: "standalone-build",
@@ -1991,6 +2503,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
    * 与文字同行（inline-flex）。
    */
   const insertSkillPill = (part: AgentPart) => {
+    if (developmentSkillsLocked() && isDevelopmentSelection(part)) return
     const selection = window.getSelection()
 
     // 删除 input 事件记录的会话区间，而不是按当前光标重新推断终点：
@@ -2058,8 +2571,141 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
 
   props.expose?.({ insertSkillPill })
 
+  const clearDevelopmentSelection = () => {
+    if (prompt.current().some(isDevelopmentSelection) || searchParams.starterAgentID) {
+      const parts = clearSelectionPrompt(prompt.current())
+      prompt.set(parts.length ? parts : DEFAULT_PROMPT, 0)
+    }
+    setSelectedStarterAgentID(defaultStarterAgentID())
+    setStarterAgentStore("session", starterAgentScopeKey(), defaultStarterAgentID())
+    if (searchParams.starterAgentID) setSearchParams({ starterAgentID: undefined }, { replace: true })
+  }
+  createEffect(on(() => [params.dir, params.id] as const, () => {
+    const directory = params.dir
+    const sessionID = params.id
+    if (!directory) return
+    const composer = {
+      resetNewSession: () => batch(() => {
+        for (const item of prompt.context.items({ dir: directory, id: sessionID })) {
+          prompt.context.remove(item.key, { dir: directory, id: sessionID })
+        }
+        prompt.reset({ dir: directory, id: sessionID })
+        prompt.taskSpace.set(undefined, { dir: directory, id: sessionID })
+        setSelectedKnowledge([])
+        setSelectedArtifactIds(new Set<string>())
+        setSelectedExpertSignal(null)
+        if (!sessionID) local.expertTeam.clearDraft()
+        local.expertTeam.set(null)
+        setPendingDraftExpert(null)
+        setPendingSessionExpert(null)
+        setPendingExpertSync(false)
+        clearDevelopmentSelection()
+        local.agent.set("build")
+        setSkillDevMode(undefined)
+        setStore("mode", "normal")
+        setStore("popover", null)
+      }),
+      ready: () => prompt.ready({ dir: directory, id: sessionID }) && local.expertTeam.ready() && collabSessionResolved()
+        && (!sessionID || (!!info() && sync.data.message[sessionID] !== undefined
+          && (sync.data.message[sessionID] ?? []).every((message) => sync.data.part[message.id] !== undefined))),
+      snapshot: () => JSON.stringify([params.dir, params.id, prompt.current(), prompt.context.items(), prompt.taskSpace.current(), selectedExpert(), selectedKnowledge()]),
+      team: () => selectedExpert() ?? local.expertTeam.get(),
+      knowledge: () => selectedKnowledge(),
+      teamAllowed: expertSelectionAllowed,
+      teamLocked: expertSelectionLocked,
+      teamDraftConflict: () => Boolean(sessionID && prompt.dirty({ dir: directory, id: sessionID })
+        && (prompt.current({ dir: directory, id: sessionID }).some(isDevelopmentSelection) || searchParams.starterAgentID)),
+      taskBound: collabSession,
+      knowledgeAllowed: () => !isPersonalEdition() && (getLingeeBridge()?.getConfig()?.auth?.knowledgeEnabled ?? false),
+      resolveTeam: resolveExpertTeam,
+      resolveIndividual: resolveStandaloneExpert,
+      resolveKnowledge: (ids: string[]) => resolveDevelopmentSessionKnowledge(ids, language.t("prompt.tools.knowledgeAutoRetrieve")),
+      setTeam: (selection: NonNullable<ReturnType<typeof selectedExpert>>) => {
+        prompt.personalArtifactTarget.set(undefined)
+        clearDevelopmentSelection()
+        setSelectedExpertSignal(selection)
+        local.expertTeam.set(selection)
+      },
+      addKnowledge: (items: KnowledgeBinding[]) => {
+        setSelectedKnowledge((previous) => [...previous, ...items.filter((item) => !previous.some((entry) => entry.id === item.id))])
+        recordRecentKnowledge(items)
+      },
+      consumeKnowledge: (items: Array<{ id: string }>) => {
+        if (params.dir !== directory || params.id !== sessionID) return
+        setSelectedKnowledge((previous) => previous.filter((item) => !items.some((entry) => entry.id === item.id)))
+      },
+      report: (result: DevelopmentSessionContextResult) => {
+        if (result.status === "applied") return
+        const agent = [result.agent, result.team].filter((item) => item && item.status !== "applied")
+        const knowledge = (result.knowledge ?? []).filter((item) => item.status !== "applied")
+        const title = language.t(knowledge.length && !agent.length ? "prompt.context.knowledgeFailed"
+          : agent.length && !knowledge.length ? "prompt.context.agentFailed" : "prompt.context.partial")
+        const reasons = [...new Set([...agent, ...knowledge].map((item) => language.t(
+          item?.error?.code === "TEAM_LOCKED" ? "prompt.context.locked"
+            : item?.error?.code === "RESOURCE_UNAVAILABLE" ? "prompt.context.unavailable"
+            : item?.error?.code === "UNSUPPORTED" ? "prompt.context.unsupported"
+            : item?.error?.code === "DRAFT_CONFLICT" ? "prompt.context.conflict"
+            : item?.error?.code === "RESOLUTION_FAILED" ? "prompt.context.resolution"
+            : item?.error?.code === "LIMIT_EXCEEDED" ? "prompt.context.limit" : "prompt.context.unknown",
+        )))].join(" ")
+        const content = [title, reasons, language.t("prompt.context.continue")].filter(Boolean).join(" ")
+        const fallback = () => showToast({ variant: "warning", title, description: [reasons, language.t("prompt.context.continue")].filter(Boolean).join(" "), duration: 8000 })
+        const native = getLingeeBridge()?.showToast
+        if (!native) return void fallback()
+        void native({ level: "warning", content, duration: 8000, key: "development-session-context" })
+          .then((response) => { if (!response.ok) fallback() })
+          .catch(fallback)
+      },
+    }
+    onCleanup(registerDevelopmentSessionComposer(directory, sessionID, composer))
+  }))
+  const ExpertPicker = (pickerProps: { submenu?: boolean }) => (
+    <Show when={expertSelectionAllowed()}>
+      <Show when={tenantFeature.tenantCode() ?? "local"} keyed>
+        {(tenantCode) => (
+          <ExpertTeamPicker
+            submenu={pickerProps.submenu}
+            tenantCode={tenantCode}
+            placement={promptDropdownPlacement()}
+            readonly={expertSelectionLocked}
+            readonlyReason={() => language.t(collabSession() ? "prompt.tools.expertLockedByTask" : "prompt.tools.expertLockedBySession")}
+            onLabelTruncate={pickerProps.submenu ? undefined : setExpertLabelTruncated}
+            selected={() => selectedExpert() ?? undefined}
+            selectionUsed={expertSelectionUsed}
+            onPick={(team) => {
+              if (expertSelectionLocked()) return
+              prompt.personalArtifactTarget.set(undefined)
+              clearDevelopmentSelection()
+              const selection = { type: "team" as const, ...team }
+              setSelectedExpertSignal(selection)
+              local.expertTeam.set(selection)
+            }}
+            onPickExpert={(expert) => {
+              if (expertSelectionLocked()) return
+              const previous = selectedExpert()
+              if (previous?.type !== "expert" || previous.expertId !== expert.expertId) {
+                prompt.personalArtifactTarget.set(undefined)
+              }
+              clearDevelopmentSelection()
+              const selection = { type: "expert" as const, ...expert }
+              setSelectedExpertSignal(selection)
+              local.expertTeam.set(selection)
+            }}
+            onClear={() => {
+              if (expertSelectionLocked()) return
+              prompt.personalArtifactTarget.set(undefined)
+              setSelectedExpertSignal(null)
+              local.expertTeam.set(null)
+            }}
+          />
+        )}
+      </Show>
+    </Show>
+  )
+
   const handleSlashSelect = (cmd: SlashCommand | undefined) => {
     if (!cmd) return
+    if (developmentSkillsLocked() && isDevelopmentSelection({ type: "agent", name: cmd.trigger })) return
     if ((cmd.source === "skill" || cmd.source === "alias") && !canShowSkillTab(licensePlan(), cmd.trigger)) return
     promptProbe.select(cmd.id)
     closePopover()
@@ -2094,7 +2740,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   } = useFilteredList<SlashCommand>({
     items: slashPopoverCommands,
     key: (x) => x?.id,
-    filterKeys: ["trigger", "title"],
+    filterKeys: ["trigger", "title", "description"],
     groupBy: (cmd) => (cmd.source === "skill" || cmd.source === "alias" ? "skills" : "commands"),
     sortGroupsBy: (a, b) => {
       if (a.category === "skills") return -1
@@ -2214,16 +2860,30 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       pill.style.verticalAlign = "top"
       pill.style.whiteSpace = "nowrap"
       pill.style.marginBottom = "8px"
-      if (COSMIC_APP_SKILLS.has(part.name)) {
+      if (COSMIC_APP_SKILLS.has(part.name) || part.name === TASK_BUILDER_SKILL) {
         const divider = document.createElement("span")
         divider.setAttribute("aria-hidden", "true")
-        // 标识给 index.css：仅挂载了下拉的容器非空，空容器 pill 的分割线由 :has 规则隐藏
-        divider.setAttribute("data-cosmic-app-divider", "")
+        const cosmic = COSMIC_APP_SKILLS.has(part.name)
+        // 标识给 index.css：仅挂载了下拉的容器非空，空容器 pill 的分割线由 :has 规则隐藏。
+        divider.setAttribute(cosmic ? "data-cosmic-app-divider" : "data-task-space-divider", "")
         divider.style.cssText = "width:1px;height:14px;background:var(--skill-pill-divider-bg,var(--primary-200,rgba(0,0,0,0.1)));flex-shrink:0;margin:0 2px;"
-        const appContainer = document.createElement("span")
-        appContainer.setAttribute("data-cosmic-app-trigger", "")
-        appContainer.style.cssText = "display:inline-flex;align-items:center;flex-shrink:0;"
-        pill.replaceChildren(icon, close, text, divider, appContainer)
+        const selectorContainer = document.createElement("span")
+        selectorContainer.setAttribute(cosmic ? "data-cosmic-app-trigger" : "data-task-space-trigger", "")
+        selectorContainer.style.cssText = "display:inline-flex;align-items:center;flex-shrink:0;"
+        // 苍穹技能 pill 中部再挂一个环境选择器容器（EnvPillDropdown 经 Portal 挂入）：
+        // [技能名] | [环境] | [关联应用]，环境数据与切换复用环境设置页的 devEnv
+        if (cosmic) {
+          const envDivider = document.createElement("span")
+          envDivider.setAttribute("aria-hidden", "true")
+          envDivider.setAttribute("data-cosmic-env-divider", "")
+          envDivider.style.cssText = "width:1px;height:14px;background:var(--skill-pill-divider-bg,var(--primary-200,rgba(0,0,0,0.1)));flex-shrink:0;margin:0 2px;"
+          const envContainer = document.createElement("span")
+          envContainer.setAttribute("data-cosmic-env-trigger", "")
+          envContainer.style.cssText = "display:inline-flex;align-items:center;flex-shrink:0;"
+          pill.replaceChildren(icon, close, text, envDivider, envContainer, divider, selectorContainer)
+        } else {
+          pill.replaceChildren(icon, close, text, divider, selectorContainer)
+        }
       } else {
         pill.replaceChildren(icon, close, text)
       }
@@ -2366,6 +3026,12 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     const triggerEl = editorRef.querySelector<HTMLElement>("[data-cosmic-app-trigger]")
     if (triggerEl) setCosmicAppTriggerMount(triggerEl)
     else if (cosmicAppTriggerMount()) setCosmicAppTriggerMount(null)
+    const envTriggerEl = editorRef.querySelector<HTMLElement>("[data-cosmic-env-trigger]")
+    if (envTriggerEl) setCosmicEnvTriggerMount(envTriggerEl)
+    else if (cosmicEnvTriggerMount()) setCosmicEnvTriggerMount(null)
+    const taskSpaceEl = editorRef.querySelector<HTMLElement>("[data-task-space-trigger]")
+    if (taskSpaceEl) setTaskSpaceTriggerMount(taskSpaceEl)
+    else if (taskSpaceTriggerMount()) setTaskSpaceTriggerMount(null)
   }
 
   // Auto-scroll active command into view when navigating with keyboard
@@ -2461,11 +3127,16 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   // 所有写入 prompt 的路径，确保开发模式始终与当前技能 pill 一致。
   createEffect(
     on(
-      () => prompt.current(),
-      (parts) => {
+      () => [prompt.current(), local.expertTeam.ready()] as const,
+      ([parts, ready]) => {
         if (composing()) return
         const devSkill = parts.find((p) => getSkillDevName(p) !== undefined)
         const name = devSkill ? getSkillDevName(devSkill) : undefined
+        if (ready && parts.some(isDevelopmentSelection) && !expertSelectionLocked()) {
+          setSelectedExpertSignal(null)
+          prompt.personalArtifactTarget.set(undefined)
+          local.expertTeam.set(null)
+        }
         setSkillDevMode(name ? SKILL_DEV_MODE_MAP[name] : undefined)
       },
     ),
@@ -2687,10 +3358,21 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       const triggerEl = editorRef.querySelector<HTMLElement>("[data-cosmic-app-trigger]")
       if (triggerEl) setCosmicAppTriggerMount(triggerEl)
       else if (cosmicAppTriggerMount()) setCosmicAppTriggerMount(null)
+      const envTriggerEl = editorRef.querySelector<HTMLElement>("[data-cosmic-env-trigger]")
+      if (envTriggerEl) setCosmicEnvTriggerMount(envTriggerEl)
+      else if (cosmicEnvTriggerMount()) setCosmicEnvTriggerMount(null)
+      const taskSpaceEl = editorRef.querySelector<HTMLElement>("[data-task-space-trigger]")
+      if (taskSpaceEl) setTaskSpaceTriggerMount(taskSpaceEl)
+      else if (taskSpaceTriggerMount()) setTaskSpaceTriggerMount(null)
     }
     // 检测是否还有带 dev-mode 的技能 pill；没有则清除技能触发的开发模式
     const hasDevModeSkill = rawParts.some((p) => getSkillDevName(p) !== undefined)
     if (!hasDevModeSkill) setSkillDevMode(undefined)
+    if (!rawParts.some((part) => part.type === "agent" && part.content === `/${TASK_BUILDER_SKILL}`)) {
+      taskSpacePickVersion++
+      prompt.taskSpace.set(undefined)
+      setTaskSpaceRequired(false)
+    }
     const images = imageAttachments()
     const cursorPosition = getCursorPosition(editorRef)
     const rawText =
@@ -2726,6 +3408,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
           : ""
       const atMatch = atSegment.match(/(?:^|[\s([{"'])@(\S*)$/)
       if (atMatch) {
+        setAtQuery(atMatch[1] ?? "")
         atOnInput(atMatch[1] ?? "")
         setStore("popover", "at")
       } else if (store.popover === "at") {
@@ -2821,10 +3504,10 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
         ? textBeforeCursor.match(/\/(\S*)$/)
         : textBeforeCursor.match(/@(\S*)$/)
       const pill = createPill(part)
-      // 使用零宽空格作为 gap：UI 上不可见，parseFromDOM 会移除它（不保留在 prompt 数据中），
-      // renderEditor 在 pill 后追加 \u200B 用于光标定位。sendFollowupDraft 负责在发送时
-      // 确保 slash agent pill 后面有空格分隔（后端 ACP 适配层用 split(/\s+/) 解析 command）。
-      const gap = document.createTextNode("\u200B")
+      // 使用普通空格作为 gap：chip 与后续文字之间有可见间距，避免视觉粘连（BG-2026-186647）。
+      // parseFromDOM 不会移除普通空格，它作为 text part 保留在 prompt 数据中。
+      // renderEditor 在 pill 为末尾元素时仍会追加 \u200B 用于光标定位。
+      const gap = document.createTextNode(" ")
 
       if (query) {
         const start = query.index ?? cursorPosition - query[0].length
@@ -2882,10 +3565,16 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     return true
   }
 
-  const addToHistory = (prompt: Prompt, mode: "normal" | "shell") => {
+  const addToHistory = (value: Prompt, mode: "normal" | "shell", target?: PersonalArtifactTarget) => {
     const currentHistory = mode === "shell" ? shellHistory : history
     const setCurrentHistory = mode === "shell" ? setShellHistory : setHistory
-    const next = prependHistoryEntry(currentHistory.entries, prompt, mode === "shell" ? [] : historyComments())
+    const next = prependHistoryEntry(
+      currentHistory.entries,
+      value,
+      mode === "shell" ? [] : historyComments(),
+      undefined,
+      mode === "shell" ? undefined : target,
+    )
     if (next === currentHistory.entries) return
     setCurrentHistory("entries", next)
   }
@@ -2917,7 +3606,9 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
         setStore("popover", null)
         setStore("historyIndex", -1)
         setStore("savedPrompt", null)
+        prompt.taskSpace.set(edit.taskSpaceContext)
         prompt.set(edit.prompt, promptLength(edit.prompt))
+        prompt.personalArtifactTarget.set(edit.personalArtifactTarget)
         requestAnimationFrame(() => {
           editorRef.focus()
           setCursorPosition(editorRef, promptLength(edit.prompt))
@@ -2936,6 +3627,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       historyIndex: store.historyIndex,
       currentPrompt: prompt.current(),
       currentComments: historyComments(),
+      currentPersonalArtifactTarget: prompt.personalArtifactTarget.current(),
       savedPrompt: store.savedPrompt,
     })
     if (!result.handled) return false
@@ -3000,7 +3692,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     return permission.isAutoAccepting(id, sdk.directory)
   })
 
-  const { abort, handleSubmit } = createPromptSubmit({
+  const { abort, handleSubmit: submit } = createPromptSubmit({
     info,
     imageAttachments,
     commentCount,
@@ -3025,6 +3717,8 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     },
     onNewSessionWorktreeReset: props.onNewSessionWorktreeReset,
     newSessionBaseBranch: () => props.newSessionBaseBranch,
+    sandboxMode,
+    beforeSubmit: prepareSandbox,
     // SolidJS 的 props 是 getter：直接写 `props.shouldQueue` 只会在组件创建时求值一次，
     // 值随即被冻住。而 session.tsx 只在「已有会话 id 且非子会话」时才传 followup，
     // /session/:id? 又是同一条路由（新任务 → 会话不重新挂载），于是新会话页发出的第一条
@@ -3037,7 +3731,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     onSent: (sent) => props.onSent?.(sent),
     canUseSkill: (skillName) => canShowSkillTab(licensePlan(), skillName),
     // 技能开发 pill 优先于 starter 选择绑定 partner：否则普通新会话里用 /kingdee-skill-creator
-    // 建的会话落默认 kingdee-design，后端 partner 门禁不注入 query_my_tools 等专属工具
+    // 建的会话落默认 kingdee-design，后端 partner 门禁不注入 list_mcp_tools 等专属工具
     aiPartnerID: () => SKILL_PARTNER_MAP[currentSkillTrigger() ?? ""] ?? selectedStarterAgentID(),
     // 原始 URL 查询参数（未合并 localStorage 持久化值）。知识目录候选注入用它判定
     // "本次显式进入自然语言创建流程"；经持久化恢复的 selectedStarterAgentID 会把
@@ -3060,7 +3754,11 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     // 知识目录候选只在创建会话注入，避免 AI 编辑时擅自改动已有知识绑定。
     isAgentCreation: () => !searchParams.agent && !searchParams.agentPid,
     selectedApp: () => selectedApp(),
+    // 苍穹技能 pill 的环境段快照：随消息 metadata 持久化，时间线 pill 只读回显
+    erpEnvName: () => devEnv.kdDefaultName,
     clearSelectedApp: () => setSelectedApp(null),
+    isTaskBuilderMode,
+    onTaskSpaceRequired: () => setTaskSpaceRequired(true),
     taskBoundExpert: collabSession,
     selectedExpert: () => expertSelectionAllowed() ? selectedExpert() ?? undefined : undefined,
     referencedKnowledge: () => selectedKnowledge(),
@@ -3111,6 +3809,14 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       })()
     },
   })
+  const handleSubmit = (event: Event, intent: "auto" | "send" = "auto") => runDiagnosticAction(event, {
+    action: stopping() ? "prompt.stop" : "prompt.send",
+    mode: stopping() ? "stop" : "send",
+    working: working(),
+    blank: blank(),
+    disabled: store.mode !== "normal" || (!working() && blank()) || enhance.enhancing(),
+    sessionId: params.id,
+  }, () => submit(event, intent))
 
   // Auto-submit: when navigated from Home with a pre-filled prompt,
   // automatically trigger submit once prompt text, model, and agent are ready.
@@ -3134,12 +3840,21 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       if (text.trim().length === 0) return
       fired = true
       props.onAutoSubmitConsumed?.()
-      handleSubmit(new Event("submit", { cancelable: true }))
+      submit(new Event("submit", { cancelable: true }))
     })
   }
 
   const handleKeyDown = (event: KeyboardEvent) => {
     // mod+u 已由全局 command 系统（file.attach）统一处理，此处不再重复响应，避免文件选择弹窗触发两次
+
+    // 非折叠选区的端点可能落在 contenteditable=false 的 pill 内部（鼠标拖拽落点
+    // 停在 pill 上时），浏览器对这种选区的 Backspace/Delete 会整体放弃：不修改
+    // DOM 也不触发 input，表现为「按删除无反应」。先把端点吸附到 pill 边界
+    // 外侧，再放行浏览器默认删除。
+    if ((event.key === "Backspace" || event.key === "Delete") && !composing()) {
+      const selection = window.getSelection()
+      if (selection && !selection.isCollapsed) snapRangeEdgesOutOfPills(editorRef)
+    }
 
     if (event.key === "Backspace") {
       const selection = window.getSelection()
@@ -3235,6 +3950,9 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     }
 
     if (event.key === "Escape") {
+      // 输入法组合期间（拼音未上屏）Esc 应交给 IME 取消组合：此时 blur 会把组合文本
+      // 强制 commit 进编辑器、preventDefault 会截走输入法的取消键，拼音会残留在输入框。
+      if (isImeComposing(event)) return
       if (store.popover) {
         // slash 要连会话一起作废：Escape 是用户主动放弃本次触发，若只收弹层，
         // 保留的区间会让后续光标移动把它重新唤起，Escape 就形同失效。
@@ -3276,12 +3994,28 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       }
     }
 
-    // Handle Shift+Enter BEFORE IME check - Shift+Enter is never used for IME input
-    // and should always insert a newline regardless of composition state
-    if (event.key === "Enter" && event.shiftKey) {
-      addPart({ type: "text", content: "\n", start: 0, end: 0 })
-      event.preventDefault()
-      return
+    // Modifier-combo keybinds (e.g. Shift+Enter, Ctrl+J) are never IME keys;
+    // handle them before IME composition and popover checks.
+    const hasModifier = event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
+    if (hasModifier) {
+      if (store.mode === "normal" && matchKeybind(directSendKeybinds(), event)) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (event.repeat || blank()) return
+        handleSubmit(event, "send")
+        return
+      }
+      if (matchKeybind(newlineKeybinds(), event)) {
+        addPart({ type: "text", content: "\n", start: 0, end: 0 })
+        event.preventDefault()
+        return
+      }
+      if (matchKeybind(sendKeybinds(), event)) {
+        event.preventDefault()
+        if (event.repeat) return
+        handleSubmit(event)
+        return
+      }
     }
 
     if (event.key === "Enter" && isImeComposing(event)) {
@@ -3349,30 +4083,43 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       return
     }
 
-    // Note: Shift+Enter is handled earlier, before IME check
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault()
-      if (event.repeat) return
-      if (
-        working() &&
-        prompt
-          .current()
-          .map((part) => ("content" in part ? part.content : ""))
-          .join("")
-          .trim().length === 0 &&
-        imageAttachments().length === 0 &&
-        commentCount() === 0
-      ) {
+    // Plain key keybinds (after IME and popover checks).
+    if (!hasModifier && !isImeComposing(event)) {
+      if (store.mode === "normal" && matchKeybind(directSendKeybinds(), event)) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (event.repeat || blank()) return
+        handleSubmit(event, "send")
         return
       }
-      handleSubmit(event)
+      if (matchKeybind(newlineKeybinds(), event)) {
+        addPart({ type: "text", content: "\n", start: 0, end: 0 })
+        event.preventDefault()
+        return
+      }
+      if (matchKeybind(sendKeybinds(), event)) {
+        event.preventDefault()
+        if (event.repeat) return
+        if (
+          working() &&
+          prompt
+            .current()
+            .map((part) => ("content" in part ? part.content : ""))
+            .join("")
+            .trim().length === 0 &&
+          imageAttachments().length === 0 &&
+          commentCount() === 0
+        ) {
+          return
+        }
+        handleSubmit(event)
+      }
     }
   }
 
   return (
     <div classList={{
-      "relative size-full flex flex-col gap-0": true,
-      "before:content-[''] before:absolute before:-top-[80px] before:left-0 before:right-0 before:h-[80px] before:bg-[linear-gradient(to_bottom,var(--prompt-input-before-bg-start),var(--prompt-input-before-bg-end))] before:pointer-events-none before:z-[1]": params.id !== undefined
+      "relative size-full flex flex-col gap-0": true
     }}>
       <PromptPopover
         popover={store.popover}
@@ -3380,6 +4127,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
         isNewSession={!params.id}
         newSessionPopoverWidth={newSessionPopoverWidth()}
         atFlat={atFlat()}
+        atQuery={atQuery()}
         atActive={atActive() ?? undefined}
         atKey={atKey}
         setAtActive={setAtActive}
@@ -3413,17 +4161,21 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
           // 自身的 pt-[9px]/pb-[7px] 提供。因此单/双 banner 顶部间距一致(9px),底部与输入框衔接的间距也一致
           // (7+外框2=9px,小间距);双 banner 时中间靠 pb-7 + 分隔线 + pt-9 分隔,不再有多余的大块留白。
           // 水平缩进:下方 inline style 设 width:calc(100%-40px)+margin:auto,确保左右始终各留 20px 间隙,
-          //   max-width:760px 在宽屏下封顶——窄屏时缩进不消失。
+          //   max-width 跟随会话内容宽度并固定少 40px——窄屏时缩进不消失。
           // 底色改由下方 style 控制。
           // 任务条可见时顶部圆角归任务条,hood 只保留平直顶边,两段拼成连续灰色列。
-          "rounded-[30px_30px_0_0] backdrop-blur-[2px] text-[14px] leading-[22px] px-4": hoodVisible() && !taskDock.visible(),
-          "rounded-t-[0px] backdrop-blur-[2px] text-[14px] leading-[22px] px-4": hoodVisible() && taskDock.visible(),
+          "rounded-[30px_30px_0_0] backdrop-blur-[2px] text-[calc(14px*var(--ui-font-scale))] leading-[calc(22px*var(--ui-font-scale))] px-4": hoodVisible() && !taskDock.visible(),
+          "rounded-t-[0px] backdrop-blur-[2px] text-[calc(14px*var(--ui-font-scale))] leading-[calc(22px*var(--ui-font-scale))] px-4": hoodVisible() && taskDock.visible(),
         }}
         style={hoodVisible() ? {
           background: "var(--hood-bg)",
+          // 上挂区域(项目/分支行)细边框:浅色走 #0000000F fallback(black-6),暗黑由 index.css 双主题段兜底为 white-6。
+          // 底边不画:hood 底部与输入框外框无缝拼接成连续灰列,底边框会在衔接处形成横线。
+          border: "1px solid var(--border-color-black-subtle, #0000000F)",
+          "border-bottom": "0",
           width: "calc(100% - 40px)",
           margin: "0 auto",
-          "max-width": "760px",
+          "max-width": "calc(var(--session-content-max-width) - 40px)",
         } : undefined}
       >
       {/* 非 git 项目不展示整行(项目+分支+变更);gitHeaderVisible 由父级按 sync.project.vcs==="git" 计算。 */}
@@ -3441,8 +4193,11 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
           class="relative inline-flex w-full items-center justify-between pt-[9px] pb-[7px] min-h-[44px]"
         >
           <div class="flex items-center flex-nowrap gap-x-5 min-w-0">
-            <Tooltip placement="top" value={effectiveProjectDir()} contentStyle={{ "word-break": "break-all", "white-space": "normal" }}>
-              <span class="flex items-center gap-1 min-w-0 max-w-[280px] text-center text-[var(--neutral-600,rgba(0,0,0,0.64))] font-normal">
+            {/* class="min-w-0" 落在 Tooltip 渲染的 trigger div 上:flex item 默认 min-width:auto
+                (= nowrap 文本的 min-content),会把左区卡死在内容宽,项目名溢出行外压到右区 diff/按钮
+                上。放开最小宽度后左区可收缩,内部 truncate 生效(与 worktree-toggle 分支块同口径)。 */}
+            <Tooltip placement="top" value={effectiveProjectDir()} class="min-w-0" contentStyle={{ "word-break": "break-all", "white-space": "normal" }}>
+              <span class="flex items-center gap-1 min-w-0 max-w-[280px] text-center text-[var(--hood-fg)] font-normal">
                 <Icon name="folder-group" size="small" class="size-4 shrink-0" />
                 {/* 窄会话面板(≤420px)由 prompt-input-bar.css 隐藏 prompt-hood-name 仅留图标；hover 全名走本 Tooltip */}
                 <span class="truncate prompt-hood-name">{selectedProjectName()}</span>
@@ -3450,8 +4205,8 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
             </Tooltip>
             {/* 分支块:窄态同样仅留图标；Tooltip 补充 hover 全名，与项目块行为一致 */}
             <Show when={currentBranch()}>
-              <Tooltip placement="top" value={currentBranch()}>
-                <span class="flex items-center gap-1 min-w-0 max-w-[240px] text-center text-[var(--neutral-600,rgba(0,0,0,0.64))] font-normal">
+              <Tooltip placement="top" value={currentBranch()} class="min-w-0">
+                <span class="flex items-center gap-1 min-w-0 max-w-[240px] text-center text-[var(--hood-fg)] font-normal">
                   <Icon name="git-branch-network" size="small" class="size-4 shrink-0" />
                   <span class="truncate prompt-hood-name">{currentBranch()}</span>
                 </span>
@@ -3465,7 +4220,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 <button
                   type="button"
                   data-action="git-header-changes"
-                  class="inline-flex items-center [&_[data-slot='diff-changes-additions']]:!font-[inherit] [&_[data-slot='diff-changes-additions']]:!text-[14px] [&_[data-slot='diff-changes-additions']]:!font-normal [&_[data-slot='diff-changes-additions']]:!leading-[22px] [&_[data-slot='diff-changes-additions']]:!text-center [&_[data-slot='diff-changes-additions']]:!text-[var(--green-600,#04B545)] [&_[data-slot='diff-changes-deletions']]:!font-[inherit] [&_[data-slot='diff-changes-deletions']]:!text-[14px] [&_[data-slot='diff-changes-deletions']]:!font-normal [&_[data-slot='diff-changes-deletions']]:!leading-[22px] [&_[data-slot='diff-changes-deletions']]:!text-center [&_[data-slot='diff-changes-deletions']]:!text-[var(--red-600,#F12234)]"
+                  class={"inline-flex items-center [&_[data-slot='diff-changes-additions']]:!font-[inherit] [&_[data-slot='diff-changes-additions']]:!text-[calc(14px*var(--ui-font-scale))] [&_[data-slot='diff-changes-additions']]:!font-normal [&_[data-slot='diff-changes-additions']]:!leading-[calc(22px*var(--ui-font-scale))] [&_[data-slot='diff-changes-additions']]:!text-center [&_[data-slot='diff-changes-additions']]:!text-[var(--green-600,#04B545)] [&_[data-slot='diff-changes-deletions']]:!font-[inherit] [&_[data-slot='diff-changes-deletions']]:!text-[calc(14px*var(--ui-font-scale))] [&_[data-slot='diff-changes-deletions']]:!font-normal [&_[data-slot='diff-changes-deletions']]:!leading-[calc(22px*var(--ui-font-scale))] [&_[data-slot='diff-changes-deletions']]:!text-center [&_[data-slot='diff-changes-deletions']]:!text-[var(--red-600,#F12234)]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}
                   onClick={() => props.onGitHeaderOpenReview?.()}
                 >
                   <DiffChanges changes={props.gitHeaderDiff ?? { additions: 0, deletions: 0 }} />
@@ -3481,7 +4236,8 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 <Button
                   variant="primary"
                   size="normal"
-                  class="h-7 px-3 rounded-[999px] text-[14px] leading-[22px] font-normal disabled:!bg-[var(--primary-300,#B7C1FF)] disabled:!cursor-not-allowed"
+                  data-action="git-header-commit"
+                  class={"h-7 px-3 rounded-[999px] text-[calc(14px*var(--ui-font-scale))] leading-[calc(22px*var(--ui-font-scale))] font-normal disabled:!bg-[var(--prompt-commit-disabled-bg,#B7C1FF)] disabled:!cursor-not-allowed" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}
                   style={buttons()}
                   disabled={props.gitHeaderBusy || specLocked()}
                   onClick={() => props.onGitHeaderCommit?.()}
@@ -3500,7 +4256,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 <Button
                   variant="ghost"
                   size="normal"
-                  class="h-7 flex items-center gap-2 !pt-0 !pb-0 !pl-2 !pr-1 rounded-[24px_0_0_24px] !border-0 enabled:hover:!bg-[var(--neutral-50,rgba(0,0,0,0.03))] text-[14px] leading-[22px] font-normal text-[var(--neutral-700,rgba(0,0,0,0.82))] disabled:cursor-not-allowed disabled:!text-[var(--neutral-400)]"
+                  class={"h-7 flex items-center gap-2 !pt-0 !pb-0 !pl-2 !pr-1 rounded-[24px_0_0_24px] !border-0 enabled:hover:!bg-[var(--neutral-50,rgba(0,0,0,0.03))] text-[calc(14px*var(--ui-font-scale))] leading-[calc(22px*var(--ui-font-scale))] font-normal text-[var(--neutral-700,rgba(0,0,0,0.82))] disabled:cursor-not-allowed disabled:!text-[var(--neutral-400)]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}
                   style={{ background: "var(--surface-raised-strong,#fff)" }}
                   disabled={prMainDisabled()}
                   onClick={() => runPrMode()}
@@ -3565,7 +4321,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
             data-component="prompt-archived-notice"
             class="flex min-h-[128px] flex-col items-center justify-center gap-4 rounded-[32px] border border-[var(--session-down-border-color)] bg-[var(--prompt-input-bg)] px-6 py-8 [box-shadow:var(--prompt-input-shadow-normal)]"
           >
-            <span class="text-center leading-[22px] font-[400] text-[var(--neutral-500)] [font-size:var(--font-size-base)]">
+            <span class={"text-center leading-[calc(22px*var(--ui-font-scale))] font-[400] text-[var(--neutral-500)] [font-size:var(--font-size-base)]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}>
               {language.t("prompt.archived.notice")}
             </span>
             <Button
@@ -3574,7 +4330,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
               icon="unarchive"
               disabled={unarchiving()}
               onClick={() => void unarchiveSession()}
-              style={{ height: "36px", padding: "0 12px", "font-size": "14px", "font-weight": "500", "line-height": "22px" }}
+              style={{ height: "36px", padding: "0 12px", "font-size": "calc(14px*var(--ui-font-scale, 1))", "font-weight": "500", "line-height": "calc(22px*var(--ui-font-scale, 1))" }}
               class="rounded-[36px] border-[var(--brand-button-primary-base)] text-[var(--brand-button-primary-base)] hover:bg-[var(--surface-base-hover)] [&_[data-slot='icon-svg']]:text-[var(--brand-button-primary-base)]"
             >
               {language.t("prompt.archived.unarchive")}
@@ -3585,9 +4341,10 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       {/* hood 在上方时,输入框外框顶部改为直角,与 hood 平直的底边拼成一条连续灰色列;无 hood(如新会话)保持四角全圆。
           外框灰边宽度按场景区分:会话中(有 session id)1px,新会话保持 3px;
           hood 可见时去掉 padding(无边框),让输入区域与 hood 拼成连续底色;
-          聚焦时外框过渡为主色微染(--primary-500-6),对齐上游 beta 的焦点态高亮。 */}
+          聚焦时外框过渡为主色微染(--primary-500-6),对齐上游 beta 的焦点态高亮。
+          z-[3] 高于 hood/任务条的 z-[2]:向上投的 box-shadow 画在外框边界之外,层级低时会被上挂区域背景遮挡。 */}
       <div
-        class="flex flex-col gap-0 transition-colors duration-200 ease-out"
+        class="z-[3] flex flex-col gap-0 transition-colors duration-200 ease-out"
         classList={{
           "p-[1px]": params.id !== undefined && !hoodVisible() && !taskDock.visible(),
           "p-[3px]": params.id === undefined,
@@ -3658,6 +4415,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
               dialog.show(() => <ImagePreview src={previewUrl(attachment)} alt={attachment.filename} />)
             }
             onRemove={removeAttachment}
+            onRetry={retryArtifact}
             removeLabel={language.t("prompt.attachment.remove")}
           />
           <Show when={selectedKnowledge().length > 0}>
@@ -3681,7 +4439,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                         name={item.id === ENTERPRISE_KNOWLEDGE_BASE_ID ? "building-16" : "wiki-16"}
                         class="size-4 shrink-0 text-[var(--primary-600)]"
                       />
-                      <span class="text-[14px] font-[500] leading-[22px] text-[var(--primary-600)] truncate max-w-[160px]">{item.name}</span>
+                      <span class={"text-[calc(14px*var(--ui-font-scale))] font-[500] leading-[calc(22px*var(--ui-font-scale))] text-[var(--primary-600)] truncate max-w-[160px]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}>{item.name}</span>
                       <button
                         type="button"
                         aria-label={language.t("prompt.tools.knowledgeRemove")}
@@ -3759,7 +4517,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
               onMouseUp={syncSlashOnCaretMove}
               classList={{
                 "select-text": true,
-                "w-full px-4 pb-4 text-[16px] leading-[30px] text-[var(--prompt-input-text)] focus:outline-none whitespace-pre-wrap": true,
+                "w-full px-4 pb-4 text-[calc(16px*var(--ui-font-scale))] leading-[calc(30px*var(--ui-font-scale))] text-[var(--prompt-input-text)] focus:outline-none whitespace-pre-wrap": true,
                 "pt-4": selectedKnowledge().length === 0 && imageAttachments().length === 0,
                 // 有附件时间距由附件区的 pb-3(12px) 提供,输入框不再加上内边距
                 "pt-0": selectedKnowledge().length === 0 && imageAttachments().length > 0,
@@ -3773,6 +4531,11 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
               }}
               style={{ "padding-bottom": space() }}
             />
+            <Show when={cosmicEnvTriggerMount()}>
+              <Portal mount={cosmicEnvTriggerMount()!}>
+                <EnvPillDropdown placement={promptDropdownPlacement()} />
+              </Portal>
+            </Show>
             <Show when={cosmicAppTriggerMount()}>
               <Portal mount={cosmicAppTriggerMount()!}>
                 <CosmicAppDropdown
@@ -3787,9 +4550,20 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 />
               </Portal>
             </Show>
+            <Show when={taskSpaceTriggerMount()}>
+              <Portal mount={taskSpaceTriggerMount()!}>
+                <TaskSpaceDropdown
+                  embedded
+                  placement={promptDropdownPlacement()}
+                  selected={selectedTaskSpace}
+                  onPick={handlePickTaskSpace}
+                  required={taskSpaceRequired}
+                />
+              </Portal>
+            </Show>
             <Show when={!prompt.dirty()}>
               <div
-              class="absolute top-0 inset-x-0 px-4 text-[16px] leading-[30px] text-[var(--prompt-input-placeholder)] pointer-events-none whitespace-nowrap truncate"
+              class="absolute top-0 inset-x-0 px-4 text-[calc(16px*var(--ui-font-scale))] leading-[calc(30px*var(--ui-font-scale))] text-[var(--prompt-input-placeholder)] pointer-events-none whitespace-nowrap truncate"
               classList={{
                 "font-mono!": store.mode === "shell",
                 "pt-4": selectedKnowledge().length === 0 && imageAttachments().length === 0,
@@ -3828,7 +4602,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
               }}
             >
               <div class="flex items-center gap-2">
-                  <DropdownMenu placement={promptDropdownPlacement()} gutter={10}>
+                  <DropdownMenu placement={promptDropdownPlacement()} gutter={10} open={promptMenuOpen()} onOpenChange={setPromptMenuOpen}>
                     <DropdownMenu.Trigger
                       as={Button}
                       data-action="prompt-attach"
@@ -3855,22 +4629,165 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                           onSelect={pick}
                         >
                           <Icon name="attachment" size="small" class="text-[var(--neutral-600)]" />
-                          <span class="text-[14px] font-[400] leading-[20px]">{language.t("prompt.tools.upload")}</span>
+                          <span class="text-[calc(14px*var(--ui-font-scale))] font-[400] leading-[calc(20px*var(--ui-font-scale))]">{language.t("prompt.tools.upload")}</span>
                         </DropdownMenu.Item>
+                        {/* 智能体团队 submenu：紧跟「上传附件或图片」，位于「引用文件夹」之前。个人版隐藏 */}
+                        <Show when={!isPersonalEdition()}>
+                          <ExpertPicker submenu />
+                        </Show>
                         <DropdownMenu.Item
                           class="flex items-center gap-1 px-2 cursor-pointer text-[var(--neutral-700)]"
                           onSelect={pickFolder}
                         >
                           <Icon name="folder-16" size="small" class="text-[var(--neutral-600)]" />
-                          <span class="text-[14px] font-[400] leading-[20px]">{language.t("prompt.tools.uploadFolder")}</span>
+                          <span class="text-[calc(14px*var(--ui-font-scale))] font-[400] leading-[calc(20px*var(--ui-font-scale))]">{language.t("prompt.tools.uploadFolder")}</span>
                         </DropdownMenu.Item>
-                        {/* 引用知识 submenu：仅当 bootstrap 返回 knowledgeEnabled=true 时显示 */}
-                        <Show when={getLingeeBridge()?.getConfig()?.auth?.knowledgeEnabled ?? false}>
+                        {/* 引用工作产物 submenu */}
+                        <DropdownMenu.Sub placement="right-start" gutter={4} flip={false} overflowPadding={20} open={artifactSubOpen()} onOpenChange={setArtifactSubOpen}>
+                          <DropdownMenu.SubTrigger class="flex items-center justify-between px-2 cursor-pointer text-[var(--neutral-700)]">
+                            <span class="flex items-center gap-1">
+                              <svg width="16" height="16" viewBox="0 0 12 15" preserveAspectRatio="xMidYMid meet" fill="none" class="text-[var(--neutral-600)] shrink-0" xmlns="http://www.w3.org/2000/svg">
+                                <path d="M9.33333 0C10.8061 0 12 1.19391 12 2.66667V12C12 13.4728 10.8061 14.6667 9.33333 14.6667H2.66667C1.19391 14.6667 0 13.4728 0 12V5.10677C0 4.44339 0.247124 3.80336 0.693359 3.3125L2.91146 0.873047C3.41685 0.317115 4.13345 0 4.88477 0H9.33333ZM5.33333 1.33333V3.33333C5.33333 4.80609 4.13943 6 2.66667 6H1.33333V12C1.33333 12.7364 1.93029 13.3333 2.66667 13.3333H9.33333C10.0697 13.3333 10.6667 12.7364 10.6667 12V2.66667C10.6667 1.93029 10.0697 1.33333 9.33333 1.33333H5.33333ZM4 1.66927C3.96456 1.70071 3.93063 1.73414 3.89844 1.76953L1.68034 4.20964C1.55897 4.34314 1.46818 4.49915 1.40951 4.66667H2.66667C3.40305 4.66667 4 4.06971 4 3.33333V1.66927Z" fill="currentColor" />
+                              </svg>
+                              <span class="text-[calc(14px*var(--ui-font-scale))] font-[400] leading-[calc(20px*var(--ui-font-scale))]">{language.t("prompt.tools.referenceArtifact")}</span>
+                            </span>
+                            <Icon name="chevron-right-16" size="small" class="text-[var(--neutral-400)]" />
+                          </DropdownMenu.SubTrigger>
+                          <DropdownMenu.Portal>
+                            <DropdownMenu.SubContent class="p-1 rounded-[16px] ml-1 flex flex-col gap-[2px]" style={{ "width": "324px" }}>
+                              <div class="flex items-center justify-between px-2 pt-1">
+                                <span class={"text-[calc(14px*var(--ui-font-scale))] font-[500] leading-[calc(20px*var(--ui-font-scale))] text-[var(--neutral-900)]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}>{language.t("prompt.tools.artifactRecent")}</span>
+                                <Show when={(artifacts()?.total ?? 0) > 0}>
+                                  <DropdownMenu.Item
+                                    class={"text-[calc(12px*var(--ui-font-scale))] font-[400] leading-[calc(32px*var(--ui-font-scale))] text-[var(--neutral-500)] hover:text-[var(--neutral-700)] dark:hover:text-[var(--neutral-300)] cursor-pointer rounded-[12px] px-2" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}
+                                    style={{ background: "transparent" }}
+                                    onSelect={openArtifactPicker}
+                                  >
+                                    {language.t("prompt.tools.artifactViewAll")} ({artifacts()?.total})
+                                  </DropdownMenu.Item>
+                                </Show>
+                              </div>
+                              {/* 数据区：loading 转圈 / 空 Empty / 有数据列表（手动 signal，不经过 Suspense） */}
+                              <Show
+                                when={(artifacts()?.items ?? []).length > 0}
+                                fallback={
+                                  <Show
+                                    when={artifactsLoading()}
+                                    fallback={
+                                      <div class="flex items-center justify-center h-[100px]">
+                                        <Empty />
+                                      </div>
+                                    }
+                                  >
+                                    <div class="flex items-center justify-center h-[100px] text-[var(--neutral-400)]">
+                                      <Icon name="loading" size="small" class="animate-spin" />
+                                    </div>
+                                  </Show>
+                                }
+                              >
+                              <CustomScrollContainer maxHeight="270px" contentClass="flex flex-col gap-[2px]">
+                                <For each={(artifacts()?.items ?? []).slice(0, 20)}>
+                                  {(item) => {
+                                    const checked = () => selectedArtifactIds().has(item.id)
+                                    const supported = () => isSupportedArtifactMime(item.mime, item.name)
+                                    return (
+                                        <div
+                                          class="group relative flex items-center h-8 px-[9px] rounded-[18px]"
+                                          classList={{
+                                            "cursor-pointer hover:bg-[var(--neutral-50)]": supported(),
+                                            "hover:bg-[var(--neutral-50)]": !supported(),
+                                          }}
+                                          style={checked() ? { background: "var(--neutral-50)" } : {}}
+                                          onClick={() => toggleArtifact(item)}
+onMouseEnter={(e) => {
+                                            if (!supported()) {
+                                              const rect = e.currentTarget.getBoundingClientRect()
+                                              setHoveredUnsupportedId(item.id)
+                                              setTooltipPos({ x: rect.left, y: rect.top + rect.height / 2, left: rect.left > 180 })
+                                            }
+                                          }}
+                                          onMouseLeave={() => {
+                                            setHoveredUnsupportedId(null)
+                                            setTooltipPos(null)
+                                          }}
+                                        >
+                                        <Show when={hoveredUnsupportedId() === item.id && !supported() && tooltipPos()}>
+                                          <Portal>
+                                            <div class={"fixed whitespace-nowrap text-[calc(12px*var(--ui-font-scale))] px-3 py-[5px] rounded-lg z-[1000] pointer-events-none" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */} style={{ background: "#1F1F1F", color: "#FFFFFF", "box-shadow": "0 2px 8px rgba(0,0,0,0.15)", left: `${tooltipPos()!.x}px`, top: `${tooltipPos()!.y}px`, transform: tooltipPos()!.left ? "translate(calc(-100% - 8px), -50%)" : "translate(8px, -50%)" }}>
+                                              {language.t("prompt.tools.artifactUnsupportedFormat")}
+                                              <span class="absolute top-1/2 -translate-y-1/2" style={{ width: 0, height: 0, "border-top": "5px solid transparent", "border-bottom": "5px solid transparent", ...(tooltipPos()!.left ? { left: "100%", "border-left": "5px solid #1F1F1F" } : { right: "100%", "border-right": "5px solid #1F1F1F" }) }} />
+                                            </div>
+                                          </Portal>
+                                        </Show>
+                                        <span
+                                          class="w-[14px] h-[14px] mr-[5px] flex items-center justify-center rounded-[3px] border shrink-0"
+                                          style={checked() ? { background: "var(--checkbox-bg-color-default, #495DFF)", "border-color": "var(--checkbox-bg-color-default, #495DFF)" } : { "border-color": supported() ? "var(--neutral-500)" : "var(--neutral-400)" }}
+                                        >
+                                          <Show when={checked()}>
+                                            <svg width="9" height="8" viewBox="0 0 9 8" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                              <path d="M0.75 4.45809L2.97534 6.84157C3.06237 6.93478 3.21323 6.92383 3.28589 6.81903L7.49325 0.750122" stroke="white" stroke-width="1.5" stroke-linecap="round" />
+                                            </svg>
+                                          </Show>
+                                        </span>
+                                        <span
+                                          class="text-[calc(14px*var(--ui-font-scale))] font-[400] leading-[calc(20px*var(--ui-font-scale))] flex-1 min-w-0 flex items-center"
+                                        >
+                                          <span
+                                            class="truncate"
+                                            classList={{
+                                              "text-[var(--neutral-900)]": supported(),
+                                              "text-[var(--neutral-400)]": !supported(),
+                                            }}
+                                            title={supported() ? item.name : language.t("prompt.tools.artifactUnsupportedFormat")}
+                                          >
+                                            {splitNameForTruncation(item.name)[0]}
+                                          </span>
+                                          <span
+                                            class="shrink-0"
+                                            classList={{
+                                              "text-[var(--neutral-900)]": supported(),
+                                              "text-[var(--neutral-400)]": !supported(),
+                                            }}
+                                          >
+                                            {splitNameForTruncation(item.name)[1]}
+                                          </span>
+                                        </span>
+                                        <span class={"text-[calc(12px*var(--ui-font-scale))] leading-[calc(20px*var(--ui-font-scale))] text-right w-[73px] ml-[4px] shrink-0" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */} style={{ color: supported() ? "var(--neutral-500)" : "var(--neutral-400)" }}>
+                                          {formatRelativeTime(item.updatedAt, language.t)}
+                                        </span>
+                                      </div>
+                                    )
+                                  }}
+                                </For>
+                              </CustomScrollContainer>
+                              </Show>
+                              <div class="flex justify-end px-2 pt-1 pb-[10px]">
+                                <Button
+                                  variant="primary"
+                                  size="small"
+                                  disabled={selectedArtifactIds().size === 0}
+                                  onClick={() => {
+                                    const selected = (artifacts()?.items ?? []).filter((i: ArtifactItem) => selectedArtifactIds().has(i.id))
+                                    setArtifactSubOpen(false)
+                                    setPromptMenuOpen(false)
+                                    void addArtifactsToPrompt(selected)
+                                  }}
+                                >
+                                  {selectedArtifactIds().size > 0
+                                    ? `${language.t("prompt.tools.artifactReference")} (${selectedArtifactIds().size})`
+                                    : language.t("prompt.tools.artifactReference")}
+                                </Button>
+                              </div>
+                            </DropdownMenu.SubContent>
+                          </DropdownMenu.Portal>
+                        </DropdownMenu.Sub>
+                        {/* 引用知识 submenu：个人版隐藏；企业版仅当 bootstrap 返回 knowledgeEnabled=true 时显示 */}
+                        <Show when={!isPersonalEdition() && (getLingeeBridge()?.getConfig()?.auth?.knowledgeEnabled ?? false)}>
                           <DropdownMenu.Sub placement="right-start" gutter={4}>
                           <DropdownMenu.SubTrigger class="flex items-center justify-between gap-1 px-2 cursor-pointer text-[var(--neutral-700)]">
                             <span class="flex items-center gap-1">
                               <Icon name="wiki-16" size="small" class="text-[var(--neutral-600)]" />
-                              <span class="text-[14px] font-[400] leading-[20px]">{language.t("prompt.tools.referenceKnowledge")}</span>
+                              <span class="text-[calc(14px*var(--ui-font-scale))] font-[400] leading-[calc(20px*var(--ui-font-scale))]">{language.t("prompt.tools.referenceKnowledge")}</span>
                             </span>
                             <Icon name="chevron-right-16" size="small" class="text-[var(--neutral-400)]" />
                           </DropdownMenu.SubTrigger>
@@ -3879,9 +4796,9 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                               {/* 最近选择：无记录时不显示 */}
                               <Show when={recentKnowledgeFiltered().length > 0}>
                                 <div class="flex items-center justify-between px-2 pt-1">
-                                  <span class="text-[11px] leading-[16px] text-[var(--neutral-400)]">{language.t("prompt.tools.knowledgeRecent")}</span>
+                                  <span class={"text-[calc(11px*var(--ui-font-scale))] leading-[calc(16px*var(--ui-font-scale))] text-[var(--neutral-400)]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}>{language.t("prompt.tools.knowledgeRecent")}</span>
                                   <span
-                                    class="flex items-center gap-1 text-[11px] leading-[16px] text-[var(--neutral-400)] hover:text-[var(--neutral-600)] cursor-pointer [--icon-fill:currentColor]"
+                                    class={"flex items-center gap-1 text-[calc(11px*var(--ui-font-scale))] leading-[calc(16px*var(--ui-font-scale))] text-[var(--neutral-400)] hover:text-[var(--neutral-600)] cursor-pointer [--icon-fill:currentColor]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}
                                     onClick={(e) => {
                                       e.stopPropagation()
                                       setRecentKnowledge([])
@@ -3905,7 +4822,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                                           size="small"
                                           class="shrink-0 text-[var(--neutral-600)]"
                                         />
-                                        <span class="text-[14px] font-[400] leading-[20px] truncate flex-1 min-w-0">{item.name}</span>
+                                        <span class="text-[calc(14px*var(--ui-font-scale))] font-[400] leading-[calc(20px*var(--ui-font-scale))] truncate flex-1 min-w-0">{item.name}</span>
                                         <span
                                           class="shrink-0 cursor-pointer text-[var(--neutral-400)] hover:text-[var(--neutral-600)] opacity-0 group-hover:opacity-100 transition-opacity"
                                           on:pointerdown={(e) => e.stopPropagation()}
@@ -3929,9 +4846,9 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                               >
                                 <span class="flex items-center gap-1">
                                 <Icon name="grid-16" size="small" class="text-[var(--neutral-600)]" />
-                                <span class="text-[14px] font-[400] leading-[20px]">{language.t("prompt.tools.knowledgeSelectEnterprise")}</span>
+                                <span class="text-[calc(14px*var(--ui-font-scale))] font-[400] leading-[calc(20px*var(--ui-font-scale))]">{language.t("prompt.tools.knowledgeSelectEnterprise")}</span>
                                 </span>
-                                <span class="text-[11px] text-[var(--neutral-400)]">{language.t("prompt.tools.knowledgeCustomSelect")}</span>
+                                <span class={"text-[calc(11px*var(--ui-font-scale))] text-[var(--neutral-400)]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}>{language.t("prompt.tools.knowledgeCustomSelect")}</span>
                               </DropdownMenu.Item>
                               <DropdownMenu.Item
                                 class="flex items-center justify-between gap-2 px-2 cursor-pointer text-[var(--neutral-700)]"
@@ -3949,9 +4866,9 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                               >
                                 <span class="flex items-center gap-1">
                                 <Icon name="building-16" size="small" class="text-[var(--neutral-600)]" />
-                                <span class="text-[14px] font-[400] leading-[20px]">{language.t("prompt.tools.knowledgeAutoRetrieve")}</span>
+                                <span class="text-[calc(14px*var(--ui-font-scale))] font-[400] leading-[calc(20px*var(--ui-font-scale))]">{language.t("prompt.tools.knowledgeAutoRetrieve")}</span>
                                 </span>
-                                <span class="text-[11px] text-[var(--neutral-400)]">{language.t("prompt.tools.knowledgeAutoRetrieveHint")}</span>
+                                <span class={"text-[calc(11px*var(--ui-font-scale))] text-[var(--neutral-400)]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}>{language.t("prompt.tools.knowledgeAutoRetrieveHint")}</span>
                               </DropdownMenu.Item>
                             </DropdownMenu.SubContent>
                           </DropdownMenu.Portal>
@@ -3971,9 +4888,9 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                             <span class="flex flex-col gap-[2px] min-w-0">
                               <span class="flex items-center gap-2">
                                 <Icon name="spec" size="small" class="text-[var(--neutral-600)]" />
-                                <span class="text-[14px] font-[600] leading-[20px]">{agentLabel("spec")}</span>
+                                <span class="text-[calc(14px*var(--ui-font-scale))] font-[600] leading-[calc(20px*var(--ui-font-scale))]">{agentLabel("spec")}</span>
                               </span>
-                              <span class="text-[12px] font-[400] leading-[16px] text-[var(--dropdown-fg-color-text-grouplabel)]">{language.t("agent.desc.spec")}</span>
+                              <span class="text-[calc(12px*var(--ui-font-scale))] font-[400] leading-[calc(16px*var(--ui-font-scale))] text-[var(--dropdown-fg-color-text-grouplabel)]">{language.t("agent.desc.spec")}</span>
                             </span>
                             <Show when={currentMode() === "spec"}>
                               <Icon name="check" size="small" style={{ color: "var(--neutral-600, rgba(0,0,0,0.64))" }} class="mt-[2px]" />
@@ -3988,90 +4905,25 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                             <span class="flex flex-col gap-[2px] min-w-0">
                               <span class="flex items-center gap-2">
                                 <Icon name="goal" size="small" class="text-[var(--neutral-600)]" />
-                                <span class="text-[14px] font-[600] leading-[20px]">{agentLabel("quest")}</span>
+                                <span class="text-[calc(14px*var(--ui-font-scale))] font-[600] leading-[calc(20px*var(--ui-font-scale))]">{agentLabel("quest")}</span>
                               </span>
-                              <span class="text-[12px] font-[400] leading-[16px] text-[var(--dropdown-fg-color-text-grouplabel)]">{language.t("agent.desc.quest")}</span>
+                              <span class="text-[calc(12px*var(--ui-font-scale))] font-[400] leading-[calc(16px*var(--ui-font-scale))] text-[var(--dropdown-fg-color-text-grouplabel)]">{language.t("agent.desc.quest")}</span>
                             </span>
                             <Show when={currentMode() === "quest"}>
                               <Icon name="check" size="small" style={{ color: "var(--neutral-600, rgba(0,0,0,0.64))" }} class="mt-[2px]" />
                             </Show>
                           </DropdownMenu.Item>
                         </Show>
-                        {/* "My tools" submenu is skill-dev only. */}
-                        <Show when={isSkillDevMode()}>
-                        <DropdownMenu.Separator class="mx-0" />
-                        <DropdownMenu.Sub placement="right-start" gutter={4}>
-                          <DropdownMenu.SubTrigger class="flex items-center justify-between gap-1 px-2 cursor-pointer text-[var(--neutral-700)]">
-                            <span class="flex items-center gap-1">
-                              <CubeIcon class="text-[var(--neutral-600)]" />
-                              <span class="text-[12px] font-[400] leading-[18px]">{language.t("prompt.tools.trigger")}</span>
-                            </span>
-                            <Icon name="chevron-right-16" size="small" class="text-[var(--neutral-400)]" />
-                          </DropdownMenu.SubTrigger>
-                          <DropdownMenu.Portal>
-                            <DropdownMenu.SubContent
-                              class="p-1 rounded-[20px] ml-1 flex flex-col gap-0.5"
-                              style={{ "min-width": "260px", width: "260px" }}
-                            >
-                              <List
-                                class="max-h-[280px] gap-0 px-0"
-                                items={() => myToolsStore.items}
-                                key={(x) => x?.toolId ?? ""}
-                              >
-                                {(entry) => (
-                                  // Block focus entering menu content from row interactions: mousedown would
-                                  // focus the row <button>, and Kobalte Switch focuses its inner input on click.
-                                  // Both focusin events make Kobalte auto-highlight its first item (工具管理).
-                                  <div
-                                    class="w-full flex items-center justify-between gap-x-2 h-8 px-2 rounded-[16px] hover:bg-[rgba(0,0,0,0.03)] transition-colors"
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    on:focusin={(e) => e.stopPropagation()}
-                                  >
-                                    <span class="flex items-center gap-1 min-w-0">
-                                      <span
-                                        class="size-5 shrink-0 rounded-[6px] flex items-center justify-center text-[10px] font-normal"
-                                        style={(() => {
-                                          const index = myToolsStore.items.findIndex((i) => i.toolId === entry.toolId)
-                                          const colors = deriveToolIconColors(index < 0 ? 0 : index)
-                                          return { background: colors.bg, color: colors.fg }
-                                        })()}
-                                      >
-                                        {entry.data.toolName.slice(0, 1)}
-                                      </span>
-                                      <span class="truncate text-[14px] leading-[24px] text-[var(--neutral-800)]">
-                                        {entry.data.toolName}
-                                      </span>
-                                    </span>
-                                    <div onClick={(e) => e.stopPropagation()}>
-                                      <Switch
-                                        checked={entry.enabled}
-                                        onChange={() => toggleMyTool(entry.toolId)}
-                                      />
-                                    </div>
-                                  </div>
-                                )}
-                              </List>
-                              <DropdownMenu.Separator class="mx-0" />
-                              <DropdownMenu.Item
-                                class="rounded-[16px] flex items-center gap-1 px-2 h-8 cursor-pointer text-[var(--neutral-700)] hover:bg-[rgba(0,0,0,0.03)] transition-colors"
-                                onSelect={() => {
-                                  setActiveHomeView("tool")
-                                  navigate("/")
-                                }}
-                              >
-                                <SettingsGearIcon class="text-[rgba(0,0,0,0.55)]" />
-                                <span class="text-[14px] font-[400] leading-[20px]">{language.t("prompt.tools.manage")}</span>
-                              </DropdownMenu.Item>
-                            </DropdownMenu.SubContent>
-                          </DropdownMenu.Portal>
-                        </DropdownMenu.Sub>
-                        </Show>
                       </DropdownMenu.Content>
                     </DropdownMenu.Portal>
                   </DropdownMenu>
               </div>
             </div>
-            <div class="flex items-center gap-2 min-w-0 flex-1 relative">
+            {/* 底栏收缩预算两侧共用：左区不再用 flex-1(flex: 1 1 0%)，改由 prompt-input-bar.css
+                取 flex: 1 1 auto。basis 0 会让左区不参与负空间计算——空间不足时它只拿到剩余宽度
+                再让内容溢出，压住右区模型图标；回到内容基准后，不足的部分按基准在左右两区之间
+                分摊，专家团名称与模型名称都能先进入省略号档位（min-width 放开同见该文件）。 */}
+            <div class="prompt-input-bar flex items-center gap-2 min-w-0 relative" ref={setBarEl} data-chips-compact={chipsCompact() ? "" : undefined}>
               {/* [SECURITY] shell 模式 UI 标签已隐藏，配合后端 /shell 接口禁用 */}
               {/* <div
                 class="h-7 flex items-center gap-1.5 max-w-[160px] min-w-0 absolute left-0"
@@ -4083,16 +4935,29 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 <span class="truncate text-13-medium text-text-strong">{language.t("prompt.mode.shell")}</span>
                 <div class="size-4 shrink-0" />
               </div> */}
-              <div class="flex items-center gap-2 min-w-0 flex-1">
+              {/* chips-row 不用 flex-1（basis 0）：右侧的 Spec/目标模式 chip 需要参与 bar 内的
+                  收缩分摊，否则模式名称会从完整直接跳到 ≤420 隐藏，跳过省略号档
+                  （flex 基准统一由 prompt-input-bar.css 的 .chips-row 规则持有）。 */}
+              <div class="chips-row flex items-center gap-2 min-w-0">
                 {/* Build / Spec / 目标 now live in the "+" dropdown; the selected non-build mode is shown
                     as a clearable chip after the model selector below. */}
                 <Show when={store.mode !== "shell"}>
+                  <SandboxPolicySelector
+                    mode={sandboxMode}
+                    onChange={updateSandboxMode}
+                    placement={promptDropdownPlacement()}
+                    restrictedUnavailable={() => globalSync.sandbox.state.windowsVersionUnsupported}
+                    compatibilityError={() => sandboxPolicy.compatibilityError ?? false}
+                  />
                   <Show when={localTestAgentName()}>
+                    {/* 与专家团 chip / 模型选择器同一条降级链路：不设 shrink-0，空间不足时名称先出
+                        省略号；≤420px 由 prompt-input-bar.css 隐藏名称只留图标（prompt-local-test-label）；
+                        名称隐藏或截断时由 Tooltip 补全 hover 提示（替代原生 title）。 */}
+                    <Tooltip placement="top" value={localTestAgentName()} inactive={!localTestLabelVisibility.needsTooltip()} class="flex items-center min-w-0">
                     <div
                       data-action="prompt-local-test-agent"
-                      class="prompt-local-test-agent flex items-center gap-1.5 px-2.5 h-8 rounded-[12px] shrink-0 select-none cursor-default font-medium text-[13px] bg-[#F5F1FE] text-[#7530EA] dark:bg-[rgba(127,42,243,0.15)] dark:text-[#B37EFF]"
+                      class={"prompt-local-test-agent flex items-center gap-1.5 px-2.5 h-8 rounded-[12px] select-none cursor-default font-medium text-[calc(13px*var(--ui-font-scale))] bg-[#F5F1FE] text-[#7530EA] dark:bg-[rgba(127,42,243,0.15)] dark:text-[#B37EFF]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}
                       style={{ ...buttons(), "--icon-fill": "currentColor" }}
-                      title={localTestAgentName()}
                     >
                       <Icon
                         name="ai-partner"
@@ -4100,56 +4965,23 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                         class="shrink-0"
                         style={{ "--icon-fill": "currentColor", color: "inherit" }}
                       />
-                      <span class="max-w-[140px] truncate leading-none">{localTestAgentName()}</span>
+                      <span class="prompt-local-test-label max-w-[140px] truncate leading-none" ref={localTestLabelVisibility.setLabelEl}>{localTestAgentName()}</span>
                     </div>
+                    </Tooltip>
                   </Show>
-                </Show>
-                
-                {/* 新会话 + ERP(苍穹) 应用开发模式：模型选择器右侧的苍穹应用下拉 */}
-                <Show when={!params.id && isErpAppDevMode()}>
-                  <CosmicAppDropdown
-                    placement={promptDropdownPlacement()}
-                    selected={() => {
-                      const a = selectedApp()
-                      return a ? { name: a.name, appId: (a.data?.appId as string) || a.title } : null
-                    }}
-                    onPick={handlePickCosmicApp}
-                    appRequired={appRequired}
-                  />
                 </Show>
 
                 {/* Expert picker — allows user to select a specific expert team or individual expert.
                     协作任务会话里专家团由任务绑定（见 collab-adopt.ts 的 handoffCollabExpertTeam），
                     不允许在会话里改：只读 chip，既不渲染「×」，清空后也不会冒出选择入口。 */}
-                <Show when={expertSelectionAllowed()}>
-                  <Show when={tenantFeature.tenantCode() ?? "local"} keyed>
-                    {(tenantCode) => <ExpertTeamPicker
-                      tenantCode={tenantCode}
-                      placement={promptDropdownPlacement()}
-                      readonly={collabSession}
-                      selected={() => selectedExpert() ?? undefined}
-                      onPick={(team) => {
-                        const selection = { type: "team" as const, ...team }
-                        setSelectedExpertSignal(selection)
-                        local.expertTeam.set(selection)
-                      }}
-                      onPickExpert={(expert) => {
-                        const selection = { type: "expert" as const, ...expert }
-                        setSelectedExpertSignal(selection)
-                        local.expertTeam.set(selection)
-                      }}
-                      onClear={() => {
-                        setSelectedExpertSignal(null)
-                        local.expertTeam.set(null)
-                      }}
-                    />}
-                  </Show>
-                </Show>
+                <ExpertPicker />
               </div>
-            </div>
-            {/* Selected-mode chip (Spec / 目标) — close icon replaces the front icon on hover */}
-                <Show when={store.mode !== "shell" && modeChip()} keyed>
+
+              {/* Selected-mode chip (Spec / 目标) — close icon replaces the front icon on hover.
+                  名称 label 隐藏（≤420px icon-only）或截断时由 Tooltip 补全 hover 提示（替代原生 title）。 */}
+              <Show when={store.mode !== "shell" && modeChip()} keyed>
                   {(mode) => (
+                    <Tooltip placement="top" value={agentLabel(mode)} inactive={!modeLabelVisibility.needsTooltip()} class="flex items-center min-w-0">
                     <span
                       class="group inline-flex items-center justify-center rounded-[12px] hover:bg-[var(--neutral-50)] transition-colors"
                       style={{
@@ -4170,8 +5002,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                           type="button"
                           class="flex items-center justify-center size-[14px] cursor-pointer [--x-color:var(--text-color-secondary-82)] hidden group-hover:flex"
                           onClick={() => {
-                            local.agent.set("build")
-                            restoreFocus()
+                            void toggleMode(mode)
                           }}
                           aria-label={language.t("common.clear")}
                         >
@@ -4184,16 +5015,21 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                         </button>
                         <span
                           class="truncate prompt-mode-label text-[var(--text-color-secondary-82)]"
-                          style={{ "font-size": "14px", "font-weight": "500", "line-height": "22px" }}
+                          ref={modeLabelVisibility.setLabelEl}
+                          style={{ "font-size": "calc(14px*var(--ui-font-scale, 1))", "font-weight": "500", "line-height": "calc(22px*var(--ui-font-scale, 1))" }}
                         >
                           {agentLabel(mode)}
                         </span>
                       </span>
                     </span>
+                    </Tooltip>
                   )}
                 </Show>
+            </div>
             <Show when={store.mode !== "shell"}>
-              <div class="flex items-center gap-1 shrink-0">
+              {/* 去掉 shrink-0：右区在空间不足时可以让出宽度，让出的宽度只从模型名称文字上扣除
+                  （min-width 放开见 prompt-input-bar.css）；上下文用量图标自带 shrink-0 不受影响。 */}
+              <div class="prompt-input-actions flex items-center gap-1 min-w-0">
                 <Show when={params.id}>
                   <div
                     data-component="prompt-context-usage-control"
@@ -4206,6 +5042,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                   placement={promptDropdownPlacement()}
                   buttonsStyle={buttons}
                   restoreFocus={restoreFocus}
+                  onLabelTruncate={setModelLabelTruncated}
                 />
               </div>
             </Show>
@@ -4221,9 +5058,10 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
             {asrOverlay.micButton}
             <div
               class="inline-flex"
-              onPointerDown={() => {
+              onPointerDown={(event) => {
                 const disabled = store.mode !== "normal" || (!working() && blank()) || enhance.enhancing()
                 if (disabled) {
+                  diagnosticActionFeedback(event, "shake")
                   setSubmitShake(false)
                   requestAnimationFrame(() => setSubmitShake(true))
                 }
@@ -4232,6 +5070,10 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
               <Tooltip placement="top" value={tip()}>
                 <IconButton
                   data-action="prompt-submit"
+                  data-diag-action={stopping() ? "prompt.stop" : "prompt.send"}
+                  data-diag-mode={stopping() ? "stop" : "send"}
+                  data-diag-working={String(working())}
+                  data-diag-blank={String(blank())}
                   type="submit"
                   size="normal"
                   disabled={store.mode !== "normal" || (!working() && blank()) || enhance.enhancing()}
@@ -4243,8 +5085,9 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                   class="size-9 min-w-9 min-h-9 rounded-[50%]"
                   classList={{
                     "bg-[var(--primary-600)] [&_[data-slot=icon-svg]]:!text-[var(--white-100)]":
-                      !blank() || working(),
-                    "bg-[rgba(0,0,0,0.03)]":  blank() && !working(),
+                      (!blank() || working()) && !enhance.enhancing(),
+                    "bg-[rgba(0,0,0,0.03)] [&_[data-slot=icon-svg]]:!text-[var(--neutral-400)]":
+                      (blank() && !working()) || enhance.enhancing(),
                     "prompt-submit-shake": submitShake(),
                   }}
                   onAnimationEnd={(e) => {
@@ -4303,7 +5146,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                         "font-size": "var(--font-size-small-14, 14px)",
                         "font-style": "normal",
                         "font-weight": 400,
-                        "line-height": "18px",
+                        "line-height": "calc(18px*var(--ui-font-scale, 1))",
                       }}
                     >
                       {selectedProjectName()}
@@ -4344,7 +5187,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                         }}
                       >
                         <Tooltip placement="top" value={project.worktree} contentStyle={{ "word-break": "break-all", "white-space": "normal", "max-width": "400px" }} class="flex-1 min-w-0">
-                          <span class="min-w-0 max-w-[200px] truncate text-[14px] font-[400] leading-[20px]">{getProjectDisplayName(project)}</span>
+                          <span class="min-w-0 max-w-[200px] truncate text-[calc(14px*var(--ui-font-scale))] font-[400] leading-[calc(20px*var(--ui-font-scale))]">{getProjectDisplayName(project)}</span>
                         </Tooltip>
                         <Show when={project.worktree === effectiveProjectDir()}>
                           <Icon name="check" size="small" class="ml-3 shrink-0 text-[var(--neutral-600)]" />
@@ -4361,7 +5204,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" style={{ width: "16px", height: "16px", "aspect-ratio": "1/1", "flex-shrink": "0" }}>
                       <path d="M6.25938 2C7.03773 2 7.7775 2.3401 8.28411 2.93099L9.08685 3.86784C9.3401 4.16325 9.71012 4.33326 10.0992 4.33333H12.359C13.9093 4.33333 15.133 5.65114 15.0185 7.19727L14.9059 8.71615C14.8785 9.08321 14.5588 9.35857 14.1917 9.33138C13.8247 9.30399 13.5493 8.98424 13.5764 8.61719L13.6884 7.09831C13.7456 6.32532 13.1341 5.66667 12.359 5.66667H3.33294C2.55795 5.66682 1.94637 6.32541 2.00352 7.09831L2.37331 12.0983C2.42488 12.7945 3.00534 13.3332 3.70339 13.3333H8.51263C8.88082 13.3333 9.1793 13.6318 9.1793 14C9.1793 14.3682 8.88082 14.6667 8.51263 14.6667H3.70339C2.30726 14.6665 1.14715 13.5896 1.04388 12.1973L0.673437 7.19727C0.599746 6.20234 1.08092 5.30263 1.84596 4.78711V4.66667C1.84596 3.194 3.03999 2.00014 4.51263 2H6.25938ZM12.5126 10C12.8808 10 13.1793 10.2985 13.1793 10.6667V11.6667H14.1793C14.5475 11.6667 14.846 11.9651 14.846 12.3333C14.846 12.7015 14.5475 13 14.1793 13H13.1793V14C13.1793 14.3682 12.8808 14.6667 12.5126 14.6667C12.1446 14.6665 11.846 14.3681 11.846 14V13H10.846C10.4779 12.9999 10.1793 12.7014 10.1793 12.3333C10.1793 11.9652 10.4779 11.6668 10.846 11.6667H11.846V10.6667C11.846 10.2986 12.1446 10.0001 12.5126 10ZM4.51263 3.33333C3.89065 3.33345 3.36947 3.75979 3.22227 4.33594C3.25897 4.33444 3.29585 4.33334 3.33294 4.33333H7.72943L7.27175 3.79883C7.01844 3.50343 6.64852 3.33333 6.25938 3.33333H4.51263Z" fill="currentColor" />
                     </svg>
-                    <span class="text-[var(--neutral-700)] text-[14px] font-[400] leading-[20px] group-active:text-[var(--neutral-900)]">{language.t("kcode.nav.newProject")}</span>
+                    <span class={"text-[var(--neutral-700)] text-[calc(14px*var(--ui-font-scale))] font-[400] leading-[calc(20px*var(--ui-font-scale))] group-active:text-[var(--neutral-900)]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}>{language.t("kcode.nav.newProject")}</span>
                   </DropdownMenu.Item>
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>

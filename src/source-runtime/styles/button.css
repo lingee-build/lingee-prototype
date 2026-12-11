@@ -215,10 +215,10 @@
     gap: 8px;
 
     /* text-14-medium */
-    font-size: 14px;
+    font-size: calc(14px * var(--ui-font-scale, 1));
     font-style: normal;
     font-weight: 500;
-    line-height: 20px;
+    line-height: calc(20px * var(--ui-font-scale, 1));
   }
 
   &:focus {

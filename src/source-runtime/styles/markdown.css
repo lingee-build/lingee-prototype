@@ -3,8 +3,8 @@
   max-width: 100%;
   overflow-wrap: break-word;
   color: var(--neutral-700);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: calc(14px * var(--ui-font-scale));
+  line-height: calc(20px * var(--ui-font-scale));
   -webkit-user-select: text;
   user-select: text;
 }
@@ -30,28 +30,28 @@
 }
 
 [data-component="markdown"] h1 {
-  color: var(--slate-900, #0f172a);
-  font-size: 24px;
+  color: var(--neutral-1000);
+  font-size: calc(24px * var(--ui-font-scale));
 }
 
 [data-component="markdown"] h2 {
-  font-size: 20px;
+  font-size: calc(20px * var(--ui-font-scale));
 }
 
 [data-component="markdown"] h3 {
-  font-size: 18px;
+  font-size: calc(18px * var(--ui-font-scale));
 }
 
 [data-component="markdown"] h4 {
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale));
 }
 
 [data-component="markdown"] h5 {
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
 }
 
 [data-component="markdown"] h6 {
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
 }
 
 [data-component="markdown"] :is(h1, h2, h3, h4, h5, h6) + :is(h1, h2, h3, h4, h5, h6) {
@@ -139,7 +139,7 @@
 }
 
 [data-component="markdown"] .shiki {
-  font-size: 13px;
+  font-size: var(--code-font-size);
   padding: 0.75rem 1rem;
   border-radius: 16px;
   border: none;
@@ -147,11 +147,264 @@
      两者底色不同且无共同对比色，固定实色必然在某一侧融进背景；
      用半透明叠加(亮色黑6%/暗色白6%)在两种底色上都能形成对比。
      也不能用 --white-82：字面量白色 token，暗色下仍是白底配浅字。 */
-  background: var(--neutral-100) !important;
+  /* 代码配色预设经 --code-block-bg 覆写（兜底为上述半透明叠加）；预设块见下方。 */
+  background: var(--code-block-bg, var(--neutral-100)) !important; /* theme-exempt: 兜底为该行改造前的原值，仅未选预设时生效 */
 }
+
+/* 只读文件预览（Pierre 只读查看器，shadow DOM）：token 前景/背景来自 KCode 主题
+   （editor.foreground=var(--code-block-fg,...)、editor.background=transparent），
+   变量经 shadow 边界从外层继承；背景由本层兜底绘制——预设作用域内 = 预设底色
+   （--code-block-bg 只在预设选择器内定义），无预设 = transparent 维持现状。 */
+[data-component="file"][data-mode="text"] {
+  background: var(--code-block-bg, transparent);
+}
+
+/* 预设作用域内 CodeMirror 附属区域同步：基础主题（code-editor/theme.ts）的行号槽
+   引用桌面变量，预设底色下会形成深底浅槽的割裂；行号颜色取预设前景与底色 65%
+   混色，与只读查看器行号（--diffs-fg-number）口径一致。 */
+[data-syntax-theme] [data-component="code-editor"] .cm-gutters {
+  background: var(--code-block-bg);
+  color: color-mix(in lab, var(--code-block-fg) 65%, var(--code-block-bg));
+}
+
+/* ── 代码配色预设（外观设置 › 代码配色，⑤b）─────────────────────────────
+   锚点：会话根容器响应式挂 data-syntax-theme 属性（kcode-web session.tsx，
+   选"跟随主题"时不挂）。作用域限定 markdown 代码块——文件编辑器、diff、终端
+   不在此选择器内、不受影响（扩围例外：只读预览态 CodeMirror，见下）。每套预设覆写代码块背景/前景 + 16 个语法 token
+   （= marked.tsx KCode 主题实际引用的全部 --syntax-*，含 critical/warning/
+   info/unknown 语义色；diff-add/delete 为明确排除项）+ 作用域内把
+   --text-strong/--text-base 归一到预设前景（markup.bold/raw 等 token 直接
+   引用文本变量，不归一会随桌面主题亮暗漂移）。预设取自各编辑器公开配色
+   方案，无版权问题：深色 4 套（GitHub Dark / One Dark / Dracula / Nord）、
+   浅色 4 套（GitHub Light / One Light / Solarized Light / Quiet Light，均
+   取官方公开调色板人工映射，个别 token 可按观感微调）。设置层按桌面主题
+   偏好联动过滤选项（浅色主题列浅色、深色列深色、跟随系统全列并分组）。
+   会话区与
+   文件预览区的代码块均在会话根容器内，一同生效。扩围（用户拍板）：只读预览态
+   一并覆写——只读预览（会话链接打开）走 Pierre 只读查看器
+   （[data-component="file"][data-mode="text"]，KCode 主题 token 内联
+   var(--syntax-*)，经 shadow DOM 边界继承预设变量；背景由上面的兜底规则绘制）；
+   文件树打开的文件区与 md 预览源码模式是可编辑 CodeMirror，经用户确认也一并
+   跟随（[data-component="code-editor"]，不限只读）。diff、终端不受影响。 */
+
+/* theme-exempt-start: 代码配色预设（⑤b）：每套取自各编辑器官方公开调色板，hex 色值系功能本体而非 UI 硬编码 */
+[data-syntax-theme="github-dark"] [data-component="markdown"] .shiki,
+[data-syntax-theme="github-dark"] [data-component="file"][data-mode="text"],
+[data-syntax-theme="github-dark"] [data-component="code-editor"] {
+  --code-block-bg: #0d1117;
+  --code-block-fg: #c9d1d9;
+  --syntax-comment: #8b949e;
+  --syntax-regexp: #a5d6ff;
+  --syntax-string: #a5d6ff;
+  --syntax-keyword: #ff7b72;
+  --syntax-primitive: #79c0ff;
+  --syntax-operator: #c9d1d9;
+  --syntax-variable: #ffa657;
+  --syntax-property: #79c0ff;
+  --syntax-type: #ffa657;
+  --syntax-constant: #79c0ff;
+  --syntax-punctuation: #c9d1d9;
+  --syntax-object: #d2a8ff;
+  --syntax-critical: #f85149;
+  --syntax-warning: #e3b341;
+  --syntax-info: #58a6ff;
+  --syntax-unknown: #8b949e;
+  /* 作用域内归一：markup.bold/raw 等 token 直接引用文本变量（非 --syntax-*），
+     归一到预设前景，保证代码块配色完全自包含、不随桌面主题亮暗漂移 */
+  --text-strong: var(--code-block-fg);
+  --text-base: var(--code-block-fg);
+}
+
+[data-syntax-theme="one-dark"] [data-component="markdown"] .shiki,
+[data-syntax-theme="one-dark"] [data-component="file"][data-mode="text"],
+[data-syntax-theme="one-dark"] [data-component="code-editor"] {
+  --code-block-bg: #282c34;
+  --code-block-fg: #abb2bf;
+  --syntax-comment: #5c6370;
+  --syntax-regexp: #56b6c2;
+  --syntax-string: #98c379;
+  --syntax-keyword: #c678dd;
+  --syntax-primitive: #d19a66;
+  --syntax-operator: #56b6c2;
+  --syntax-variable: #e06c75;
+  --syntax-property: #d19a66;
+  --syntax-type: #e5c07b;
+  --syntax-constant: #d19a66;
+  --syntax-punctuation: #abb2bf;
+  --syntax-object: #e5c07b;
+  --syntax-critical: #e06c75;
+  --syntax-warning: #e5c07b;
+  --syntax-info: #61afef;
+  --syntax-unknown: #5c6370;
+  /* 作用域内归一：markup.bold/raw 等 token 直接引用文本变量（非 --syntax-*），
+     归一到预设前景，保证代码块配色完全自包含、不随桌面主题亮暗漂移 */
+  --text-strong: var(--code-block-fg);
+  --text-base: var(--code-block-fg);
+}
+
+[data-syntax-theme="dracula"] [data-component="markdown"] .shiki,
+[data-syntax-theme="dracula"] [data-component="file"][data-mode="text"],
+[data-syntax-theme="dracula"] [data-component="code-editor"] {
+  --code-block-bg: #282a36;
+  --code-block-fg: #f8f8f2;
+  --syntax-comment: #6272a4;
+  --syntax-regexp: #f1fa8c;
+  --syntax-string: #f1fa8c;
+  --syntax-keyword: #ff79c6;
+  --syntax-primitive: #bd93f9;
+  --syntax-operator: #ff79c6;
+  --syntax-variable: #f8f8f2;
+  --syntax-property: #50fa7b;
+  --syntax-type: #8be9fd;
+  --syntax-constant: #bd93f9;
+  --syntax-punctuation: #f8f8f2;
+  --syntax-object: #ff79c6;
+  --syntax-critical: #ff5555;
+  --syntax-warning: #f1fa8c;
+  --syntax-info: #8be9fd;
+  --syntax-unknown: #6272a4;
+  /* 作用域内归一：markup.bold/raw 等 token 直接引用文本变量（非 --syntax-*），
+     归一到预设前景，保证代码块配色完全自包含、不随桌面主题亮暗漂移 */
+  --text-strong: var(--code-block-fg);
+  --text-base: var(--code-block-fg);
+}
+
+[data-syntax-theme="nord"] [data-component="markdown"] .shiki,
+[data-syntax-theme="nord"] [data-component="file"][data-mode="text"],
+[data-syntax-theme="nord"] [data-component="code-editor"] {
+  --code-block-bg: #2e3440;
+  --code-block-fg: #d8dee9;
+  --syntax-comment: #616e88;
+  --syntax-regexp: #ebcb8b;
+  --syntax-string: #a3be8c;
+  --syntax-keyword: #81a1c1;
+  --syntax-primitive: #b48ead;
+  --syntax-operator: #81a1c1;
+  --syntax-variable: #d8dee9;
+  --syntax-property: #88c0d0;
+  --syntax-type: #8fbcbb;
+  --syntax-constant: #b48ead;
+  --syntax-punctuation: #eceff4;
+  --syntax-object: #88c0d0;
+  --syntax-critical: #bf616a;
+  --syntax-warning: #ebcb8b;
+  --syntax-info: #88c0d0;
+  --syntax-unknown: #616e88;
+  /* 作用域内归一：markup.bold/raw 等 token 直接引用文本变量（非 --syntax-*），
+     归一到预设前景，保证代码块配色完全自包含、不随桌面主题亮暗漂移 */
+  --text-strong: var(--code-block-fg);
+  --text-base: var(--code-block-fg);
+}
+
+
+[data-syntax-theme="github-light"] [data-component="markdown"] .shiki,
+[data-syntax-theme="github-light"] [data-component="file"][data-mode="text"],
+[data-syntax-theme="github-light"] [data-component="code-editor"] {
+  --code-block-bg: #ffffff;
+  --code-block-fg: #24292e;
+  --syntax-comment: #6a737d;
+  --syntax-regexp: #032f62;
+  --syntax-string: #032f62;
+  --syntax-keyword: #d73a49;
+  --syntax-primitive: #005cc5;
+  --syntax-operator: #d73a49;
+  --syntax-variable: #e36209;
+  --syntax-property: #005cc5;
+  --syntax-type: #6f42c1;
+  --syntax-constant: #005cc5;
+  --syntax-punctuation: #24292e;
+  --syntax-object: #6f42c1;
+  --syntax-critical: #cb2431;
+  --syntax-warning: #b08800;
+  --syntax-info: #0366d6;
+  --syntax-unknown: #6a737d;
+  --text-strong: var(--code-block-fg);
+  --text-base: var(--code-block-fg);
+}
+
+[data-syntax-theme="one-light"] [data-component="markdown"] .shiki,
+[data-syntax-theme="one-light"] [data-component="file"][data-mode="text"],
+[data-syntax-theme="one-light"] [data-component="code-editor"] {
+  --code-block-bg: #fafafa;
+  --code-block-fg: #383a42;
+  --syntax-comment: #a0a1a7;
+  --syntax-regexp: #4078f2;
+  --syntax-string: #50a14f;
+  --syntax-keyword: #a626a4;
+  --syntax-primitive: #0184bc;
+  --syntax-operator: #0184bc;
+  --syntax-variable: #e45649;
+  --syntax-property: #c18401;
+  --syntax-type: #c18401;
+  --syntax-constant: #986801;
+  --syntax-punctuation: #383a42;
+  --syntax-object: #4078f2;
+  --syntax-critical: #e45649;
+  --syntax-warning: #c18401;
+  --syntax-info: #4078f2;
+  --syntax-unknown: #a0a1a7;
+  --text-strong: var(--code-block-fg);
+  --text-base: var(--code-block-fg);
+}
+
+[data-syntax-theme="solarized-light"] [data-component="markdown"] .shiki,
+[data-syntax-theme="solarized-light"] [data-component="file"][data-mode="text"],
+[data-syntax-theme="solarized-light"] [data-component="code-editor"] {
+  --code-block-bg: #fdf6e3;
+  --code-block-fg: #586e75;
+  --syntax-comment: #93a1a1;
+  --syntax-regexp: #d33682;
+  --syntax-string: #2aa198;
+  --syntax-keyword: #859900;
+  --syntax-primitive: #d33682;
+  --syntax-operator: #859900;
+  --syntax-variable: #b58900;
+  --syntax-property: #268bd2;
+  --syntax-type: #b58900;
+  --syntax-constant: #6c71c4;
+  --syntax-punctuation: #657b83;
+  --syntax-object: #6c71c4;
+  --syntax-critical: #dc322f;
+  --syntax-warning: #b58900;
+  --syntax-info: #268bd2;
+  --syntax-unknown: #93a1a1;
+  --text-strong: var(--code-block-fg);
+  --text-base: var(--code-block-fg);
+}
+
+[data-syntax-theme="quiet-light"] [data-component="markdown"] .shiki,
+[data-syntax-theme="quiet-light"] [data-component="file"][data-mode="text"],
+[data-syntax-theme="quiet-light"] [data-component="code-editor"] {
+  --code-block-bg: #f5f5f5;
+  --code-block-fg: #333333;
+  --syntax-comment: #aaaaaa;
+  --syntax-regexp: #448c27;
+  --syntax-string: #448c27;
+  --syntax-keyword: #7777bb;
+  --syntax-primitive: #448c27;
+  --syntax-operator: #7777bb;
+  --syntax-variable: #aa3731;
+  --syntax-property: #aa3731;
+  --syntax-type: #7a3e9d;
+  --syntax-constant: #448c27;
+  --syntax-punctuation: #333333;
+  --syntax-object: #7a3e9d;
+  --syntax-critical: #aa3731;
+  --syntax-warning: #b06b00;
+  --syntax-info: #5b5bae;
+  --syntax-unknown: #aaaaaa;
+  --text-strong: var(--code-block-fg);
+  --text-base: var(--code-block-fg);
+}
+/* theme-exempt-end */
 
 [data-component="markdown"] [data-component="markdown-code"] {
   position: relative;
+}
+
+/* 为右上角复制按钮预留独立空间，长命令自动换行时也不会进入按钮区域。 */
+[data-component="markdown"] [data-component="markdown-code"] .shiki {
+  padding-right: 30px;
 }
 
 [data-component="markdown"] [data-slot="markdown-copy-button"] {
@@ -173,8 +426,8 @@
   z-index: 1000;
   max-width: 320px;
   border-radius: var(--radius-sm);
-  background: var(--surface-float-base);
-  color: var(--text-invert-strong);
+  background: var(--tooltip-bg);
+  color: var(--tooltip-fg);
   padding: 2px 8px;
   pointer-events: none;
   white-space: nowrap;
@@ -243,6 +496,130 @@
   height: 4px;
 }
 
+/* mermaid 渲染产物（mermaid-renderer 输出的 .mermaid-diagram）：与代码块一致
+   限高 500px，超出内部滚动，避免大图撑开会话流/文件预览。wiki 面板走
+   .wiki-mermaid-wrapper（overflow hidden + 缩放拖拽），不带该类，不受影响。
+   注意：以下 mermaid-* 规则一律不加 [data-component="markdown"] 前缀——
+   全屏时帧会 portal 到 document.body 脱离 markdown 子树，前缀会让样式失效。 */
+.mermaid-diagram {
+  max-height: 500px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--neutral-300, rgba(0, 0, 0, 0.25)) transparent;
+}
+
+.mermaid-diagram::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+/* mermaid 缩放/全屏工具条帧（mermaid-renderer wrapWithToolbar 产物，交互语义
+   对齐 wiki 面板 .wiki-mermaid-wrapper，类名独立不相碰）。 */
+.mermaid-frame {
+  position: relative;
+}
+
+.mermaid-frame .mermaid-diagram {
+  padding-top: 44px;
+  cursor: pointer;
+}
+
+.mermaid-frame.active .mermaid-diagram {
+  cursor: grab;
+  border-color: var(--color-accent-base, #58a6ff);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent-base, #58a6ff) 20%, transparent);
+}
+
+.mermaid-frame.active .mermaid-diagram:active {
+  cursor: grabbing;
+}
+
+.mermaid-frame-toolbar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 4px;
+  z-index: 10;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.mermaid-frame:hover .mermaid-frame-toolbar,
+.mermaid-frame.fullscreen .mermaid-frame-toolbar {
+  opacity: 1;
+}
+
+.mermaid-frame-toolbar button {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--color-border-base, #30363d);
+  border-radius: 6px;
+  background: var(--color-surface-raised-base, #161b22);
+  color: var(--color-text-weak, #8b949e);
+  cursor: pointer;
+  font-size: calc(14px * var(--ui-font-scale, 1));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+  line-height: 1;
+}
+
+.mermaid-frame-toolbar button:hover {
+  background: var(--color-surface-raised-base-hover, #1f2937);
+  border-color: var(--color-accent-base, #58a6ff);
+  color: var(--color-accent-base, #58a6ff);
+}
+
+.mermaid-frame-hint {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: color-mix(in srgb, var(--color-surface-raised-base, #161b22) 80%, transparent);
+  color: var(--color-text-weaker, #8b949e);
+  padding: 2px 10px;
+  border-radius: 4px;
+  font-size: calc(11px * var(--ui-font-scale, 1));
+  pointer-events: none;
+  transition: opacity 0.3s;
+  white-space: nowrap;
+}
+
+.mermaid-frame.active .mermaid-frame-hint {
+  opacity: 0;
+}
+
+/* 全屏：解除限高、铺满视口，工具条固定右上角 */
+.mermaid-frame.fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 9999;
+  background: var(--color-background-base, #0d1117);
+  padding: 48px 16px 16px;
+  overflow: auto;
+}
+
+.mermaid-frame.fullscreen .mermaid-frame-toolbar {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 10000;
+}
+
+.mermaid-frame.fullscreen .mermaid-diagram {
+  max-height: none;
+  height: 100%;
+  margin: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: grab;
+}
+
 [data-component="markdown"] pre::-webkit-scrollbar-track {
   background: transparent;
   margin-right: 2px;
@@ -270,7 +647,7 @@
   background: var(--neutral-50);
   border-radius: 10px;
   line-height: 1.5;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
 }
 
 [data-component="markdown"] [data-slot="markdown-table"] {
@@ -369,7 +746,7 @@
   min-width: max-content;
   border-collapse: collapse;
   margin: 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   table-layout: auto;
 }
 
@@ -398,6 +775,17 @@
   text-align: left;
   font-weight: 400;
   background: var(--neutral-50, rgba(0, 0, 0, 0.03));
+}
+
+/* marked 将 GFM 列对齐语法（:---: 等）输出为 th/td 的 align 属性，浏览器在 UA 层把它映射为 text-align；
+   上面 th 的 text-align: left 属于 author 层，会压制 UA 层映射，导致表头左对齐而数据右对齐（错位）。
+   此处以更高特异性显式恢复表头跟随列对齐。 */
+[data-component="markdown"] th[align="center"] {
+  text-align: center;
+}
+
+[data-component="markdown"] th[align="right"] {
+  text-align: right;
 }
 
 [data-component="markdown"] td {
@@ -433,7 +821,7 @@
   /* 纯文本内联的文件名也走等宽，保持与 code 写法一致的“蓝色等宽”外观。 */
   font-family: var(--font-family-mono);
   font-feature-settings: var(--font-family-mono--font-feature-settings);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   transition: background 0.15s ease;
 }
 
@@ -456,7 +844,7 @@
   font-feature-settings: var(--font-family-mono--font-feature-settings);
   font-style: normal;
   font-weight: 400;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 1));
   padding: 0;
   border-radius: 0;
 }

@@ -9,22 +9,22 @@
 }
 
 [data-slot="tooltip-keybind-key"] {
-  color: var(--text-invert-base);
+  color: var(--tooltip-fg);
   font-size: var(--font-size-small);
   font-weight: var(--font-weight-medium);
   line-height: var(--line-height-large);
 }
 
 [data-slot="tooltip-arrow"] {
-  color: var(--surface-float-base);
+  color: var(--tooltip-bg);
 }
 
 [data-component="tooltip"] {
   z-index: 1000;
   max-width: 320px;
   border-radius: var(--radius-lg);
-  background: var(--surface-float-base);
-  color: var(--text-invert-strong);
+  background: var(--tooltip-bg);
+  color: var(--tooltip-fg);
   padding: 5px 12px;
 
   box-shadow: var(--shadow-md);
@@ -35,10 +35,10 @@
 
   /* text-12-medium */
   font-family: var(--font-family-sans);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 1));
   font-style: normal;
   font-weight: var(--font-weight-medium);
-  line-height: 22px;
+  line-height: calc(22px * var(--ui-font-scale, 1));
   letter-spacing: var(--letter-spacing-normal);
 
   &[data-expanded] {

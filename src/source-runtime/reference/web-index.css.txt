@@ -1,11 +1,109 @@
 @import "@kcode/ui/styles/tailwind";
 
+/* 页面根背景：显式不透明并跟随主题 token。
+   侧边栏 NAV 是 will-change-transform 合成层，自身背景两态同值（3% 主题色蒙层），
+   其覆盖区域的可见颜色全部来自画布基底色；html/body 无背景时基底色在该合成层
+   区域不被绘制，会透出 webview 背后的宿主窗口背景——表现为主窗口 / 新窗口的
+   侧边栏不跟随主题切换（内容区因元素自带 token 背景不受影响）。
+   被嵌入的独立页（data-embedded-page）仍保持透明。 */
+html {
+  background-color: var(--background-page);
+}
+
+:root[data-embedded-page] {
+  background: transparent !important;
+}
+
+/* Figma 1132:174000：空间筛选触发器，覆盖 Select/Button 默认触发器样式。 */
+[data-component="button"][data-slot="select-select-trigger"][data-action="prompt-task-space"].task-space-filter {
+  display: inline-flex;
+  box-sizing: border-box;
+  width: 166px;
+  height: 36px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 12px;
+  border: 1px solid var(--task-space-filter-border);
+  border-radius: 12px;
+  background-color: var(--task-space-filter-bg);
+  color: var(--text-color-secondary-82);
+  font-size: calc(14px * var(--ui-font-scale));
+  font-weight: 400;
+  line-height: calc(22px * var(--ui-font-scale));
+
+  > span {
+    color: inherit;
+  }
+}
+
 :root {
   --nav-beta-text: #767676;
+  /* 全局弹窗 / 开发页面背景：浅色固定白底（yzj 宿主弹窗承载页铺满整个面板，
+     灰底会与 lingee-ui 白底面板不一致）；暗黑跟随 --background-page，避免白底刺眼。
+     原 6f9b37c57c 亮暗一并指向 --background-page，导致浅色弹窗整体变灰底。 */
+  --surface-dialog-base: #ffffff;
 }
 
 :root[data-color-scheme="dark"] {
   --nav-beta-text: var(--neutral-500);
+  --app-dev-dialog-background: var(--background-page);
+  --surface-dialog-base: var(--background-page);
+}
+
+:root[data-color-scheme="dark"] .settings-page {
+  --settings-page-title-color: var(--text-strong);
+}
+
+:root[data-color-scheme="dark"] .app-dev-detail {
+  --app-dev-detail-cell-color: var(--text-strong);
+  --app-dev-detail-accent: var(--blue-700, var(--text-strong));
+  --app-dev-detail-progress-bg: color-mix(in srgb, var(--app-dev-detail-accent) 12%, transparent);
+  --app-dev-requirement-color: var(--cyan-700);
+  --app-dev-requirement-bg: var(--cyan-50);
+  --app-dev-design-color: var(--violet-700);
+  --app-dev-design-bg: var(--violet-50);
+}
+
+/* 技能检查页签「未通过」标记：暗色下 Tag error 的 --danger-100(#991519) 底配 --danger-600 字近乎不可读，
+   对齐下方「有未通过项」的 --surface-skill-fail 底；浅色不覆盖，保持 Tag 原样 */
+:root[data-color-scheme="dark"] .skill-check-status-tag[data-component="tag"][data-type="error"] {
+  background: var(--surface-skill-fail);
+  border-color: var(--surface-skill-fail);
+}
+/* 技能检查页签「已通过」标记：通过-绿色字体（BG-2026-174783）。Tag normal 灰底灰字不满足要求，
+   覆盖为绿底绿字；--green-600 / --surface-skill-success 明暗同值，无需暗色分支 */
+.skill-check-status-pass[data-component="tag"] {
+  background: var(--surface-skill-success);
+  border-color: var(--surface-skill-success);
+  color: var(--green-600);
+}
+/* 智能体状态「已驳回」标签（详情弹窗 / 列表卡片 / 编辑页标题）：暗色下同样是 --danger-100 大红底压 --danger-600 红字，
+   改用 --surface-skill-fail 淡底 + 更亮的 --danger-700 字（含 ⓘ 图标）；浅色不覆盖 */
+:root[data-color-scheme="dark"] .agent-status-tag[data-component="tag"][data-type="error"] {
+  background: var(--surface-skill-fail);
+  border-color: var(--surface-skill-fail);
+  color: var(--danger-700);
+}
+:root[data-color-scheme="dark"] .agent-status-tag[data-component="tag"][data-type="error"] [data-slot="icon-svg"] {
+  color: var(--danger-700);
+}
+/* 知识预览 PDF 逐页图 / DOCX 纸张：暗色下画布已跟随主题变深，原阴影（黑色）在深底上看不出纸张边界，
+   补一圈 --border-base 描边；纸张本身仍是白色（文档原样显示），浅色不覆盖 */
+:root[data-color-scheme="dark"] .knowledge-doc-pdf img,
+:root[data-color-scheme="dark"] .knowledge-doc-docx .docx-wrapper > section.docx {
+  box-shadow: 0 0 0 1px var(--border-base), 0 0 10px rgba(0, 0, 0, 0.5);
+}
+:root[data-color-scheme="dark"] .app-dev-card-menu:hover {
+  background-color: var(--surface-base-hover);
+}
+
+:root[data-color-scheme="dark"] .settings-environments {
+  --env-warning-text: var(--warning-600);
+  --env-error-text: var(--red-700);
+  --env-remote-text: var(--green-700);
+  --env-info-text: var(--blue-700);
 }
 
 .nav-beta {
@@ -19,9 +117,9 @@
   border-radius: 4px;
   background: var(--neutral-100);
   color: var(--nav-beta-text);
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 16px;
+  line-height: calc(16px * var(--ui-font-scale));
   letter-spacing: 0;
   border: none;
   box-shadow: none;
@@ -89,14 +187,13 @@
   }
 }
 
-/* 一级菜单项：对齐 kwork chatAttachDropdown 的 32px 行高与 12px 字号 */
 [data-component="dropdown-menu-content"] [data-slot="dropdown-menu-item"],
 [data-component="dropdown-menu-content"] [data-slot="dropdown-menu-checkbox-item"],
 [data-component="dropdown-menu-content"] [data-slot="dropdown-menu-radio-item"],
 [data-component="dropdown-menu-content"] [data-slot="dropdown-menu-sub-trigger"] {
   height: 32px;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: calc(14px * var(--ui-font-scale));
+  line-height: calc(18px * var(--ui-font-scale));
 }
 
 /* Spec/目标模式选择项：卡片式两行布局，去除 32px 固定高度限制 */
@@ -104,21 +201,21 @@
   height: auto;
   padding: 5px 8px;
   color: var(--text-color-secondary-82);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: calc(14px * var(--ui-font-scale));
+  line-height: calc(20px * var(--ui-font-scale));
   border-radius: 12px;
 }
 
 /* 技能开发卡片操作菜单使用组件库标准字号，提升操作项可读性 */
 [data-component="dropdown-menu-content"].skill-card-actions-menu [data-slot="dropdown-menu-item"] {
-  font-size: 14px;
-  line-height: 20px;
+  font-size: calc(14px * var(--ui-font-scale));
+  line-height: calc(20px * var(--ui-font-scale));
 }
 
 /* 测试下拉按钮菜单使用组件库标准 14px 字号（设计稿要求） */
 [data-component="dropdown-menu-content"].test-dropdown-menu [data-slot="dropdown-menu-item"] {
-  font-size: 14px;
-  line-height: 20px;
+  font-size: calc(14px * var(--ui-font-scale));
+  line-height: calc(20px * var(--ui-font-scale));
   height: auto;
   padding: 8px 12px;
 }
@@ -129,14 +226,14 @@
 
 /* 项目侧边栏操作菜单使用组件库标准字号，提升操作项可读性 */
 [data-component="dropdown-menu-content"].project-actions-menu [data-slot="dropdown-menu-item"] {
-  font-size: 14px;
-  line-height: 20px;
+  font-size: calc(14px * var(--ui-font-scale));
+  line-height: calc(20px * var(--ui-font-scale));
 }
 
 /* 智能体/技能开发页 Select 风格下拉使用 14px 字号，与 trigger 文案保持一致 */
 [data-component="dropdown-menu-content"].domain-select-menu [data-slot="dropdown-menu-item"] {
-  font-size: 14px;
-  line-height: 20px;
+  font-size: calc(14px * var(--ui-font-scale));
+  line-height: calc(20px * var(--ui-font-scale));
   height: 32px;
 }
 
@@ -186,17 +283,17 @@
 [data-component="toast"]:not([data-position="bottom-right"]) [data-slot="toast-title"] {
   color: var(--text-toast-description);
   font-family: "PingFang SC";
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 24px;
+  line-height: calc(24px * var(--ui-font-scale));
 }
 
 [data-component="toast"]:not([data-position="bottom-right"]) [data-slot="toast-description"] {
   color: var(--text-toast-description);
   font-family: "PingFang SC";
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 24px;
+  line-height: calc(24px * var(--ui-font-scale));
 }
 
 [data-component="toast"]:not([data-position="bottom-right"]) [data-slot="toast-actions"] {
@@ -205,14 +302,19 @@
   justify-content: flex-end;
 }
 
+[data-component="toast"]:not([data-position="bottom-right"]):has([data-slot="toast-close-button"])
+  [data-slot="toast-actions"] {
+  margin-inline-end: 24px;
+}
+
 [data-component="toast"]:not([data-position="bottom-right"]) [data-slot="toast-action"] {
   display: block;
   padding: 8px 12px;
   text-align: center;
   border-radius: 8px;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 22px;
+  line-height: calc(22px * var(--ui-font-scale));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -240,7 +342,9 @@
   text-decoration: none;
 }
 
-[data-component="toast"] [data-slot="toast-close-button"] {
+/* 无层规则压过 kcode-ui toast.css（layer(components)）里的 [data-align="center"] 居中覆盖，
+   特异性再高也赢不了层叠层，必须在这里让路：align="center" 的 toast 由组件库样式回到 flex 流内居中。 */
+[data-component="toast"]:not([data-align="center"]) [data-slot="toast-close-button"] {
   position: absolute;
   top: 8px;
   right: 8px;
@@ -293,7 +397,7 @@
 [data-component="dock-prompt"][data-kind="permission"] [data-slot="permission-hint"] {
   color: var(--neutral-700, rgba(0, 0, 0, 0.94));
   font-family: "PingFang SC";
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 400;
   line-height: normal;
   padding-left: 6px;
@@ -333,9 +437,9 @@
   padding: 8px 12px;
   border-radius: 8px;
   color: var(--neutral-600, rgba(0, 0, 0, 0.64));
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -353,9 +457,9 @@
   background: none;
   color: var(--Buttons-Secondary-Text-Color-1, #007aff);
   font-family: "PingFang SC";
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 500;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale));
   box-shadow: none;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -373,15 +477,244 @@
   background: var(--primary-600, #495dff);
   color: #fff;
   font-family: "PingFang SC";
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 500;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale));
   box-shadow: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   display: block;
   text-align: center;
+}
+
+/* Sandbox elevations use a compact card within the existing permission dock. */
+[data-component="dock-prompt"][data-kind="permission"]:has([data-slot="sandbox-approval-header"]) {
+  width: 648px;
+  max-width: 100%;
+  max-height: none;
+  margin-inline: auto;
+  padding: 22px 24px 20px;
+  border: 1px solid var(--border-weak-base);
+  border-radius: 16px;
+  background: var(--surface-base);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-family-sans);
+  font-size: calc(13px * var(--ui-font-scale));
+  line-height: calc(22px * var(--ui-font-scale));
+
+  [data-slot="permission-body"] {
+    gap: 6px;
+    overflow: visible;
+  }
+
+  [data-slot="permission-content"],
+  [data-slot="sandbox-approval-content"] {
+    min-width: 0;
+  }
+
+  [data-slot="sandbox-approval-header"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 12px;
+  }
+
+  [data-slot="sandbox-approval-label"] {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  [data-slot="sandbox-approval-status"] {
+    max-width: 100%;
+    margin-top: 4px;
+    padding: 1px 7px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--icon-warning-base) 16%, var(--surface-base));
+    color: var(--text-strong);
+    font-size: calc(11px * var(--ui-font-scale));
+    line-height: calc(18px * var(--ui-font-scale));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  [data-slot="sandbox-approval-title"] {
+    max-width: 100%;
+    margin: 0;
+    font-size: calc(18px * var(--ui-font-scale));
+    font-weight: 600;
+    line-height: calc(28px * var(--ui-font-scale));
+    overflow-wrap: anywhere;
+  }
+
+  [data-slot="sandbox-approval-reason"] {
+    margin: 0;
+    color: var(--text-weak);
+    overflow-wrap: anywhere;
+  }
+
+  [data-slot="sandbox-approval-operation"] {
+    min-width: 0;
+    margin-top: 16px;
+    padding: 11px 13px;
+    border-radius: 8px;
+    background: var(--surface-raised-base);
+  }
+
+  [data-slot="sandbox-approval-label"] {
+    margin-bottom: 4px;
+    color: var(--text-weak);
+    font-size: calc(11px * var(--ui-font-scale));
+    line-height: calc(18px * var(--ui-font-scale));
+  }
+
+  [data-slot="sandbox-approval-operation-header"] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+
+    [data-slot="sandbox-approval-label"] {
+      min-width: 0;
+      margin-bottom: 0;
+    }
+  }
+
+  [data-slot="sandbox-approval-copy"] {
+    flex-shrink: 0;
+    height: 28px;
+    padding: 2px 6px;
+    color: var(--text-interactive-base);
+    font-size: calc(12px * var(--ui-font-scale));
+    line-height: calc(20px * var(--ui-font-scale));
+  }
+
+  [data-slot="sandbox-approval-targets"] {
+    overflow: hidden;
+    scrollbar-gutter: stable;
+
+    &[data-expanded="true"] {
+      height: 160px;
+      overflow-y: auto;
+
+      [data-slot="sandbox-approval-code"] {
+        display: block;
+        -webkit-line-clamp: unset;
+        max-height: none;
+      }
+    }
+  }
+
+  [data-slot="sandbox-approval-code"] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    min-width: 0;
+    max-height: 60px;
+    padding: 0;
+    background: none;
+    color: var(--text-strong);
+    font-family: var(--font-family-mono);
+    font-size: calc(12px * var(--ui-font-scale));
+    line-height: calc(20px * var(--ui-font-scale));
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: hidden;
+    user-select: text;
+  }
+
+  [data-slot="sandbox-approval-operation-actions"] {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 6px;
+  }
+
+  [data-slot="sandbox-approval-toggle"] {
+    height: auto;
+    min-height: 28px;
+    padding: 2px 0 2px 8px;
+    color: var(--text-interactive-base);
+    font-size: calc(12px * var(--ui-font-scale));
+    line-height: calc(20px * var(--ui-font-scale));
+  }
+
+  [data-slot="sandbox-approval-failure"]:not(:first-child) {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-weak-base);
+  }
+
+  [data-slot="sandbox-approval-error"] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    margin: 0;
+    color: var(--text-weak);
+    font-family: var(--font-family-mono);
+    font-size: calc(12px * var(--ui-font-scale));
+    line-height: calc(18px * var(--ui-font-scale));
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: hidden;
+  }
+
+  [data-slot="sandbox-approval-caution"] {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 12px 0 0;
+    color: var(--icon-warning-base);
+    font-size: calc(12px * var(--ui-font-scale));
+    line-height: calc(20px * var(--ui-font-scale));
+
+    [data-component="icon"] {
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+  }
+
+  [data-slot="permission-footer"] {
+    justify-content: flex-end;
+    padding-top: 18px;
+  }
+
+  [data-slot="permission-footer-actions"] {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+
+    [data-component="button"][data-variant="ghost"] {
+      color: var(--text-base);
+    }
+  }
+
+  [data-slot="sandbox-approval-label"],
+  [data-slot="sandbox-approval-copy"],
+  [data-slot="sandbox-approval-toggle"] {
+    [data-component="icon"] {
+      color: inherit;
+    }
+  }
+
+  @media (max-width: 480px) {
+    padding: 18px;
+
+    [data-slot="sandbox-approval-title"] {
+      font-size: calc(17px * var(--ui-font-scale));
+      line-height: calc(26px * var(--ui-font-scale));
+    }
+  }
+
+  @media (pointer: coarse) {
+    [data-slot="sandbox-approval-copy"],
+    [data-slot="sandbox-approval-toggle"],
+    [data-slot="permission-footer-actions"] [data-component="button"] {
+      height: 44px;
+    }
+  }
 }
 
 /* Question dock style tune */
@@ -423,9 +756,9 @@
 }
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-header-title"] {
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 24px;
+  line-height: calc(24px * var(--ui-font-scale));
   color: var(--neutral-600, rgba(0, 0, 0, 0.64));
   min-width: 0;
   white-space: normal;
@@ -454,8 +787,8 @@
   background: none;
   border: none;
   padding: 0;
-  font-size: 13px;
-  line-height: 20px;
+  font-size: calc(13px * var(--ui-font-scale));
+  line-height: calc(20px * var(--ui-font-scale));
   color: var(--primary-500, #1890ff);
   cursor: pointer;
   -webkit-user-select: none;
@@ -467,8 +800,8 @@
 }
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-context-body"] [data-component="markdown"] {
-  font-size: 14px;
-  line-height: 22px;
+  font-size: calc(14px * var(--ui-font-scale));
+  line-height: calc(22px * var(--ui-font-scale));
   color: var(--neutral-500, rgba(0, 0, 0, 0.45));
 }
 
@@ -478,7 +811,7 @@
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-context-body"] [data-component="markdown"] h4,
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-context-body"] [data-component="markdown"] h5,
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-context-body"] [data-component="markdown"] h6 {
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 600;
   margin: 8px 0 4px;
   color: var(--neutral-600, rgba(0, 0, 0, 0.64));
@@ -507,17 +840,17 @@
 [data-component="dock-prompt"][data-kind="question"]
   [data-slot="question-section"][data-auth="true"]
   [data-slot="question-header-title"] {
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale));
   font-weight: 600;
-  line-height: 24px;
+  line-height: calc(24px * var(--ui-font-scale));
   color: var(--neutral-700, rgba(0, 0, 0, 0.82));
 }
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-description"] {
   margin-top: 4px;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 22px;
+  line-height: calc(22px * var(--ui-font-scale));
   color: var(--neutral-600, rgba(0, 0, 0, 0.64));
   min-width: 0;
   white-space: normal;
@@ -536,9 +869,9 @@
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-multi-title"] {
   flex: 1;
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale));
   font-weight: 600;
-  line-height: 24px;
+  line-height: calc(24px * var(--ui-font-scale));
   color: var(--neutral-700, rgba(0, 0, 0, 0.82));
 }
 
@@ -548,17 +881,17 @@
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale));
   font-weight: 600;
-  line-height: 24px;
+  line-height: calc(24px * var(--ui-font-scale));
   color: var(--neutral-600, rgba(0, 0, 0, 0.64));
 }
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-progress-count"] {
   min-width: 32px;
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 24px;
+  line-height: calc(24px * var(--ui-font-scale));
   color: var(--neutral-600, rgba(0, 0, 0, 0.64));
   text-align: center;
 }
@@ -613,9 +946,9 @@
 }
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-hint"] {
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale));
   color: var(--neutral-500, rgba(0, 0, 0, 0.46));
   min-width: 0;
 }
@@ -787,7 +1120,7 @@
   border-radius: 999px;
   background: transparent;
   color: var(--neutral-500, rgba(0, 0, 0, 0.46));
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 500;
   line-height: 1;
   transition:
@@ -809,13 +1142,13 @@
 }
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="option-label"] {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
-  font-size: 14px;
+  min-width: 0;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 22px;
+  line-height: calc(22px * var(--ui-font-scale));
   color: var(--black-64, #000000A3);
 }
 
@@ -836,6 +1169,11 @@
   user-select: text;
   -webkit-user-select: text;
   cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
 }
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="option-label-tag"] {
@@ -844,18 +1182,23 @@
   height: 20px;
   padding: 0 8px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--icon-interactive-base) 28%, transparent);
+  /* longhand：Chromium 114（lingee 宿主 webview）下 border 简写 + var() + color-mix()
+     会把 border-color 错算成 currentColor，描边变成实色边 */
+  border-width: 1px;
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--icon-interactive-base) 28%, transparent);
   background: color-mix(in srgb, var(--icon-interactive-base) 9%, transparent);
   color: var(--icon-interactive-base);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
   font-weight: 500;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale));
+  flex-shrink: 0;
 }
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="option-description"] {
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 22px;
+  line-height: calc(22px * var(--ui-font-scale));
   color: var(--black-28, #00000047);
   user-select: text;
   -webkit-user-select: text;
@@ -1011,7 +1354,7 @@
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="popup-hint"] {
   display: block;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale));
   color: var(--text-weak, #666666);
   margin-bottom: 8px;
   white-space: nowrap;
@@ -1035,7 +1378,7 @@
   border-radius: 4px;
   background: var(--surface-base, #ffffff);
   color: var(--text-base, #333333);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
   font-weight: 500;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
@@ -1185,17 +1528,17 @@
 
 [data-component="delete-session-dialog"] [data-slot="confirm"] {
   color: var(--text-strong, rgba(0, 0, 0, 0.82));
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 22px;
+  line-height: calc(22px * var(--ui-font-scale));
   word-break: break-word;
 }
 
 [data-component="delete-session-dialog"] [data-slot="desc"] {
   color: var(--text-weak, rgba(0, 0, 0, 0.48));
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 18px;
+  line-height: calc(18px * var(--ui-font-scale));
   word-break: break-word;
 }
 
@@ -1244,10 +1587,10 @@
     "liga" off,
     "clig" off;
   font-family: var(--family-body, "PingFang SC");
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-style: normal;
   font-weight: 500;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1315,8 +1658,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: calc(14px * var(--ui-font-scale));
+  line-height: calc(20px * var(--ui-font-scale));
   font-weight: 500;
   letter-spacing: 0;
   flex: 0 0 auto;
@@ -1361,12 +1704,27 @@
 }
 
 [data-component="session-todo-dock"] .session-todo-item [data-component="text-strikethrough"] {
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   line-height: 1.55;
 }
 
 [data-component="session-todo-dock"] .session-todo-item[data-state="completed"] [data-component="text-strikethrough"] {
   color: var(--text-weaker);
+}
+
+/* ── todo item text: selectable ── */
+[data-component="session-todo-dock"] .session-todo-item-text {
+  min-width: 0;
+  flex: 1;
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+
+/* Prevent the strikethrough overlay from being included in text selection */
+[data-component="session-todo-dock"] .session-todo-item-text [data-component="text-strikethrough"] > span[aria-hidden="true"] {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* ── session-followup-dock ── */
@@ -1578,7 +1936,7 @@
 
 [data-slot="dialog-content"].mcp-dialog [data-slot="dialog-title"] {
   color: var(--neutral-700, rgba(0, 0, 0, 0.82));
-  font-size: 20px;
+  font-size: calc(20px * var(--ui-font-scale));
   line-height: 1.5;
   font-weight: 600;
   overflow: hidden;
@@ -1587,7 +1945,7 @@
 
 [data-slot="dialog-content"].mcp-dialog label {
   color: var(--neutral-600, rgba(0, 0, 0, 0.64));
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   line-height: 1.5;
   font-weight: 400;
 }
@@ -1726,6 +2084,19 @@
     background: #fff;
     color: rgba(0, 0, 0, 0.94);
     box-shadow: 0 2px 6px 0 rgba(6, 6, 6, 0.04);
+  }
+
+  /* 置顶会话 hover popover：复用 DropdownMenu 内容样式，CSS 变量自动适配暗黑模式 */
+  .pinned-session-tooltip {
+    border-radius: 16px;
+    border: 0.5px solid var(--neutral-200, rgba(0, 0, 0, 0.12));
+    background-clip: padding-box;
+    background: var(--surface-raised-stronger-non-alpha);
+    color: var(--neutral-900);
+    padding: 4px;
+    box-shadow: var(--shadow-xs);
+    max-width: 280px;
+    font-weight: 400;
   }
 
   [data-component="getting-started"] {
@@ -2025,7 +2396,7 @@ aside {
 
 /* 技能详情弹窗内 Markdown 标题字体大小限制为不超过 16px */
 [data-component="markdown"].skill-detail-markdown h1 {
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
 }
 
 [data-component="markdown"].skill-detail-markdown h2,
@@ -2033,7 +2404,7 @@ aside {
 [data-component="markdown"].skill-detail-markdown h4,
 [data-component="markdown"].skill-detail-markdown h5,
 [data-component="markdown"].skill-detail-markdown h6 {
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
 }
 
 [data-component="markdown"].skill-detail-markdown {
@@ -2042,8 +2413,8 @@ aside {
 
 [data-component="markdown"].skill-detail-markdown ul {
   padding: 12px 16px;
-  font-size: 14px;
-  line-height: 22px;
+  font-size: calc(14px * var(--ui-font-scale));
+  line-height: calc(22px * var(--ui-font-scale));
   border-radius: 16px;
   background: var(--gray-blue-50);
   list-style-position: inside;
@@ -2102,9 +2473,9 @@ aside {
   padding: 0 8px;
   gap: 4px;
   border-radius: 999px;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale));
   color: var(--neutral-700, rgba(0, 0, 0, 0.82));
   cursor: pointer;
 }
@@ -2123,7 +2494,7 @@ aside {
 
 /* 分割线左右边距与菜单项文字左右边距对齐（菜单项 padding: 0 8px），避免通栏滴到圆角边框（覆盖共享样式里的 margin: 4px -4px 贴边行为）；
    颜色改用与本菜单容器边框一致的 --neutral-200（浅色: black-12%，暗色: white-12% 半透明），
-   而不是共享 context-menu.css 里的 --border-weak-base（暗色下是纯灰 #797f91，在深色背景上过于醒目） */
+   让分隔线与容器边框同色，而不是取共享 context-menu.css 里档位更低的 --border-weak-base */
 [data-component="context-menu-content"].kcode-ctx-content [data-slot="context-menu-separator"] {
   margin: 4px 8px;
   border-top-color: var(--neutral-200, rgba(0, 0, 0, 0.12));
@@ -2145,6 +2516,227 @@ aside {
 [data-component="context-menu-content"].tab-ctx-content {
   min-width: 160px;
 }
+/* word 正文滚动区（docx 预览）：原生滚动条隐藏，滚动交互由 CustomScrollbarOverlay
+   悬浮条接管（与 excel 正文同款——滚动中 / hover 热区 / 拖动显示、停止 1s 淡出、
+   thumb hover / 拖动 4→6px，颜色 12% 黑 / 暗 18% 白，见 .custom-scrollbar 规则组）。
+   scrollbar-width: none 同时作用于纵横两轴，伪元素规则兜底非 Chromium 场景。 */
+.office-preview-scroller {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.office-preview-scroller::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+/* word 正文纸张（docx-preview 注入 .docx-wrapper，默认 padding: 30px / 阴影 0 0 10px 50%）：
+   左右边距 24px、上边距 5px（给 2px 8px 投影留出顶部溢出空间）；投影改小改浅为
+   2px 8px 15% 黑，与 pptx 正文每页（.pptx-slide-list [data-slide-index]）同款，
+   两轴预览视觉语言一致。
+   优先级：.office-preview-scroller .docx-wrapper（两级类）高于库注入的单级类。
+   wrapper 的 background: transparent / align-items: safe center 由
+   office-preview.tsx 渲染后内联覆盖（docx 纸张间距改样式需过 CSS 覆盖此处）。 */
+.office-preview-scroller .docx-wrapper {
+  padding: 5px 24px;
+}
+.office-preview-scroller .docx-wrapper > section.docx {
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+/* Excel 冻结窗格区域（表头/行号/交叉格）：neutral-50 浅色为 #F9F9F9。
+   表头与行号共用 surface-base + neutral-50 的不透明合成背景，既保证两者颜色一致，
+   又避免 sticky 行号在横向滚动时透出正文；其他主题由 token 统一适配。 */
+.office-frozen-pane {
+  background-color: var(--surface-raised-stronger-non-alpha, #fff);
+  background-image: linear-gradient(var(--neutral-50, #f9f9f9), var(--neutral-50, #f9f9f9));
+}
+/* 正文左缘遮挡层：只铺与行号相同的不透明底色，不负责绘制外框；
+   四边外框统一由 office-sheet-unit 绘制，避免滚动内容覆盖左侧边线。 */
+.office-sheet-body-wrap::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  width: 1px;
+  pointer-events: none;
+  background-color: var(--surface-raised-stronger-non-alpha, #fff);
+  background-image: linear-gradient(var(--neutral-50, #f9f9f9), var(--neutral-50, #f9f9f9));
+}
+/* 行号右缘固定覆盖线：left 由行号宽 × 缩放传入，translateX(-100%) 使其
+   与交叉格右边框落在同一像素；高于 sticky 行号、低于悬浮滚动条。 */
+.office-sheet-rownum-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 15;
+  width: 1px;
+  transform: translateX(-100%);
+  pointer-events: none;
+  border-right: 1px solid var(--neutral-100, rgba(0, 0, 0, 0.06));
+  background-color: var(--surface-raised-stronger-non-alpha, #fff);
+  background-image: linear-gradient(var(--neutral-50, #f9f9f9), var(--neutral-50, #f9f9f9));
+}
+/* 横向悬浮条只属于正文数据区：左缘跳过 sticky 行号列，不占行号下方。 */
+.office-sheet-body-wrap .custom-scrollbar[data-axis="x"] {
+  left: var(--office-rownum-width, 0px);
+}
+/* Excel 表格单元四边外框统一由本容器绘制，border-radius 同步作用于边框，
+   四角弧线连续；交叉格、页签栏等内部区域不再分别拼接外框。
+   外框与内部网格线统一使用 neutral-100，由主题 token 适配。 */
+.office-sheet-unit {
+  border: 1px solid var(--neutral-100, rgba(0, 0, 0, 0.06));
+}
+.office-sheet-tabbar {
+  height: 24px;
+  background-color: var(--surface-raised-stronger-non-alpha, #fff);
+  background-image: linear-gradient(var(--neutral-50, #f9f9f9), var(--neutral-50, #f9f9f9));
+  border-radius: 0 0 12px 12px;
+}
+/* Excel 页签：12px/400；普通文字 neutral-500，选中文字 neutral-700、
+   surface-base 底 + 底部 12px 圆角，无下划线。 */
+.office-sheet-tab {
+  color: var(--neutral-500, rgba(0, 0, 0, 0.46));
+  font-size: calc(12px * var(--ui-font-scale));
+  font-weight: 400;
+}
+.office-sheet-tab-active {
+  border-radius: 0 0 12px 12px;
+  background: var(--surface-raised-stronger-non-alpha, #fff);
+  color: var(--neutral-700, rgba(0, 0, 0, 0.82));
+}
+/* Excel 正文单元格区底色：82% 主题表面色，透出预览区底色。 */
+.office-sheet-body {
+  background: color-mix(in srgb, var(--surface-base, #fff) 82%, transparent);
+}
+/* Excel 文字规格：表头（交叉格/列字母）neutral-600，行号与正文 neutral-700，
+   均 14px / 400；颜色由主题 token 统一适配。 */
+.office-sheet-header,
+.office-sheet-data {
+  font-size: calc(14px * var(--ui-font-scale));
+  font-weight: 400;
+}
+.office-sheet-header {
+  color: var(--neutral-600, rgba(0, 0, 0, 0.64));
+}
+.office-sheet-data {
+  /* 表格单元格的 height 表现为最小行高：行号与正文统一 40px，
+     空单元格也保持相同行高，避免空行之后逐行错位。 */
+  height: 40px;
+  color: var(--neutral-700, rgba(0, 0, 0, 0.82));
+}
+.office-sheet-zoom-icon {
+  color: var(--neutral-600, rgba(0, 0, 0, 0.64));
+}
+/* Excel 表格线：neutral-100，明暗及其他主题由 token 统一适配。 */
+.office-sheet-grid {
+  border-color: var(--neutral-100, rgba(0, 0, 0, 0.06));
+}
+/* ppt 正文滚动区：原生滚动条隐藏（原 6px 占位型 ::-webkit-scrollbar 已删除），
+   滚动交互由 CustomScrollbarOverlay 悬浮条接管（与 excel 正文同款——滚动中 /
+   hover 热区 / 拖动显示、停止 1s 淡出、thumb hover / 拖动 4→6px）。
+   原生条不再占位 6px，内容右边距即 padding-right 16px。 */
+.pptx-slide-scroller {
+  padding-right: 16px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.pptx-slide-scroller::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+/* ppt 正文每页（pptx-renderer 生成的 [data-slide-index] 元素，设计稿）：
+   4px 圆角 + overflow hidden 裁剪页内容使圆角生效、2px 8px 15% 黑投影、
+   白底（token：nova 明 #ffffff 精确对应 rgb(255,255,255)，暗色自动深色）、
+   position relative。宽高由库按缩放/适配模式动态计算，不在此硬编码。
+   当前页（.pptx-slide-active，由 office-preview 按 state.active 同步标记）：
+   1px 品牌描边（surface-brand-base，nova 明 #2970ff / 暗 #3B47F2）。 */
+.pptx-slide-list [data-slide-index] {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  overflow: hidden;
+  position: relative;
+  background: var(--background-strong, var(--background-base, #fff));
+  border-radius: 4px;
+}
+.pptx-slide-list [data-slide-index].pptx-slide-active {
+  border: 1px solid var(--surface-brand-base, var(--brand-button-primary-base));
+  border-radius: 4px;
+}
+/* ========================================================================
+ * 预览区右下角悬浮缩放按钮组（设计稿：胶囊容器 + 12×12 放大/缩小镜图标）。
+ * 背景/阴影/图标色全走 token，明暗自动切换（nova 明 = 白底 + 8% 阴影 + 64% 图标）。
+ * ====================================================================== */
+.zoom-floating-controls {
+  position: absolute;
+  right: 24px;
+  bottom: 16px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: var(--background-strong, var(--background-base, #fff));
+  box-shadow: var(--shadow-md);
+}
+/* 图标 20×20（svg 的 width/height 属性控制）、64% 前景（nova 明 black-64 / 暗 white-64）；
+    按钮 24×24 定尺寸，图标居中，hover 背景即 24px 方块 */
+.zoom-floating-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--neutral-600, var(--text-base));
+  cursor: pointer;
+}
+/* 图标尺寸统一由 CSS 控制（覆盖 svg 的 width/height 属性，属性值 20 仅作
+   无 CSS 时的兜底）：tsx 属性改动在 Solid HMR 下不可靠，收进 CSS 后调整
+   尺寸即时生效 */
+.zoom-floating-button svg {
+  width: 16px;
+  height: 16px;
+}
+.zoom-floating-button:hover:not(:disabled) {
+  background: var(--neutral-50, var(--surface-base-hover));
+}
+.zoom-floating-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* ========================================================================
+ * 预览区「在默认应用中打开」按钮（路径条行右侧与错误/提示态下方共用）。
+ * 中性样式——12% 前景描边（nova 下精确对应 rgba(0,0,0,0.12)，暗色为 12% 白），
+ * 24px 高 / 8px 内边距 / 8px 圆角（尺寸由组件 tailwind 类 h-6 / px-2 / rounded-lg 提供）；
+ * 文字 82% 前景（nova 明 black-82 / 暗 white-82）、12px / 400 / 行高 18px
+ * （组件类 text-[12px] font-normal leading-[18px]）。
+ * ====================================================================== */
+.open-with-button {
+  cursor: pointer;
+  color: var(--neutral-700, var(--text-base));
+  border-color: var(--neutral-200, var(--border-weak-base));
+  background: transparent;
+}
+.open-with-button:hover {
+  border-color: var(--neutral-300, var(--border-weak-base));
+}
+.open-with-button > button:hover {
+  color: var(--text-strong);
+  background: var(--surface-base-active);
+}
+.open-with-button > button:active:not(:disabled),
+.open-with-button > button[data-pressed="true"] {
+  background: var(--surface-base-active);
+}
+.open-with-button > button:focus-visible {
+  outline: 2px solid var(--neutral-300, var(--border-weak-base));
+  outline-offset: 1px;
+}
+
 /* ========================================================================
  * 通用自定义滚动条（隐藏原生滚动条 + 自定义 DOM thumb）
  * - 默认隐藏；滚动中 / hover 热区 / 拖动中 → 显示；停止 1s 后隐藏
@@ -2190,6 +2782,38 @@ aside {
 }
 .custom-scrollbar-thumb[data-thick="true"] {
   width: 6px; /* hover/拖动 6px */
+}
+
+/* 横向悬浮滚动条（CustomScrollbarOverlay axis="x"）：热区贴滚动区底边，
+   thumb 沿水平方向定位与加粗；纵向规格不变，既有调用方不受影响 */
+.custom-scrollbar[data-axis="x"] {
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  height: 12px;
+}
+.custom-scrollbar-thumb[data-axis="x"] {
+  right: auto;
+  top: 2px; /* 上边距 2px */
+  width: auto;
+  height: 4px;
+  transition: height 150ms ease;
+}
+.custom-scrollbar-thumb[data-axis="x"][data-thick="true"] {
+  height: 6px; /* hover/拖动 6px */
+}
+
+/* Excel 表格正文悬浮滚动条：thumb 贴正文区边缘（纵向贴右缘、横向贴底缘，
+   不内缩 2px），与表格单元外框线贴合；仅作用于 office 预览表格单元内，
+   其他 CustomScrollbarOverlay 调用方保持默认 2px 边距 */
+.office-sheet-unit .custom-scrollbar-thumb:not([data-axis="x"]) {
+  right: 0;
+}
+.office-sheet-unit .custom-scrollbar-thumb[data-axis="x"] {
+  top: auto;
+  bottom: 0;
 }
 
 :root[data-color-scheme="dark"] .custom-scrollbar-thumb {
@@ -2238,7 +2862,7 @@ aside {
 }
 #file-tree-panel [data-slot="form-search-field"],
 .vcs-history-file-tree [data-slot="form-search-field"] {
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
 }
 [data-scope="filetree"] {
   background-color: var(--background-page);
@@ -2274,25 +2898,132 @@ aside {
   background-color: var(--border-strong-base);
 }
 
-/* VSCode 风格文件标签选中态：顶部主题色高亮条 + 背景区分，让当前文件更醒目。
-   仅作用于带 .editor-file-tabs 的文件标签区（侧边面板 / 文件树视图），
-   颜色用主题 token，明暗两种主题自动适配，不影响其他 Tabs。 */
-[data-component="tabs"].editor-file-tabs [data-slot="tabs-trigger-wrapper"]:has([data-selected]) {
+/* ── 文件树视图（#file-tree-panel）的文件页签：下划线式选中态 ──
+   需求（US-2026-082371 视觉优化）：tab 弹性宽度（min 120px / max 268px，按文件名
+   自适应，超长在 268px 截断）、间距 16px，文字 500/14px；
+   未选中 46% 前景、选中 94% 前景；选中为距页签名称 4px 的 1px 圆头下划线，
+   页签栏底部加一条整宽分隔线。
+   颜色全部走主题 token：neutral-500/900 在 nova 下精确对应设计稿 46%/94% 前景
+   （明暗各有一套）；未定义 neutral 色阶的主题回退到 text-weak/text-strong
+   （每个主题都由主题引擎生成明暗两套），保证各主题可用。
+   选择器限定 #file-tree-panel：原 VSCode 风格（顶部主题色条 + 背景块）规则已删除，
+   其它 .editor-file-tabs 调用方（侧边面板）回退到 tabs.css 的默认选中色。 */
+/* 文件树/预览面板专属：tabs 节点背景显式声明 background-base（tabs.css 基础值
+   background-stronger；原方案 transparent 透传所在容器背景，与悬浮关闭按钮/
+   渐隐遮罩独立取 token 存在色差风险）。显式与按钮实底（同规则组下方）取同一
+   token，页签栏与按钮/遮罩硬绑定同色；侧边面板等其它调用方不变。 */
+#file-tree-panel [data-component="tabs"].editor-file-tabs {
   background-color: var(--background-base);
-  /* 左右各 1px 淡色分隔线（VSCode 风格），用 inset 阴影避免挤压布局 */
-  box-shadow:
-    inset 1px 0 0 var(--session-down-border-color),
-    inset -1px 0 0 var(--session-down-border-color);
 }
 
-[data-component="tabs"].editor-file-tabs [data-slot="tabs-trigger-wrapper"]:has([data-selected])::before {
+/* 页签栏整宽分隔线画在 tabs-list 的 DOM 父节点（.filetree-tab-bar）上：
+   内部的滚动滑块与展开按钮均为 absolute 不占布局高度，父 div 高度即 43px 栏高，
+   线位置与画在 tabs-list 上等价。颜色带 token fallback，保证各主题可用。 */
+#file-tree-panel .filetree-tab-bar {
+  border-bottom: 1px solid var(--neutral-100, var(--border-weak-base));
+}
+
+#file-tree-panel [data-component="tabs"].editor-file-tabs [data-slot="tabs-list"] {
+  /* 文件树/预览面板专属：43px 栏高（tabs.css 基础值仍 48px，通用规则不动，
+     侧边面板等其它调用方不受影响） */
+  height: 43px;
+  gap: 16px;
+  padding-left: 24px;
+  /* 页签外层（session.tsx 每个 tab 的 div.relative）高度是 auto，使 wrapper 的
+     height:100% 失效、塌缩为内容高（约 20px），下划线定位随之错位到文字中部。
+     stretch 让页签外层占满整栏高，恢复 wrapper 高度与 bottom 推导基准。 */
+  align-items: stretch;
+}
+
+/* 禁用 tabs.css 的空白填充块 ::after（限本面板）：背景与父容器同色冗余，
+   整宽底线已由上面的 list border-bottom 提供（含 token fallback）。
+   通用规则不能删：侧边面板的页签栏整宽底线只由该 ::after 的 border-bottom 提供。 */
+#file-tree-panel [data-component="tabs"].editor-file-tabs [data-slot="tabs-list"]::after {
+  display: none;
+}
+
+#file-tree-panel [data-component="tabs"].editor-file-tabs [data-slot="tabs-trigger-wrapper"] {
+  /* 弹性宽度：短文件名保持 120px（原设计值），长文件名自适应至最大 268px 截断。
+     wrapper 不设固定 width，tabs-list flex 行内按内容分配；flex-shrink: 0
+     （tabs.css 基础规则）保证多页签时不收缩 */
+  min-width: 120px;
+  max-width: 268px;
+  color: var(--neutral-500, var(--text-weak));
+  font-weight: 500;
+  /* 去掉 tabs.css :has(close-button) 的 padding-right:12px：关闭按钮悬浮
+     （absolute，见下方规则）不占布局，无需为按钮预留右侧空间 */
+  padding-right: 0;
+}
+
+/* 关闭按钮默认隐藏；悬停 tab 时悬浮显示：absolute 覆盖在 tab 右缘（不占 flex
+   布局、不挤压标题宽度——文件名始终占满 tab 全宽 truncate，长名尾部经按钮
+   左侧渐隐遮罩平滑淡出，见下方 ::before 规则）。icon-button 负外边距的 4px
+   视觉溢出落入 16px 页签间距内，不与相邻 tab 重叠。文件树页签的 hideCloseButton
+   只设 data-hidden 属性、无 CSS 消费，不参与判断。 */
+#file-tree-panel [data-component="tabs"].editor-file-tabs [data-slot="tabs-trigger-close-button"] {
+  display: none;
+}
+
+#file-tree-panel [data-component="tabs"].editor-file-tabs [data-slot="tabs-trigger-wrapper"]:hover
+  [data-slot="tabs-trigger-close-button"] {
+  display: flex;
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  z-index: 1;
+  /* 按钮本体加实底（ghost icon-button 默认透明，文字会从图标周围透出）：
+     颜色与面板背景一致，与左侧渐隐遮罩衔接成完整遮挡。
+     定尺寸 20×20 + 2px 圆角：icon-button hover 背景（surface-base-hover）
+     即按此尺寸与圆角铺展 */
+  width: 20px;
+  height: 20px;
+  border-radius: 2px;
+  background-color: var(--background-base);
+}
+
+/* 悬浮关闭按钮左侧的渐隐遮罩（设计稿）：长文件名在按钮前平滑淡出，而非被按钮
+   生硬遮挡。终点色 = 面板背景 background-base 的 70% 浓度（color-mix，整体
+   透明度更高、遮罩更淡；如需更实/更淡调整此百分比），明暗主题自动跟随。
+   10px 宽纯渐变（透明 → 70% 背景色），完全遮挡由按钮本体实底承担；
+   略高于按钮（上下 -2px）覆盖文字行高；pointer-events: none 使渐变区点击
+   不落入关闭按钮（避免误关闭）。 */
+#file-tree-panel [data-component="tabs"].editor-file-tabs [data-slot="tabs-trigger-wrapper"]:hover
+  [data-slot="tabs-trigger-close-button"]::before {
   content: "";
   position: absolute;
-  top: 0;
+  top: -2px;
+  bottom: -2px;
+  right: 100%;
+  width: 10px;
+  background: linear-gradient(to right, transparent, color-mix(in srgb, var(--background-base) 70%, transparent));
+  pointer-events: none;
+}
+
+/* 弹性宽度下压缩内边距并让内容占满整宽：文件名截断 + 居中由 flex 与 truncate 承担 */
+#file-tree-panel [data-component="tabs"].editor-file-tabs [data-slot="tabs-trigger"] {
+  flex: 1;
+  padding: 0 4px;
+}
+
+#file-tree-panel [data-component="tabs"].editor-file-tabs [data-slot="tabs-trigger-wrapper"]:has([data-selected]) {
+  color: var(--neutral-900, var(--text-strong));
+}
+
+/* 选中态下划线（对应设计稿 SVG：109×1、stroke 94% 黑、stroke-linecap:round）：
+   宽与 tab 一致（left/right:0 即 wrapper 全宽，min 120~max 268px），1px 圆头线用 border-radius 呈现圆帽。
+   垂直定位（自适应栏高）：文字行盒 20px（14px × line-height-large 142.857%）在栏内垂直居中，
+   文字底距 tab 底 (H−20)/2，再留 4px 间距与 1px 线高 → bottom: calc((100% − 20px)/2 − 5px)。
+   栏高 43px 时为 6.5px。 */
+#file-tree-panel [data-component="tabs"].editor-file-tabs [data-slot="tabs-trigger-wrapper"]:has([data-selected])::after {
+  content: "";
+  position: absolute;
+  bottom: calc((100% - 20px) / 2 - 5px);
   left: 0;
   right: 0;
-  height: 2px;
-  background-color: var(--primary-600);
+  height: 1px;
+  border-radius: 999px;
+  background-color: var(--neutral-900, var(--text-strong));
   pointer-events: none;
 }
 
@@ -2324,6 +3055,39 @@ aside {
 /* class 引用防止 Lightning CSS tree-shake 掉 keyframes */
 .enhance-spinner {
   animation: enhance-spin 0.8s linear infinite;
+}
+
+/* commit message 生成按钮：loading 态停止图标旋转，提示正在生成且可点击终止 */
+.commit-msg-spinner {
+  animation: enhance-spin 1s linear infinite;
+}
+
+/* commit message 输入框滚动条：视觉规格与 CustomScrollContainer 的 thumb 一致
+   （4px 默认 → 6px hover，半透明圆角，亮暗模式自适应）。
+   不设 scrollbar-width: thin/none，否则 Chromium 会丢弃 ::-webkit-scrollbar 样式。 */
+[data-component="commit-message-input"]::-webkit-scrollbar {
+  width: 8px;
+}
+[data-component="commit-message-input"]::-webkit-scrollbar-track {
+  background: transparent;
+}
+[data-component="commit-message-input"]::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.12);
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+[data-component="commit-message-input"]::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.2);
+  background-clip: padding-box;
+}
+:root[data-color-scheme="dark"] [data-component="commit-message-input"]::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  background-clip: padding-box;
+}
+:root[data-color-scheme="dark"] [data-component="commit-message-input"]::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+  background-clip: padding-box;
 }
 
 /* ── 提示词增强按钮颜色（亮暗模式自适应）── */
@@ -2363,7 +3127,8 @@ aside {
 }
 /* 增强 shimmer 时保持附件 pill 的原有颜色 */
 .enhance-text-shimmer [data-type="file"],
-.enhance-text-shimmer [data-type="agent"] {
+.enhance-text-shimmer [data-type="agent"],
+.enhance-text-shimmer [data-type="rule"] {
   -webkit-text-fill-color: initial;
   background: none;
 }
@@ -2386,18 +3151,67 @@ aside {
 
 /* 苍穹应用技能 pill：下拉只挂载到探测选中的第一个 trigger 容器（Portal），
    其余 pill 的容器为空，此时隐藏其竖分割线，避免残留孤立分隔符 */
-[data-type="agent"]:has(> [data-cosmic-app-trigger]:empty) > [data-cosmic-app-divider] {
+[data-type="agent"]:has(> [data-cosmic-app-trigger]:empty) > [data-cosmic-app-divider],
+[data-type="agent"]:has(> [data-cosmic-env-trigger]:empty) > [data-cosmic-env-divider],
+[data-type="agent"]:has(> [data-task-space-trigger]:empty) > [data-task-space-divider] {
   display: none;
 }
-/* 技能 pill 分割线/应用名颜色：pill 背景为浅色（两种主题一致），内部统一深色系；
-   暗色选择器仅用于覆盖暗色主题注入的浅色系变量值 */
+/* 技能 pill：亮色浅蓝底+深蓝文字；暗色半透明蓝底+亮蓝文字。
+   pill 由 JS 内联 style 引用 --primary-50/--primary-600/--primary-400，
+   这些原始 token 亮暗同值不翻转，故在此按主题重新映射到合适的值。 */
 [data-type="agent"] {
   --skill-pill-divider-bg: var(--primary-200, rgba(0, 0, 0, 0.1));
   --skill-pill-app-text: var(--neutral-800, currentColor);
 }
+:root[data-color-scheme="dark"] [data-type="agent"],
+:root[data-color-scheme="dark"] [data-type="rule"] {
+  --primary-50: color-mix(in srgb, var(--brand-button-primary-base) 14%, transparent);
+  --primary-600: var(--blue-700, var(--text-strong));
+  --primary-400: color-mix(in srgb, var(--brand-button-primary-base) 70%, white);
+}
 :root[data-color-scheme="dark"] [data-type="agent"] {
-  --skill-pill-divider-bg: rgba(0, 0, 0, 0.15);
-  --skill-pill-app-text: rgba(0, 0, 0, 0.85);
+  --skill-pill-divider-bg: rgba(255, 255, 255, 0.15);
+  --skill-pill-app-text: rgba(255, 255, 255, 0.85);
+}
+
+/* 「提交更改」按钮 disabled 态：原内联 class 写死 --primary-300(#B7C1FF) 浅暗同值不翻转，
+   浅紫在暗黑深底上过亮突兀、反像高亮。改用主题变量，暗黑下翻转为半透明品牌蓝，
+   保留 disabled 弱化感且白字可读。 */
+:root {
+  --prompt-commit-disabled-bg: var(--primary-300, #b7c1ff);
+}
+:root[data-color-scheme="dark"] {
+  --prompt-commit-disabled-bg: color-mix(in srgb, var(--primary-600, #495dff) 40%, transparent);
+}
+
+/* 记忆列表 scope 标签（绿色：user_global / project_private）：原写死 #DDF7DF/#0F8A36
+   浅暗同值不翻转，浅绿底在暗黑深底上过亮刺眼。暗黑下改为半透明绿底 + 亮绿字。 */
+:root {
+  --memory-scope-green-bg: #ddf7df;
+  --memory-scope-green-text: #0f8a36;
+}
+:root[data-color-scheme="dark"] {
+  --memory-scope-green-bg: color-mix(in srgb, var(--green-600, #04b545) 16%, transparent);
+  --memory-scope-green-text: color-mix(in srgb, var(--green-600, #04b545) 70%, white);
+}
+
+/* 技能 tab 按钮（技能开发/智能体开发/原型探索等）：亮色用 --white-46/--white-94/--black-94，
+   这些原始 token 亮暗同值不翻转，暗黑下白底不可见。此处按暗黑主题覆盖为合适的 neutral 值，
+   浅色完全保持原值不变。 */
+:root[data-color-scheme="dark"] .kcode-skill-tab {
+  background: var(--neutral-100);
+}
+:root[data-color-scheme="dark"] .kcode-skill-tab:hover,
+:root[data-color-scheme="dark"] .kcode-skill-tab:active {
+  background: var(--neutral-200);
+}
+:root[data-color-scheme="dark"] .kcode-skill-tab:hover,
+:root[data-color-scheme="dark"] .kcode-skill-tab:active {
+  color: var(--neutral-900);
+}
+:root[data-color-scheme="dark"] .kcode-skill-tab:hover [data-slot="icon-svg"],
+:root[data-color-scheme="dark"] .kcode-skill-tab:active [data-slot="icon-svg"] {
+  color: var(--neutral-900);
 }
 
 /* 苍穹应用选择器滚动条：补偿面板 4px padding 使 thumb 距右边框 2px；宽度固定 4px（hover/drag 不变粗） */
@@ -2499,6 +3313,10 @@ aside {
   --enhance-btn-disabled: rgba(0, 0, 0, 0.28);
   /* 会话区 Spec 卡片背景:浅色为半透明白,暗黑切换为半透明白色叠加以贴合深色底。 */
   --spec-result-card-bg: rgba(255, 255, 255, 0.82);
+  /* 智能体详情「技能」tab 技能卡片:设计稿为 82% 半透明白玻璃底 + 8% 黑描边(仅浅色稿),
+     暗黑沿用 Spec 卡片的做法改用透明白叠加,描边同步换成透明白以保证可见。 */
+  --expert-skill-card-bg: rgba(255, 255, 255, 0.82);
+  --expert-skill-card-border: rgba(0, 0, 0, 0.08);
 }
 
 /* 修复 dialog 遮罩层被左侧导航栏合成层覆盖的问题。
@@ -2526,10 +3344,16 @@ aside {
 
 /* 标题区与内容区之间的分隔线。通用 Dialog 的 header 不带边框（居中弹窗不需要），
    抽屉是常驻面板，标题要和下方内容分开。
+   头部按设计稿为 52px 高、20px 横向内边距；表面色 90% + 8px 毛玻璃，
+   颜色取抽屉自身的表面色做透明度混合，暗色模式自动跟随。
    内容区高度由 dialog-body 的 flex:1 决定（不再硬写 calc(100vh - 57px)），
    所以这 1px 不会把底部操作区顶出可视区。 */
 [data-slot="dialog-content"].task-detail-drawer [data-slot="dialog-header"] {
+  height: 52px;
+  padding: 12px 20px;
   border-bottom: 1px solid var(--border-weak-base);
+  background: color-mix(in srgb, var(--surface-raised-stronger-non-alpha) 90%, transparent);
+  backdrop-filter: blur(8px);
 }
 
 /* 抽屉左沿的拖拽条：ResizeHandle 默认用 translateX(-50%) 压在边界上，但抽屉的
@@ -2537,6 +3361,11 @@ aside {
    这里让它整条落在抽屉内侧，保住完整的 8px 可拖区域。 */
 [data-slot="dialog-content"].task-detail-drawer [data-component="resize-handle"].task-detail-drawer-resize {
   transform: none;
+}
+
+/* 底部操作区使用不透明的主题表面色，适配浅色与深色模式。 */
+.task-detail-drawer-footer {
+  background: var(--surface-raised-stronger-non-alpha);
 }
 
 @keyframes taskDetailDrawerShow {
@@ -2561,6 +3390,30 @@ aside {
    宽度与任务详情抽屉一致：由组件按 layout.taskDrawer 记忆值推导后经内联 style 提供，这里只管滑入与标题分隔线。 */
 [data-component="dialog-overlay"].task-acceptance-drawer-overlay {
   background: transparent;
+}
+
+.task-acceptance-artifact {
+  --task-acceptance-artifact-hover: rgba(0, 0, 0, 0.03);
+  --task-acceptance-artifact-selected: rgba(0, 0, 0, 0.04);
+  --task-acceptance-artifact-text: rgba(0, 0, 0, 0.82);
+}
+
+:root[data-color-scheme="dark"] .task-acceptance-artifact {
+  --task-acceptance-artifact-hover: var(--surface-base-hover);
+  --task-acceptance-artifact-selected: var(--surface-base-active);
+  --task-acceptance-artifact-text: var(--text-strong);
+}
+
+.task-acceptance-artifact:hover {
+  background-color: var(--task-acceptance-artifact-hover);
+}
+
+.task-acceptance-artifact[data-selected] {
+  background-color: var(--task-acceptance-artifact-selected);
+}
+
+.task-acceptance-artifact-name {
+  color: var(--task-acceptance-artifact-text);
 }
 
 [data-slot="dialog-content"].task-acceptance-drawer {
@@ -2588,6 +3441,8 @@ aside {
   --enhance-shimmer-overlay: rgba(255, 255, 255, 0.15);
   --enhance-btn-disabled: rgba(255, 255, 255, 0.28);
   --spec-result-card-bg: rgba(255, 255, 255, 0.06);
+  --expert-skill-card-bg: rgba(255, 255, 255, 0.06);
+  --expert-skill-card-border: rgba(255, 255, 255, 0.08);
 }
 
 /* 会话上下文用量颜色使用显式明暗变量，兼容 Lingee 宿主的旧版 Chromium。 */
@@ -2659,14 +3514,19 @@ aside {
     transform: translateX(100%);
   }
 }
+/* lingee-loading.png 是黑色 alpha 渐变 logo，暗黑下与深底融为一体不可见。
+   图片仅含黑色像素，invert(1) 可精确反转为白色；shimmer 扫光随之反转为暗色，仍呈明暗交替。 */
+:root[data-color-scheme="dark"] .session-loading-logo {
+  filter: invert(1);
+}
 /* 历史列表按右侧面板自身宽度收放元数据，优先保证提交标题与图谱可读。 */
 .vcs-history-branch-title {
   color: rgba(0, 0, 0, 0.94);
   font-family: var(--font-family-sans);
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale));
   font-style: normal;
   font-weight: 500;
-  line-height: 28px;
+  line-height: calc(28px * var(--ui-font-scale));
   letter-spacing: 0;
 }
 
@@ -2683,9 +3543,9 @@ aside {
   color: rgba(0, 0, 0, 0.46);
   background-color: rgba(0, 0, 0, 0.03);
   font-family: var(--font-family-sans);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 18px;
+  line-height: calc(18px * var(--ui-font-scale));
 }
 
 .vcs-history-restore-command-card {
@@ -2812,9 +3672,9 @@ aside {
   color: var(--brand-button-primary-base);
   background: transparent;
   font-family: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
   font-weight: var(--font-weight-normal);
-  line-height: 18px;
+  line-height: calc(18px * var(--ui-font-scale));
   white-space: nowrap;
   cursor: pointer;
   transition:
@@ -2888,9 +3748,9 @@ aside {
 .vcs-history-diff-file-header {
   color: rgba(0, 0, 0, 0.64);
   font-family: var(--font-family-sans);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 18px;
+  line-height: calc(18px * var(--ui-font-scale));
 }
 
 .vcs-history-diff-status {
@@ -3158,3 +4018,193 @@ aside {
   box-shadow: 0px 3px 6px 0px rgba(0, 0, 0, 0.4);
 }
 
+
+/* Task progress circles use theme colors in both color schemes. */
+.task-progress-node {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--neutral-200);
+}
+
+.task-progress-node[data-state="completed"] {
+  border: none;
+  background-color: var(--green-600);
+}
+
+.task-progress-node[data-state="current"] {
+  border: none;
+  background-color: var(--primary-600);
+  box-shadow: 0 0 0 2px var(--primary-200);
+}
+
+/* The 302px column holds 252px of progress and 50px of trailing space.
+   With the 16px grid gap, the action area starts 66px after the progress.
+   Electron 25 needs a shared fixed action column as a fallback for subgrid. */
+.task-list-card {
+  grid-template-columns: minmax(0, 1fr) 302px 160px;
+}
+
+@supports (grid-template-columns: subgrid) {
+  .task-list-card {
+    grid-template-columns: subgrid;
+  }
+}
+
+
+/* PPT 缩略图导航：悬停与选中必须可区分。
+   运行时主题引擎把 --surface-base-hover / --surface-base-active 解析成同一个值，
+   选中态按导航语义直接用品牌色浅底 + 品牌描边 + 页码着色，亮/暗模式各给一档透明度。 */
+.ppt-thumb {
+  --ppt-thumb-hover-bg: rgb(0 0 0 / 4%);
+  --ppt-thumb-hover-border: var(--border-base);
+  --ppt-thumb-active-bg: color-mix(in srgb, var(--brand-button-primary-base) 10%, transparent);
+  --ppt-thumb-active-bg-hover: color-mix(in srgb, var(--brand-button-primary-base) 16%, transparent);
+  --ppt-thumb-active-border: var(--brand-button-primary-base);
+  transition: background-color 120ms ease;
+}
+
+:root[data-color-scheme="dark"] .ppt-thumb {
+  --ppt-thumb-hover-bg: rgb(255 255 255 / 6%);
+  --ppt-thumb-hover-border: rgb(255 255 255 / 24%);
+  --ppt-thumb-active-bg: color-mix(in srgb, var(--brand-button-primary-base) 22%, transparent);
+  --ppt-thumb-active-bg-hover: color-mix(in srgb, var(--brand-button-primary-base) 30%, transparent);
+}
+
+.ppt-thumb:hover {
+  background-color: var(--ppt-thumb-hover-bg);
+}
+
+.ppt-thumb[data-active="true"] {
+  background-color: var(--ppt-thumb-active-bg);
+}
+
+.ppt-thumb[data-active="true"]:hover {
+  background-color: var(--ppt-thumb-active-bg-hover);
+}
+
+.ppt-thumb-frame {
+  border-color: var(--border-weak-base);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.ppt-thumb:hover .ppt-thumb-frame {
+  border-color: var(--ppt-thumb-hover-border);
+}
+
+/* 选中态缩略图框（设计稿）：8px 圆角 + 1px 品牌描边 + 白底。
+   描边用 surface-brand-base（nova 明 #2970ff 精确对应设计稿、暗 #3B47F2，
+   其他主题回退品牌按钮主色）；背景同悬浮组 token 方案。
+   原外描边 box-shadow（视觉补重）按设计稿 1px 单线移除。 */
+.ppt-thumb[data-active="true"] .ppt-thumb-frame {
+  border-color: var(--surface-brand-base, var(--ppt-thumb-active-border));
+  border-radius: 8px;
+  background-color: var(--background-strong, var(--background-base, #fff));
+}
+
+.ppt-thumb-index {
+  color: var(--text-weak);
+  transition: color 120ms ease;
+}
+
+.ppt-thumb:hover .ppt-thumb-index {
+  color: var(--text-base);
+}
+
+.ppt-thumb[data-active="true"] .ppt-thumb-index {
+  color: var(--ppt-thumb-active-border);
+  font-weight: 600;
+}
+
+/* Review submission feedback: Figma 993:167939. */
+[data-component="toast"][data-layout="stacked"] {
+  width: 914px;
+  max-width: calc(100vw - 48px);
+
+  [data-slot="toast-content"] {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding-inline-end: 0;
+  }
+
+  [data-slot="toast-icon"] {
+    align-self: flex-start;
+    margin-top: 2px;
+  }
+
+  [data-slot="toast-title"] {
+    color: var(--neutral-900);
+    font-size: calc(16px * var(--ui-font-scale));
+    font-weight: 500;
+    line-height: calc(24px * var(--ui-font-scale));
+  }
+
+  [data-slot="toast-description"] {
+    color: var(--neutral-500);
+    font-size: calc(14px * var(--ui-font-scale));
+    font-weight: 400;
+    line-height: calc(22px * var(--ui-font-scale));
+    white-space: normal;
+  }
+
+  [data-slot="toast-close-button"] {
+    position: static;
+    width: 16px;
+    height: 16px;
+    min-width: 16px;
+    padding: 0;
+    color: var(--neutral-600);
+    --icon-base: currentColor;
+  }
+}
+
+.expert-review-note [data-component="input"][data-variant="normal"] {
+  [data-slot="input-wrapper"] {
+    padding-bottom: 26px;
+    border-radius: 12px;
+    border-color: var(--neutral-200);
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+  }
+
+  [data-slot="input-wrapper"]:focus-within {
+    box-shadow: none;
+  }
+
+  textarea[data-slot="input-input"] {
+    min-height: 76px;
+    max-height: 160px;
+    padding: 10px 12px;
+    line-height: 22px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--neutral-300) transparent;
+  }
+
+  textarea[data-slot="input-input"]::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  textarea[data-slot="input-input"]::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  textarea[data-slot="input-input"]::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: var(--neutral-300);
+  }
+}
+
+/* 可嵌入单页（/settings/skills、/settings/collab/*、/settings/enterprise/*）被别的网页 iframe 嵌入时：
+   页面底色透明，露出外层容器的颜色。标记只在被嵌入时打（entry.tsx），Build 自己窗口里不生效。 */
+:root[data-embedded-page],
+:root[data-embedded-page] body {
+  background: transparent !important;
+}
+:root[data-embedded-page] {
+  --main-bg: transparent;
+}
+:root[data-embedded-page] .embed-page-transparent {
+  background: transparent !important;
+}

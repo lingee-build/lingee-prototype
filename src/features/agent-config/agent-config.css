@@ -140,3 +140,24 @@
 .agent-scenario-label { margin-bottom: 2px; color: var(--text-weak); font-size: 12px; line-height: 18px; }
 .agent-scenario-body p { white-space: pre-wrap; }
 .agent-clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; white-space: normal !important; }
+
+/* 业务场景折叠列表：普通文字行，只铺序号和标题，点击展开内容 */
+.agent-scenario-accordion { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* 每条场景一块浅灰底，不加边框和强调色 */
+.agent-scenario-item { padding: 4px 6px 4px 12px; border-radius: 6px; background: color-mix(in srgb, var(--text-strong) 2%, transparent); }
+.agent-scenario-item .agent-scenario-form [data-slot="form-input-wrapper"] { background: #fff !important; }
+.agent-scenario-item-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; text-align: left; }
+button.agent-scenario-item-head { cursor: pointer; }
+.agent-scenario-index { flex: none; min-width: 16px; color: var(--text-weak); font-size: 14px; line-height: 22px; font-variant-numeric: tabular-nums; }
+.agent-scenario-item-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 22px; color: var(--text-strong); }
+.agent-scenario-chevron { flex: none; color: var(--text-weak); }
+.agent-scenario-title-input { flex: 1; min-width: 0; height: 28px; margin-left: -6px; padding: 0 6px; border: 1px solid transparent; border-radius: 6px; background: transparent;
+  font-size: 14px; line-height: 22px; color: var(--text-strong); outline: none; }
+.agent-scenario-title-input::placeholder { color: var(--text-weak); }
+.agent-scenario-title-input:hover { border-color: var(--border-weak-base); }
+.agent-scenario-title-input:focus { border-color: var(--border-interactive-base, var(--border-base)); }
+.agent-scenario-title-input[data-invalid] { border-color: var(--border-critical-base, #e5484d); }
+.agent-scenario-title-error { padding: 0 0 6px 22px; }
+.agent-scenario-accordion .agent-scenario-form { gap: 12px; padding: 4px 6px 10px 22px; }
+.agent-scenario-accordion .agent-display-hint { padding: 8px 12px; border-radius: 6px; background: color-mix(in srgb, var(--text-strong) 2%, transparent); }
+.agent-scenario-accordion-add { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; height: 22px; padding: 0 4px; font-size: 14px; cursor: pointer; }

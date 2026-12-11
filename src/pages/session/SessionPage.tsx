@@ -10,6 +10,7 @@ import { RenderCard, Button, Icon, showToast } from "@/ui"
 import { EvaluationSession } from "@/features/evaluation/EvaluationSession"
 import { saveEvaluationConversation, useEvaluationConversations } from "@/services/evaluation-conversations"
 import { procurementPrompt } from "@/services/procurement"
+import { PRODUCTION_PROMPT } from "@/mock/scenarios/agent-project"
 import { guardUpgrade, legacySessions, useUpgradeStore } from "@/features/artifact-upgrade/UpgradeGate"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Navigate, useParams, useSearchParams } from "react-router"
@@ -164,6 +165,11 @@ export function Component() {
 
   useEffect(() => {
     if (!sessionId && search.get("demo") === "procurement") setDraft(procurementPrompt)
+    const demo = search.get("demo") ?? ""
+    if (!sessionId && (demo === "agent-spec" || demo === "agent-arch")) {
+      sessionStorage.setItem("proto-agent-mode", demo === "agent-arch" ? "arch" : "spec")
+      setDraft(PRODUCTION_PROMPT)
+    }
   }, [sessionId, search, setDraft])
 
   useEffect(() => {

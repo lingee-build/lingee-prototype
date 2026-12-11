@@ -1,15 +1,16 @@
-import { Component, createEffect, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
+import { Component, createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js"
 import { FileIcon } from "@kcode/ui/file-icon"
 import { Icon } from "@kcode/ui/icon"
 import { Spinner } from "@kcode/ui/spinner"
 import { Tooltip } from "@kcode/ui/tooltip"
-import { getDirectory, getFilename } from "@opencode-ai/core/util/path"
 import { shouldShowSkillsLoading, shouldShowSlashList } from "./slash-trigger"
+import { atFileDisplay, atFilePromptKey } from "./at-file-prompt"
+import { highlightSegments, matchIndexes } from "./highlight"
 import "./slash-popover.css"
 
 export type AtOption =
   | { type: "agent"; name: string; display: string; id?: string }
-  | { type: "file"; path: string; display: string; recent?: boolean }
+  | { type: "file"; path: string; display: string; name?: string; recent?: boolean; directory?: boolean }
   | { type: "rule"; path: string; name: string; display: string; ruleType: string; scope: "global" | "project" }
 
 export interface SlashCommand {
@@ -32,6 +33,7 @@ type PromptPopoverProps = {
   isNewSession?: boolean
   newSessionPopoverWidth?: number
   atFlat: AtOption[]
+  atQuery: string
   atActive?: string
   atKey: (item: AtOption) => string
   setAtActive: (id: string) => void
@@ -47,6 +49,87 @@ type PromptPopoverProps = {
 }
 
 const SKILL_GROUP = "skills"
+const optionTooltipContentStyle = { "max-width": "400px", "word-break": "break-word" } as const
+
+const SlashDescription: Component<{ description: string; tooltip: boolean }> = (props) => {
+  let textRef: HTMLSpanElement | undefined
+  const [overflow, setOverflow] = createSignal(false)
+  const checkOverflow = () => setOverflow(!!textRef && textRef.scrollWidth > textRef.clientWidth)
+
+  onMount(() => {
+    checkOverflow()
+    const observer = new ResizeObserver(checkOverflow)
+    if (textRef) observer.observe(textRef)
+    onCleanup(() => observer.disconnect())
+  })
+
+  return (
+    <Tooltip
+      placement="top"
+      inactive={!props.tooltip || !overflow()}
+      value={props.description}
+      class="min-w-0 flex-1"
+      contentStyle={optionTooltipContentStyle}
+    >
+      <span ref={(el) => (textRef = el)} class="kcode-prompt-option-text min-w-0 flex-1 text-text-weak truncate">
+        {props.description}
+      </span>
+    </Tooltip>
+  )
+}
+
+const HighlightedText: Component<{ text: string; query?: string }> = (props) => {
+  const segments = createMemo(() => highlightSegments(props.text, matchIndexes(props.query ?? "", props.text)))
+  return (
+    <For each={segments()}>
+      {(seg) => <span classList={{ "text-text-interactive-base": seg.match }}>{seg.text}</span>}
+    </For>
+  )
+}
+
+const AtFileText: Component<{ name: string; directory: string; path: string; query?: string }> = (props) => {
+  let ref: HTMLDivElement | undefined
+  let nameRef: HTMLSpanElement | undefined
+  let directoryRef: HTMLSpanElement | undefined
+  const [overflow, setOverflow] = createSignal(false)
+  const checkOverflow = () =>
+    setOverflow(
+      (!!ref && ref.scrollWidth > ref.clientWidth) ||
+      (!!nameRef && nameRef.scrollWidth > nameRef.clientWidth) ||
+      (!!directoryRef && directoryRef.scrollWidth > directoryRef.clientWidth),
+    )
+
+  onMount(() => {
+    checkOverflow()
+    const observer = new ResizeObserver(checkOverflow)
+    if (ref) observer.observe(ref)
+    if (nameRef) observer.observe(nameRef)
+    if (directoryRef) observer.observe(directoryRef)
+    onCleanup(() => observer.disconnect())
+  })
+
+  return (
+    <Tooltip
+      placement="top"
+      inactive={!overflow()}
+      value={props.path}
+      class="min-w-0 flex-1"
+      contentClass="max-w-[400px] text-13-regular"
+      contentStyle={optionTooltipContentStyle}
+    >
+      <div ref={(el) => (ref = el)} class="kcode-prompt-option-text flex items-center gap-2 min-w-0">
+        <span ref={(el) => (nameRef = el)} class="shrink-0 min-w-0 max-w-full text-text-strong whitespace-nowrap truncate">
+          <HighlightedText text={props.name} query={props.query} />
+        </span>
+        <Show when={props.directory}>
+          <span ref={(el) => (directoryRef = el)} class="text-text-weak whitespace-nowrap truncate min-w-0">
+            <HighlightedText text={props.directory} query={props.query} />
+          </span>
+        </Show>
+      </div>
+    </Tooltip>
+  )
+}
 
 // @ 菜单分组：顺序与 sortGroupsBy 一致（agent → recent → rule → file），用于粘性组头。
 const atGroup = (item: AtOption) => {
@@ -133,11 +216,8 @@ export const PromptPopover: Component<PromptPopoverProps> = (props) => {
         <Switch>
           <Match when={props.popover === "at"}>
             <div class="flex flex-col gap-0.5">
-              <Show
-                when={props.atFlat.length > 0}
-                fallback={<div class="text-text-weak px-2 py-1">{props.t("prompt.popover.emptyResults")}</div>}
-              >
-                <For each={props.atFlat.slice(0, 10)}>
+              <Show when={props.atFlat.length > 0}>
+                <For each={props.atFlat}>
                   {(item, index) => {
                     const key = props.atKey(item)
                     const group = atGroup(item)
@@ -154,13 +234,13 @@ export const PromptPopover: Component<PromptPopoverProps> = (props) => {
                         <>
                           {header}
                           <button
-                            class="w-full flex items-center gap-x-2 rounded-full h-8 px-2"
+                            class="w-full flex items-center gap-x-2 rounded-full h-8 px-2 cursor-pointer"
                             classList={{ "bg-surface-raised-base-hover": props.atActive === key }}
                             onClick={() => props.onAtSelect(item)}
                             onMouseEnter={() => props.setAtActive(key)}
                           >
                             <Icon name="brain" size="small" class="text-icon-info-active shrink-0" />
-                            <span class="text-14-regular text-text-strong whitespace-nowrap">@{item.name}</span>
+                            <span class="kcode-prompt-option-text text-text-strong whitespace-nowrap">@{item.name}</span>
                           </button>
                         </>
                       )
@@ -171,13 +251,13 @@ export const PromptPopover: Component<PromptPopoverProps> = (props) => {
                         <>
                           {header}
                           <button
-                            class="w-full flex items-center gap-x-2 rounded-full h-8 px-2"
+                            class="w-full flex items-center gap-x-2 rounded-full h-8 px-2 cursor-pointer"
                             classList={{ "bg-surface-raised-base-hover": props.atActive === key }}
                             onClick={() => props.onAtSelect(item)}
                             onMouseEnter={() => props.setAtActive(key)}
                           >
                             <Icon name="book-open" size="small" class="text-icon-info-active shrink-0" />
-                            <span class="text-14-regular text-text-strong truncate" title={item.path}>
+                            <span class="kcode-prompt-option-text text-text-strong truncate" title={item.path}>
                               {item.name}
                             </span>
                             <span class="kcode-slash-badge kcode-slash-badge--builtin shrink-0">
@@ -188,31 +268,47 @@ export const PromptPopover: Component<PromptPopoverProps> = (props) => {
                       )
                     }
 
-                    const isDirectory = item.path.endsWith("/")
-                    const directory = isDirectory ? item.path : getDirectory(item.path)
-                    const filename = isDirectory ? "" : getFilename(item.path)
+                    const display = atFileDisplay(item.path, item.directory)
 
                     return (
                       <>
                         {header}
                         <button
-                          class="w-full flex items-center gap-x-2 rounded-full h-8 px-2"
+                          class="w-full flex items-center gap-x-2 rounded-full h-8 px-2 cursor-pointer"
                           classList={{ "bg-surface-raised-base-hover": props.atActive === key }}
                           onClick={() => props.onAtSelect(item)}
                           onMouseEnter={() => props.setAtActive(key)}
                         >
-                          <FileIcon node={{ path: item.path, type: "file" }} class="shrink-0 size-4" />
-                          <div class="flex items-center text-14-regular min-w-0">
-                            <span class="text-text-weak whitespace-nowrap truncate min-w-0">{directory}</span>
-                            <Show when={!isDirectory}>
-                              <span class="text-text-strong whitespace-nowrap">{filename}</span>
-                            </Show>
-                          </div>
+                          <Show
+                            when={display.type === "directory"}
+                            fallback={
+                              <FileIcon
+                                node={{ path: "", type: "file" }}
+                                class="shrink-0 size-4 text-icon-weak"
+                                mono
+                              />
+                            }
+                          >
+                            <Icon name="filetree-folder-open" size="small" class="shrink-0 text-icon-weak" />
+                          </Show>
+                          <AtFileText name={display.name} directory={display.directory} path={item.path} query={props.atQuery} />
                         </button>
                       </>
                     )
                   }}
                 </For>
+              </Show>
+              <Show when={atFilePromptKey(props.atFlat, props.atQuery)} keyed>
+                {(key) => (
+                  <div class="flex flex-col">
+                    <div class="sticky -top-1 z-10 px-2 py-1 bg-surface-raised-stronger-non-alpha">
+                      <span class="text-12-medium text-text-weak">{props.t("prompt.at.group.file")}</span>
+                    </div>
+                    <div class="min-h-8 px-2 py-1 text-text-weak truncate" title={props.t(key)}>
+                      {props.t(key)}
+                    </div>
+                  </div>
+                )}
               </Show>
             </div>
           </Match>
@@ -247,7 +343,7 @@ export const PromptPopover: Component<PromptPopoverProps> = (props) => {
                   </div>
                   <div class="flex items-center gap-2 px-2 py-1.5 text-text-weak">
                     <Spinner class="size-3.5 shrink-0" />
-                    <span class="text-14-regular">{props.t("prompt.slash.skills.loading")}</span>
+                    <span class="kcode-prompt-option-text">{props.t("prompt.slash.skills.loading")}</span>
                   </div>
                 </div>
               </Show>
@@ -280,16 +376,21 @@ export const PromptPopover: Component<PromptPopoverProps> = (props) => {
                         <button
                           data-slash-id={cmd.id}
                           classList={{
-                            "w-full flex items-center justify-between gap-4 rounded-full h-8 px-2": true,
+                            "w-full flex items-center justify-between gap-4 rounded-full h-8 px-2 cursor-pointer": true,
                             "bg-surface-raised-base-hover": props.slashActive === cmd.id,
                           }}
                           onClick={() => props.onSlashSelect(cmd)}
                           onMouseEnter={() => props.setSlashActive(cmd.id)}
                         >
                           <div class="flex items-center gap-2 min-w-0">
-                            <span class="text-14-regular text-text-strong whitespace-nowrap">{cmd.title}</span>
+                            <span class="kcode-prompt-option-text text-text-strong whitespace-nowrap">{cmd.title}</span>
                             <Show when={cmd.description}>
-                              <span class="text-14-regular text-text-weak truncate">{cmd.description}</span>
+                              {(description) => (
+                                <SlashDescription
+                                  description={description()}
+                                  tooltip={group.category === SKILL_GROUP}
+                                />
+                              )}
                             </Show>
                           </div>
                           <div class="flex items-center gap-2 shrink-0">

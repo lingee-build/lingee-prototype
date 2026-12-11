@@ -4,8 +4,20 @@
   flex-shrink: 0;
   padding: 4px 8px;
   border-radius: 999px;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: calc(12px * var(--ui-font-scale));
+  line-height: calc(16px * var(--ui-font-scale));
+}
+
+/* `/` and `@` option data matches the 14px project/worktree label above the composer.
+   Do not use text-14-regular here: in the Lingee kcode-ui theme it resolves through
+   --font-size-base, whose current value is 16px. */
+.kcode-prompt-option-text {
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-small-14, 14px);
+  font-style: normal;
+  font-weight: var(--font-weight-regular, 400);
+  line-height: 22px;
+  letter-spacing: var(--letter-spacing-normal, 0);
 }
 .kcode-slash-badge--builtin {
   background: rgba(0, 0, 0, 0.03);

@@ -1,3 +1,11 @@
+/* Kobalte adds the translate3d after its first positioning pass.
+   Keep the panel measurable and focusable until then. */
+[data-popper-positioner]:not([style*="transform:"])
+  > :is([data-component="dropdown-menu-content"], [data-component="dropdown-menu-sub-content"]) {
+  opacity: 0;
+  animation: none;
+}
+
 [data-component="dropdown-menu-content"],
 [data-component="dropdown-menu-sub-content"] {
   min-width: 181px;
@@ -5,12 +13,12 @@
   border-radius: 16px;
   border: 0.5px solid var(--neutral-200, rgba(0, 0, 0, 0.12));
   background-clip: padding-box;
-  background-color: var(--neutral-0, #fff);
+  background-color: var(--surface-raised-stronger-non-alpha);
   padding: 4px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  box-shadow: 0 4px 12px 0 rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-md);
   z-index: 50;
   transform-origin: var(--kb-menu-content-transform-origin);
 
@@ -46,9 +54,9 @@
     user-select: none;
     outline: none;
 
-    font-size: 14px;
+    font-size: calc(14px * var(--ui-font-scale, 1));
     font-weight: 400;
-    line-height: 20px;
+    line-height: calc(20px * var(--ui-font-scale, 1));
     letter-spacing: var(--letter-spacing-normal);
     color: var(--neutral-700, rgba(0,0,0,0.82));
 
@@ -71,7 +79,7 @@
 
   [data-slot="dropdown-menu-sub-trigger"] {
     &[data-expanded] {
-      background: rgba(0, 0, 0, 0.04);
+      background: var(--neutral-50, rgba(0, 0, 0, 0.03));
     }
   }
 

@@ -53,10 +53,10 @@
 
     /* text-14-regular */
     font-family: var(--font-family-sans);
-    font-size: 14px;
+    font-size: calc(14px * var(--ui-font-scale, 1));
     font-style: normal;
     font-weight: var(--font-weight-regular);
-    line-height: 20px;
+    line-height: calc(20px * var(--ui-font-scale, 1));
     letter-spacing: var(--letter-spacing-normal);
     color: var(--text-base);
 

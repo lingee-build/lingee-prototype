@@ -4,13 +4,14 @@ import { useNavigate } from "@solidjs/router"
 import { useSpring } from "@kcode/ui/motion-spring"
 import { Icon } from "@kcode/ui/icon"
 import { PromptInput, getSkillDevName } from "@/components/prompt-input"
-import { SKILL_TABS, isSkillEntryTab } from "@/utils/skill-entries"
+import { effectiveSkillTabs, isSkillEntryTab } from "@/utils/skill-entries"
 import { useLanguage } from "@/context/language"
 import { usePrompt, type AgentPart, type ImageAttachmentPart, type Prompt } from "@/context/prompt"
 import { useSync } from "@/context/sync"
 import { useSDK } from "@/context/sdk"
 import { Persist } from "@/utils/persist"
 import { canShowSkillTab, createHostLicensePlan } from "@/utils/license-permissions"
+import { isPersonalEdition } from "@/utils/host-edition"
 import { getSessionHandoff, setSessionHandoff } from "@/pages/session/handoff"
 import { useSessionKey } from "@/pages/session/session-layout"
 import { SessionPermissionDock } from "@/pages/session/composer/session-permission-dock"
@@ -18,7 +19,7 @@ import { SessionGoalBanner } from "@/pages/session/composer/session-goal-banner"
 import { SessionQuestionDock } from "@/pages/session/composer/session-question-dock"
 import { SessionFollowupDock } from "@/pages/session/composer/session-followup-dock"
 import { SessionRevertDock } from "@/pages/session/composer/session-revert-dock"
-import { SessionStageDoneFooter, SessionStageReviewDock } from "@/pages/session/composer/session-stage-review-dock"
+import { SessionStageDoneFooter, SessionStageDonePlaceholder, SessionStageReviewDock } from "@/pages/session/composer/session-stage-review-dock"
 import { useCollabSession, createCollabStageNamer, resumeCollabMonitoring } from "@/pages/session/collab-session"
 import { useCollabNextStageFollow } from "@/pages/session/collab-next-stage-follow"
 import { countRunningSubtasks } from "@/utils/session-status"
@@ -28,6 +29,12 @@ import { SessionTodoDock } from "@/pages/session/composer/session-todo-dock"
 import type { FollowupDraft } from "@/components/prompt-input/submit"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
 import { Button } from "@kcode/ui/button"
+
+/**
+ * 协作会话阶段状态的最长等待：超过它就先把输入框给出去（详见 stageProbeExpired 处的注释）。
+ * 取 1.5s 是为了盖住计划接口的正常往返（含代签通道），又不至于在网关异常时把输入框藏太久。
+ */
+const STAGE_PROBE_TIMEOUT_MS = 1500
 
 export function SessionComposerRegion(props: {
   state: SessionComposerState
@@ -63,7 +70,13 @@ export function SessionComposerRegion(props: {
     queue: () => boolean
     items: { id: string; text: string }[]
     sending?: string
-    edit?: { id: string; prompt: FollowupDraft["prompt"]; context: FollowupDraft["context"] }
+    edit?: {
+      id: string
+      prompt: FollowupDraft["prompt"]
+      context: FollowupDraft["context"]
+      taskSpaceContext?: FollowupDraft["taskSpaceContext"]
+      personalArtifactTarget?: FollowupDraft["personalArtifactTarget"]
+    }
     onQueue: (draft: FollowupDraft) => void
     onAbort: () => void
     onSend: (id: string) => void
@@ -117,6 +130,35 @@ export function SessionComposerRegion(props: {
   const collab = useCollabSession(() => route.params.id, { busy: collabBusy })
   const stageSettled = createMemo(() => collab.boundStepSettled())
 
+  /**
+   * 进入协作会话的头一瞬间「阶段有没有结束」还不知道：答案要等计划接口回来（受管桌面还要过
+   * 代签通道，一次往返几百毫秒）。这段空窗期按「可输入」渲染，已完成的阶段就会先闪一下输入框
+   * 再被「已完成」页脚替换——给出一个随即消失的输入入口，用户可能已经开始打字。
+   * 所以问清楚之前两者都不渲染：输入框宁可晚来，不要来了又走。
+   *
+   * 等待必须有上限。协同网关卡住时 collabFetch 最长等到主进程 60s 超时（见 collab-fetch.ts），
+   * 不设上限就等于把输入框藏到那时候。超时后退回原行为（先给输入框），最坏也只是回到今天的闪一下。
+   *
+   * 普通会话零影响：没有协作标记时 target() 恒为 undefined，stageUnknown 恒为 false，
+   * 不发请求、不等待、表达式退化为原式。
+   *
+   * 正在跑的会话也不等：已结束的阶段不会还有输出在流，busy 本身就是「阶段没结束」的确证。
+   * 这样「新建任务 → 自动进会话 → 阶段开跑」这条最常走的路径上输入框照旧立刻可用，
+   * 等待只落在「进来就是闲着」的会话上——而那正是可能已经完成、需要换成页脚的那一类。
+   */
+  const [stageProbeExpired, setStageProbeExpired] = createSignal(false)
+  createEffect(() => {
+    const id = route.params.id
+    // 会话切换时本组件不重挂（只是 route 参数变了），所以计时必须按会话重置。
+    setStageProbeExpired(false)
+    if (!id) return
+    const timer = setTimeout(() => setStageProbeExpired(true), STAGE_PROBE_TIMEOUT_MS)
+    onCleanup(() => clearTimeout(timer))
+  })
+  const stageUnknown = createMemo(
+    () => !!collab.target() && !collab.loaded() && !stageProbeExpired() && !collabBusy(),
+  )
+
   // 阶段跑完后由 sidecar 内嵌 Agent 发起下一阶段；页面开着时跟进到新会话（详见 collab-next-stage-follow.ts）。
   const collabStageNamer = createCollabStageNamer({
     teamSteps: collab.teamSteps,
@@ -134,7 +176,7 @@ export function SessionComposerRegion(props: {
   })
 
   // 注意顺序：createMemo 创建即执行，stageSettled 必须先声明，否则命中 TDZ。
-  const showComposer = createMemo(() => (!props.state.blocked() || child()) && !stageSettled())
+  const showComposer = createMemo(() => (!props.state.blocked() || child()) && !stageSettled() && !stageUnknown())
 
   // 目标进度 banner 是否可见——由 SessionGoalBanner 上抬到此处，供 PromptInput 计算 banner「hood」
   // 的单/双条布局（padding + 分隔线）以及输入框顶部圆角是否需要变直角。
@@ -210,9 +252,10 @@ export function SessionComposerRegion(props: {
 
   /** 输入框上方的技能标签：对应 builtin-skills 中的技能，点击即在光标位置插入技能 pill
    *  （可重复添加，已有技能 pill 保留）；
-   *  名单同时是 build_skill_send 的上报口径，定义见 utils/skill-entries.ts */
+   *  名单同时是 build_skill_send 的上报口径，定义见 utils/skill-entries.ts 。
+   *  effectiveSkillTabs 按 edition 解析：个人版技能开发入口为 skill-builder-personal。 */
   const visibleSkillTabs = createMemo(() =>
-    SKILL_TABS.filter((tab) => canShowSkillTab(licensePlan(), tab.name)),
+    effectiveSkillTabs().filter((tab) => canShowSkillTab(licensePlan(), tab.name)),
   )
 
   /** 当前套餐允许的技能标签名，用于阻止恢复或提交已隐藏的入口。 */
@@ -456,9 +499,9 @@ export function SessionComposerRegion(props: {
       <div
         classList={{
           "w-full pointer-events-auto": true,
-          "md:max-w-[710px] md:mx-auto": props.centered && !route.params.id,
-          "md:max-w-[800px] md:mx-auto": props.centered && !!route.params.id,
-          "md:max-w-[800px]": !!route.params.id && props.previewOpen,
+          "md:max-w-[var(--session-empty-content-max-width)] md:mx-auto": props.centered && !route.params.id,
+          "md:max-w-[var(--session-content-max-width)] md:mx-auto": props.centered && !!route.params.id,
+          "md:max-w-[var(--session-content-max-width)]": !!route.params.id && props.previewOpen,
         }}
       >
         {/* 协作开发阶段审核条：按产品要求排在最上方，与 question / permission dock 并存不互斥。
@@ -493,6 +536,12 @@ export function SessionComposerRegion(props: {
               />
             </div>
           )}
+        </Show>
+
+        {/* 阶段状态还没问清楚时先占住页脚的高度：答案到达时文字就地出现，内容区不被顶着跳一次。
+            答案是「阶段未结束」时这块换成输入框，位移也只剩两者的高度差。 */}
+        <Show when={stageUnknown()}>
+          <SessionStageDonePlaceholder />
         </Show>
 
         {/* 阶段审批通过后，输入框位置改为「「X」已完成」页脚 */}
@@ -685,7 +734,7 @@ export function SessionComposerRegion(props: {
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => handleSkillTabClick(tab.name)}
                                     classList={{
-                                      "inline-flex items-center gap-1 px-3 py-2 h-[36px] rounded-[999px] text-[13px] font-[400] leading-[20px] cursor-pointer transition-colors border whitespace-nowrap text-[var(--neutral-700)] border-[var(--neutral-100,rgba(0,0,0,0.06))] bg-[var(--white-46)] hover:bg-[var(--white-94)] active:bg-[var(--white-94)] hover:text-[var(--black-94)] active:text-[var(--black-94)] hover:[&_[data-slot=icon-svg]]:text-[var(--black-94)] active:[&_[data-slot=icon-svg]]:text-[var(--black-94)]": true,
+                                      "kcode-skill-tab inline-flex items-center gap-1 px-3 py-2 h-[36px] rounded-[999px] text-[calc(13px*var(--ui-font-scale))] font-[400] leading-[calc(20px*var(--ui-font-scale))] cursor-pointer transition-colors border whitespace-nowrap text-[var(--neutral-700)] border-[var(--neutral-100,rgba(0,0,0,0.06))] bg-[var(--white-46)] hover:bg-[var(--white-94)] active:bg-[var(--white-94)] hover:text-[var(--black-94)] active:text-[var(--black-94)] hover:[&_[data-slot=icon-svg]]:text-[var(--black-94)] active:[&_[data-slot=icon-svg]]:text-[var(--black-94)]": true, // theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿
                                     }}
                                   >
                                     <Icon
@@ -693,7 +742,7 @@ export function SessionComposerRegion(props: {
                                       size="small"
                                       class="size-4 shrink-0 text-[var(--neutral-700)]"
                                     />
-                                    <span>{language.t(tab.labelKey as Parameters<typeof language.t>[0])}</span>
+                                    <span>{language.t((tab.labelKey === "kcode.starter.app.general" && isPersonalEdition() ? "kcode.starter.app.general.personal" : tab.labelKey) as Parameters<typeof language.t>[0])}</span>
                                   </button>
                                 )
                               }}
@@ -760,7 +809,7 @@ export function SessionComposerRegion(props: {
                 </Show>
               </div>
               <Show when={route.params.id}>
-                <p class="text-center text-[12px] text-[var(--neutral-400)] leading-[18px] mt-2">
+                <p class={"text-center text-[calc(12px*var(--ui-font-scale))] text-[var(--neutral-400)] leading-[calc(18px*var(--ui-font-scale))] mt-2" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}>
                   {language.t("prompt.disclaimer")}
                   <Show when={charRate.rate()}>
                     <span> · {charRate.rate()} {language.t("prompt.charRateUnit")}</span>

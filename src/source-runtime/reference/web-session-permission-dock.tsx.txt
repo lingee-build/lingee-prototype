@@ -1,9 +1,12 @@
-import { For, Show } from "solid-js"
+import { createEffect, createUniqueId, For, on, onCleanup, Show } from "solid-js"
+import { createStore } from "solid-js/store"
+import { createResizeObserver } from "@solid-primitives/resize-observer"
 import type { PermissionRequest } from "@opencode-ai/sdk/v2"
 import { Button } from "@kcode/ui/button"
 import { DockPrompt } from "@kcode/ui/dock-prompt"
 import { Icon } from "@kcode/ui/icon"
 import { useLanguage } from "@/context/language"
+import { copyToClipboard } from "@/utils/host-bridge"
 
 export function SessionPermissionDock(props: {
   request: PermissionRequest
@@ -11,20 +14,110 @@ export function SessionPermissionDock(props: {
   onDecide: (response: "once" | "always" | "reject") => void
 }) {
   const language = useLanguage()
-  const isDeletePermission = () => props.request.permission === "file_delete"
-  const metadata = () => props.request.metadata as {
-    files?: Array<{ type?: string }>
-    sourcePaths?: string[]
-    destinationPath?: string
-    destinationPaths?: string[]
+  const operationID = createUniqueId()
+  const [store, setStore] = createStore({
+    expanded: false,
+    overflowing: false,
+    content: undefined as HTMLElement | undefined,
+    copyStatus: "idle" as "idle" | "copied" | "failed",
+  })
+  const escalation = () =>
+    props.request.metadata.sandboxEscalation as
+      | {
+          from: "read-only" | "workspace-write"
+          to: "workspace-write" | "full-access"
+          reason: "workspace-write" | "external-write" | "unavailable" | "denied"
+          detail?: string
+        }
+      | undefined
+  const modeLabel = (mode: string) =>
+    language.t(
+      mode === "read-only"
+        ? "sandbox.mode.readOnly.label"
+        : mode === "workspace-write"
+          ? "sandbox.mode.workspaceWrite.label"
+          : "sandbox.mode.fullAccess.label",
+    )
+  const title = () => {
+    const request = escalation()
+    if (!request)
+      return isDanger()
+        ? language.t("notification.permission.dangerTitle")
+        : language.t("notification.permission.title")
+    if (request.reason === "denied")
+      return language.t(
+        request.to === "workspace-write"
+          ? "sandbox.approval.title.retryWorkspace"
+          : "sandbox.approval.title.retryFullAccess",
+      )
+    if (request.to === "workspace-write") return language.t("sandbox.approval.title.workspaceWrite")
+    return language.t(command() ? "sandbox.approval.title.commandFullAccess" : "sandbox.approval.title.fullAccess")
   }
+  const command = () =>
+    typeof props.request.metadata.command === "string" ? props.request.metadata.command.trim() : ""
+  const paths = () => {
+    const files = Array.isArray(props.request.metadata.filePaths)
+      ? props.request.metadata.filePaths.filter((item): item is string => typeof item === "string" && item.length > 0)
+      : []
+    return files.length ? files : props.request.patterns
+  }
+  const operation = () => command() || paths().join("\n")
+  const copyValue = () => {
+    const value = props.request.metadata.command
+    return typeof value === "string" && value.trim() ? value : operation()
+  }
+  const copyLabel = () =>
+    language.t(
+      store.copyStatus === "copied"
+        ? "sandbox.approval.copied"
+        : store.copyStatus === "failed"
+          ? "sandbox.approval.copyFailed"
+          : command()
+            ? "sandbox.approval.copyCommand"
+            : "sandbox.approval.copyFiles",
+    )
+  const copyOperation = async () => {
+    const value = copyValue()
+    if (!value) return
+    const id = props.request.id
+    const copied = await copyToClipboard(value)
+    if (props.request.id !== id || copyValue() !== value) return
+    setStore("copyStatus", copied ? "copied" : "failed")
+  }
+  createEffect(() => {
+    if (store.copyStatus === "idle") return
+    const timeout = setTimeout(() => setStore("copyStatus", "idle"), 2000)
+    onCleanup(() => clearTimeout(timeout))
+  })
+  const updateOverflow = () => {
+    const overflowing = (store.content?.scrollHeight ?? 0) > 60
+    setStore("overflowing", overflowing)
+    if (!overflowing) setStore("expanded", false)
+  }
+  createResizeObserver(() => store.content, updateOverflow)
+  createEffect(
+    on([() => props.request.id, operation, () => store.content], () => {
+      setStore("expanded", false)
+      setStore("copyStatus", "idle")
+      updateOverflow()
+    }),
+  )
+  const isDeletePermission = () => props.request.permission === "file_delete"
+  const metadata = () =>
+    props.request.metadata as {
+      files?: Array<{ type?: string }>
+      sourcePaths?: string[]
+      destinationPath?: string
+      destinationPaths?: string[]
+    }
   const translate = (key: string, vars: Record<string, string | number | boolean>, fallback: string) => {
     const value = language.t(key as Parameters<typeof language.t>[0], vars)
     return value === key ? fallback : value
   }
 
   const isDanger = () =>
-    typeof props.request.metadata?.command === "string" && props.request.metadata.command.length > 0
+    typeof props.request.metadata?.command === "string" && props.request.metadata.command.length > 0 &&
+    (!props.request.metadata.combinedApproval || typeof props.request.metadata.category === "string")
 
   const toolDescription = () => {
     const key = `settings.permissions.tool.${props.request.permission}.description`
@@ -65,23 +158,43 @@ export function SessionPermissionDock(props: {
     <DockPrompt
       kind="permission"
       header={
-        <div data-slot="permission-row" data-variant="header">
-          <span data-slot="permission-icon">
-            <Icon name="warning-triangle" size="normal" />
-          </span>
-          <div data-slot="permission-header-title" title={isDanger() ? language.t("notification.permission.dangerTitle") : language.t("notification.permission.title")}>
-            {isDanger() ? language.t("notification.permission.dangerTitle") : language.t("notification.permission.title")}
+        <Show
+          when={escalation()}
+          fallback={
+            <div data-slot="permission-row" data-variant="header">
+              <span data-slot="permission-icon">
+                <Icon name="warning-triangle" size="normal" />
+              </span>
+              <div data-slot="permission-header-title" title={title()}>
+                {title()}
+              </div>
+            </div>
+          }
+        >
+          <div data-slot="sandbox-approval-header">
+            <h2 data-slot="sandbox-approval-title" title={title()}>
+              {title()}
+            </h2>
+            <span data-slot="sandbox-approval-status" title={language.t("sandbox.approval.status")}>
+              {language.t("sandbox.approval.status")}
+            </span>
           </div>
-        </div>
+        </Show>
       }
       footer={
         <>
           <div />
           <div data-slot="permission-footer-actions">
-            <Button variant="ghost" size="normal" onClick={() => props.onDecide("reject")} disabled={props.responding} title={language.t("ui.permission.deny")}>
+            <Button
+              variant="ghost"
+              size="normal"
+              onClick={() => props.onDecide("reject")}
+              disabled={props.responding}
+              title={language.t("ui.permission.deny")}
+            >
               {language.t("ui.permission.deny")}
             </Button>
-            <Show when={!isDanger()}>
+            <Show when={!isDanger() && !escalation() && !props.request.metadata.combinedApproval}>
               <Button
                 variant="secondary"
                 size="normal"
@@ -92,38 +205,154 @@ export function SessionPermissionDock(props: {
                 {language.t("ui.permission.allowAlways")}
               </Button>
             </Show>
-            <Button variant="primary" size="normal" onClick={() => props.onDecide("once")} disabled={props.responding} title={language.t("ui.permission.allowOnce")}>
+            <Button
+              variant="primary"
+              size="normal"
+              onClick={() => props.onDecide("once")}
+              disabled={props.responding}
+              title={language.t("ui.permission.allowOnce")}
+            >
               {language.t("ui.permission.allowOnce")}
             </Button>
           </div>
         </>
       }
     >
-      <Show when={!isDanger() && toolDescription()}>
+      <Show when={escalation()}>
+        {(request) => (
+          <div data-slot="sandbox-approval-content">
+            <p data-slot="sandbox-approval-reason">
+              {language.t(`sandbox.approval.reason.${request().reason}`, {
+                from: modeLabel(request().from),
+                to: modeLabel(request().to),
+              })}
+            </p>
+            <Show when={props.request.metadata.combinedApproval && isDanger()}>
+              <p data-slot="sandbox-approval-reason">{language.t(props.request.metadata.includesDelete ? "sandbox.approval.combinedDelete" : "sandbox.approval.combinedDanger")}</p>
+            </Show>
+            <Show when={command() || paths().length > 0 || request().detail?.trim()}>
+              <div data-slot="sandbox-approval-operation">
+                <Show when={command() || paths().length > 0}>
+                  <div data-slot="sandbox-approval-operation-header">
+                    <div data-slot="sandbox-approval-label">
+                      <Icon name={command() ? "console" : "edit"} size="small" />
+                      <span>{language.t(command() ? "sandbox.approval.command" : "sandbox.approval.files")}</span>
+                    </div>
+                    <Show when={operation()}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="small"
+                        data-slot="sandbox-approval-copy"
+                        icon={store.copyStatus === "copied" ? "check" : "copy"}
+                        onClick={copyOperation}
+                        title={copyLabel()}
+                        aria-label={copyLabel()}
+                      >
+                        <span aria-live="polite">{copyLabel()}</span>
+                      </Button>
+                    </Show>
+                  </div>
+                  <div id={operationID} data-slot="sandbox-approval-targets" data-expanded={store.expanded}>
+                    <code
+                      ref={(element) => setStore("content", element)}
+                      data-slot="sandbox-approval-code"
+                      title={operation()}
+                    >
+                      {operation()}
+                    </code>
+                  </div>
+                  <Show when={store.overflowing}>
+                    <div data-slot="sandbox-approval-operation-actions">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="small"
+                        data-slot="sandbox-approval-toggle"
+                        aria-expanded={store.expanded}
+                        aria-controls={operationID}
+                        onClick={() => setStore("expanded", (value) => !value)}
+                        title={language.t(store.expanded ? "sandbox.approval.collapse" : "sandbox.approval.expand")}
+                      >
+                        {language.t(store.expanded ? "sandbox.approval.collapse" : "sandbox.approval.expand")}
+                        <Icon name={store.expanded ? "chevron-up" : "chevron-down-14"} size="small" />
+                      </Button>
+                    </div>
+                  </Show>
+                </Show>
+                <Show
+                  when={
+                    command() &&
+                    Array.isArray(props.request.metadata.filePaths) &&
+                    props.request.metadata.filePaths.length > 0
+                  }
+                >
+                  <div data-slot="sandbox-approval-label">{language.t("sandbox.approval.files")}</div>
+                  <div data-slot="sandbox-approval-targets">
+                    <code data-slot="sandbox-approval-code" title={paths().join("\n")}>
+                      {paths().join("\n")}
+                    </code>
+                  </div>
+                </Show>
+                <Show when={request().detail?.trim()}>
+                  {(detail) => (
+                    <div data-slot="sandbox-approval-failure">
+                      <div data-slot="sandbox-approval-label">{language.t("sandbox.approval.failure")}</div>
+                      <pre data-slot="sandbox-approval-error" title={detail()}>
+                        {detail()}
+                      </pre>
+                    </div>
+                  )}
+                </Show>
+              </div>
+            </Show>
+            <Show when={request().reason === "denied"}>
+              <p data-slot="sandbox-approval-caution">
+                <Icon name="warning-triangle" size="small" />
+                <span>{language.t("sandbox.approval.retryWarning")}</span>
+              </p>
+            </Show>
+          </div>
+        )}
+      </Show>
+      <Show when={!isDanger() && !escalation() && toolDescription()}>
         <div data-slot="permission-row">
           <span data-slot="permission-spacer" aria-hidden="true" />
-          <div data-slot="permission-hint" title={toolDescription()}>{toolDescription()}</div>
+          <div data-slot="permission-hint" title={toolDescription()}>
+            {toolDescription()}
+          </div>
         </div>
       </Show>
 
-      <Show when={typeof props.request.metadata?.command === "string" && props.request.metadata.command.length > 0}>
+      <Show when={!escalation() && isDanger()}>
         <div data-slot="permission-row">
           <span data-slot="permission-spacer" aria-hidden="true" />
           <code
-            class="text-[12px] leading-[20px] text-[var(--neutral-700)]"
+            class={"min-w-0 truncate text-[calc(12px*var(--ui-font-scale))] leading-[calc(20px*var(--ui-font-scale))] text-[var(--neutral-700)]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}
             title={props.request.metadata.command as string}
           >
             {props.request.metadata.command as string}
           </code>
         </div>
       </Show>
+      <Show when={!escalation() && props.request.metadata.combinedApproval && Array.isArray(props.request.metadata.filePaths) && props.request.metadata.filePaths.length > 0}>
+        <div data-slot="permission-row"><span data-slot="permission-spacer" aria-hidden="true" />
+          <div data-slot="permission-patterns"><For each={paths()}>{(item) =>
+            <code class={"min-w-0 truncate text-[calc(12px*var(--ui-font-scale))] leading-[calc(20px*var(--ui-font-scale))] text-[var(--neutral-700)]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */} title={item}>{item}</code>
+          }</For></div>
+        </div>
+      </Show>
 
-      <Show when={!isDanger() && props.request.patterns.length > 0}>
+      <Show when={!escalation() && !isDanger() && props.request.patterns.length > 0}>
         <div data-slot="permission-row">
           <span data-slot="permission-spacer" aria-hidden="true" />
           <div data-slot="permission-patterns">
             <For each={props.request.patterns}>
-              {(pattern) => <code class="text-[12px] leading-[20px] text-[var(--neutral-700)]" title={pattern}>{pattern}</code>}
+              {(pattern) => (
+                <code class={"min-w-0 truncate text-[calc(12px*var(--ui-font-scale))] leading-[calc(20px*var(--ui-font-scale))] text-[var(--neutral-700)]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */} title={pattern}>
+                  {pattern}
+                </code>
+              )}
             </For>
           </div>
         </div>

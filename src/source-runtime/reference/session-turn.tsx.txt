@@ -3,17 +3,19 @@ import {
   type SnapshotFileDiff,
   Message as MessageType,
   Part as PartType,
-  TextPart,
 } from "@opencode-ai/sdk/v2/client"
 import type { SessionStatus } from "@opencode-ai/sdk/v2"
 import { useData } from "../context"
 import { useFileComponent } from "../context/file"
 
 import { Binary } from "@opencode-ai/core/util/binary"
-import { sessionTurnStartTime } from "@opencode-ai/core/util/session-turn"
+import { sessionTurnDurationMs, sessionTurnStartTime, sessionTurnEndMs } from "@opencode-ai/core/util/session-turn"
 import {
   deriveTurnState,
+  isCompactionContinuation,
+  compactionContinuationSource,
   isHiddenContinuationUser as isHiddenContinuation,
+  isHostStateUser,
   resolveTurnReplies,
   turnIntervalEnd,
 } from "@opencode-ai/core/util/session-turn-continuation"
@@ -30,6 +32,7 @@ import {
   computeTurnDisplayMode,
   type UserActions,
 } from "./message-part"
+import { compactedTurnIDs } from "./message-part-helpers"
 import { TextShimmer } from "./text-shimmer"
 import { Card } from "./card"
 import { Accordion } from "./accordion"
@@ -39,6 +42,7 @@ import { Icon } from "./icon"
 import { IconButton } from "./icon-button"
 import { Tooltip } from "./tooltip"
 import { SessionRetry } from "./session-retry"
+import { translateErrorText } from "./session-error-text"
 import { createAutoScroll } from "../hooks"
 import { useI18n } from "../context/i18n"
 import { normalize } from "./session-diff"
@@ -125,30 +129,6 @@ function safeParseJson(value: string): unknown {
   }
 }
 
-function deepParseJson(value: unknown): unknown {
-  if (typeof value === "string") {
-    const trimmed = value.trim()
-    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-      const parsed = safeParseJson(value)
-      if (parsed !== undefined) return deepParseJson(parsed)
-    }
-    return value
-  }
-  if (Array.isArray(value)) return value.map(deepParseJson)
-  if (record(value)) {
-    const result: Record<string, unknown> = {}
-    for (const key of Object.keys(value)) result[key] = deepParseJson(value[key])
-    return result
-  }
-  return value
-}
-
-function formatResponseBody(raw: string): string {
-  const parsed = safeParseJson(raw)
-  if (parsed === undefined) return raw
-  return JSON.stringify(deepParseJson(parsed), null, 2)
-}
-
 function isKnownMaasErrorType(value: unknown): value is string {
   return typeof value === "string" && KNOWN_MAAS_ERROR_TYPES.has(value)
 }
@@ -207,6 +187,7 @@ export function SessionTurn(
     sessionID: string
     messageID: string
     messages?: MessageType[]
+    projectedReplies?: ReadonlyMap<string, readonly MessageType[]>
     getParts?: (messageID: string) => PartType[] | undefined
     actions?: UserActions
     showReasoningSummaries?: boolean
@@ -221,7 +202,6 @@ export function SessionTurn(
     connectionInterrupted?: boolean
     onUserInteracted?: () => void
     onCardClick?: (kind: string, config: Record<string, string>) => void
-    isLocalTestCardDisabled?: (kind: string, config: Record<string, string>) => boolean
     /** 会话 turn 出现模型相关错误时回调，供调用方写入诊断日志 */
     onModelError?: (info: { sessionID: string; messageID: string; type?: string; message: string }) => void
     turnCredits?: number | null
@@ -326,6 +306,12 @@ export function SessionTurn(
     return list(props.getParts?.(msg.id) ?? data.store.part?.[msg.id], emptyParts)
   })
 
+  const compacted = createMemo(() =>
+    compactedTurnIDs(
+      allMessages() ?? emptyMessages,
+      (id) => props.getParts?.(id) ?? data.store.part?.[id],
+    ).has(props.messageID),
+  )
   const compaction = createMemo(() => parts().find((part) => part.type === "compaction"))
   const compactionResult = createMemo(() => {
     const request = message()
@@ -376,21 +362,22 @@ export function SessionTurn(
       // 追发（queue/steer）会把存储顺序打散：本回合的回复可能排在追发消息之后，
       // 因此按 parentID 链全局解析归属，而不是从本消息位置向后位置扫描。
       return (
-        resolveTurnReplies(messages, (item) => isHiddenContinuationUser(item.id), (item) => {
-          // 压缩回放是段边界：压缩线后的内容独立成段，归入回放自己的段
-          const parts = list(props.getParts?.(item.id) ?? data.store.part?.[item.id], emptyParts)
-          return parts.some(
-            (part): part is TextPart =>
-              part.type === "text" && part.metadata?.compaction_replay === true,
+        (
+          props.projectedReplies ??
+          resolveTurnReplies(
+            messages,
+            (item) => isHiddenContinuationUser(item.id),
+            (item) => {
+              // 压缩回放和自动续跑都独立成段，避免新内容追加到压缩线之前。
+              return compactionContinuationSource(props.getParts?.(item.id) ?? data.store.part?.[item.id])
+            },
           )
-        }).get(msg.id) ?? []
-      ).filter(
-        (item) => {
-          // compaction 生成的摘要只用于大模型上下文，不需要展示给用户；但若压缩失败则保留 error 提示。
-          const assistant = item as AssistantMessage
-          return !(assistant.agent === "compaction" && !assistant.error)
-        },
-      ) as AssistantMessage[]
+        ).get(msg.id) ?? []
+      ).filter((item) => {
+        // compaction 生成的摘要只用于大模型上下文，不需要展示给用户；但若压缩失败则保留 error 提示。
+        const assistant = item as AssistantMessage
+        return !(assistant.agent === "compaction" && !assistant.error)
+      }) as AssistantMessage[]
     },
     emptyAssistant,
     { equals: same },
@@ -429,9 +416,10 @@ export function SessionTurn(
     if (interrupted()) return i18n.t(userKey)
     return ""
   })
-  const error = createMemo(
-    () => assistantMessages().find((m) => m.error && m.error.name !== "MessageAbortedError")?.error,
+  const errorMessage = createMemo(
+    () => assistantMessages().find((m) => m.error && m.error.name !== "MessageAbortedError"),
   )
+  const error = createMemo(() => errorMessage()?.error)
   const showAssistantCopyPartID = createMemo(() => {
     const messages = assistantMessages()
 
@@ -457,6 +445,10 @@ export function SessionTurn(
   })
 
   const isMaasError = createMemo(() => message()?.model.providerID === MAAS_PROVIDER_ID)
+  const isOpencodeError = createMemo(() =>
+    /^opencode/i.test(message()?.model.providerID ?? "") ||
+    /OpenCode['’]s free tier/i.test(errorText()),
+  )
 
   // 检测 "terminated" 流中断错误：由 streamInterrupted() 在 message-v2.ts 中分类为 APIError，
   // metadata.code 为 UND_ERR_* 或 TERMINATED（直接匹配底层网络错误码，不依赖硬编码 message）
@@ -489,7 +481,7 @@ export function SessionTurn(
     if (!record(parsed)) return undefined
     const errorObj = record(parsed.error) ? parsed.error : undefined
     const message = errorObj?.message
-    return typeof message === "string" && message.length > 0 ? message : undefined
+    return typeof message === "string" && message.length > 0 ? unwrap(message) : undefined
   })
 
   const maasErrorStatusCode = createMemo(() => apiErrorData(error())?.statusCode)
@@ -509,14 +501,18 @@ export function SessionTurn(
       const text = i18n.t(key)
       if (text !== key) return text
     }
-    return errorText()
+    // 落库的是语义 key（或历史原文）：按当前 UI 语言渲染
+    const text = translateErrorText(i18n, errorText())
+    if (text) return text
+    // 最终兜底：引擎本地错误既无上游原话、落库也无 data.message 时，避免空横幅
+    return i18n.t("ui.sessionTurn.error.fallback")
   })
 
-  const maasErrorDetails = createMemo(() => {
-    const body = apiErrorData(error())?.responseBody
-    if (body) return formatResponseBody(body)
-    return errorText()
-  })
+  // 兜底文案场景：无上游原话/type/状态码，且落库 data.message 也为空。
+  // 此时不渲染灰底错误卡与重试按钮，按会话正文样式直接展示纯文本。
+  const isFallbackLabel = createMemo(
+    () => !maasErrorMessage() && !maasErrorType() && !maasErrorStatusCode() && !errorText(),
+  )
 
   // 模型相关错误（如 Model not found / Model ... is not supported）上报给调用方，便于集中诊断
   createEffect(() => {
@@ -554,12 +550,11 @@ export function SessionTurn(
     if (!result?.summary || !result.finish) return ""
     return i18n.t("ui.messagePart.compaction")
   })
-  // 压缩回放锚点判定：本回合的 user 锚点是压缩回放消息（携带 compaction_replay 标记
-  // 的重建消息，内容与压缩前的用户消息重复）。此类回合隐藏用户消息区域，只渲染其后的回复。
-  const compactionReplayAnchor = createMemo(() => {
+  // 压缩续跑段隐藏内部用户消息，只渲染其后的回复。
+  const compactionContinuationAnchor = createMemo(() => {
     const msg = message()
     if (!msg) return false
-    return parts().some((p): p is TextPart => p.type === "text" && p.metadata?.compaction_replay === true)
+    return isCompactionContinuation(parts())
   })
   const showReasoningSummaries = createMemo(() => props.showReasoningSummaries ?? true)
   const turnDisplayMode = createMemo(() =>
@@ -609,25 +604,13 @@ export function SessionTurn(
   })
   const turnDurationMs = createMemo(() => {
     durationTick()
-    const start = stableTurnStartTime() ?? turnStartTime()
-    if (typeof start !== "number") return undefined
-
-    // An agent loop can complete one assistant message before starting its next
-    // continuation. Keep the turn timer live until the whole turn becomes idle.
-    if (working()) return Math.max(0, Date.now() - start)
-
-    const end = assistantMessages().reduce<number | undefined>((max, item) => {
-      const completed = item.time.completed
-      if (typeof completed !== "number") return max
-      if (max === undefined) return completed
-      return Math.max(max, completed)
-    }, undefined)
-
-    if (typeof end !== "number") {
-      return undefined
-    }
-    if (end < start) return undefined
-    return end - start
+    return sessionTurnDurationMs({
+      start: turnStartTime(),
+      liveStart: stableTurnStartTime(),
+      end: sessionTurnEndMs(assistantMessages()),
+      working: working(),
+      now: Date.now(),
+    })
   })
   const assistantDerived = createMemo(() => {
     let visible = 0
@@ -706,6 +689,8 @@ export function SessionTurn(
     // Session-level compaction remains visible even when the resumed turn has
     // an earlier error or visible content from before compression.
     if (status().type === "compacting" && active()) return true
+    // Once the summary has completed, progress belongs to the continuation segment.
+    if (divider()) return false
     if (!working() || !!error()) return false
     if (status().type === "retry") return false
     // 思考过程由 reasoning 模块展示（限高滚动块）时，不再显示单行 loading，避免重复。
@@ -747,6 +732,11 @@ export function SessionTurn(
       const item = messages[i]
       if (!item) continue
       if (item.role === "user") {
+        // host-state 快照没有自己的 assistant 片段，跳过但不加入 memberUserIDs，
+        // 否则 deriveTurnState 会为它创建空 segment 并判定 inProgress，拖垮整轮完成状态。
+        if (isHostStateUser(list(props.getParts?.(item.id) ?? data.store.part?.[item.id], emptyParts))) {
+          continue
+        }
         if (isHiddenContinuationUser(item.id)) {
           memberUserIDs.push(item.id)
           continue
@@ -834,7 +824,7 @@ export function SessionTurn(
               >
                 {/* 压缩回放锚点：用户内容（原始问题/附件拷贝）已在压缩前的回合展示过，
                     本段隐藏用户消息区域，只渲染其后的回复 */}
-                <Show when={!compactionReplayAnchor()}>
+                <Show when={!compactionContinuationAnchor()}>
                 <Show
                   when={props.shareMode}
                   fallback={<Message message={message()!} parts={parts()} actions={props.actions} onShare={onUserShare()} onCardClick={props.onCardClick} />}
@@ -882,6 +872,7 @@ export function SessionTurn(
                     fallback={
                       <AssistantParts
                         messages={assistantMessages()}
+                        compacted={compacted()}
                         showAssistantCopyPartID={assistantCopyPartID()}
                         turnDurationMs={turnDurationMs()}
                         turnCredits={props.turnCredits}
@@ -895,7 +886,6 @@ export function SessionTurn(
                         onRegenerate={onRegenerate()}
                         onShare={onAssistantShare()}
                         onCardClick={props.onCardClick}
-                        isLocalTestCardDisabled={props.isLocalTestCardDisabled}
                         getParts={props.getParts}
                       />
                     }
@@ -925,6 +915,7 @@ export function SessionTurn(
                       </button>
                       <AssistantParts
                         messages={assistantMessages()}
+                        compacted={compacted()}
                         showAssistantCopyPartID={assistantCopyPartID()}
                         turnDurationMs={turnDurationMs()}
                         turnCredits={props.turnCredits}
@@ -938,7 +929,6 @@ export function SessionTurn(
                         onRegenerate={onRegenerate()}
                         onShare={onAssistantShare()}
                         onCardClick={props.onCardClick}
-                        isLocalTestCardDisabled={props.isLocalTestCardDisabled}
                         getParts={props.getParts}
                       />
                     </div>
@@ -953,6 +943,7 @@ export function SessionTurn(
                       abortReason() === "watchdog-idle-timeout" && onContinue()
                         ? <Tooltip value={i18n.t("ui.message.continue")} placement="top" gutter={4}>
                           <IconButton
+                            data-diag-action="session.continue"
                             icon="play-triangle"
                             size="small"
                             variant="ghost"
@@ -964,6 +955,7 @@ export function SessionTurn(
                         : onRegenerate() && assistantVisible() === 0
                           ? <Tooltip value={i18n.t("ui.message.regenerate")} placement="top" gutter={4}>
                             <IconButton
+                              data-diag-action="session.regenerate"
                               icon="refresh"
                               size="small"
                               variant="ghost"
@@ -1002,26 +994,23 @@ export function SessionTurn(
                     {/* 停滞态：停止 shimmer 动画改为静态文案，明确传达"可能卡住"而非仍在生成 */}
                     <span data-slot="session-turn-thinking-stalled-label">{i18n.t("ui.process.stalled")}</span>
                   </Show>
+                  {/* 非 keyed 的 Show 函数子节点拿到的是 when 表达式的值，此处 && 链求值为布尔，会渲染成 "true" */}
                   <Show when={stalledMinutes() && !props.connectionInterrupted}>
-                    {(minutes) => (
-                      <>
-                        <span data-slot="session-turn-thinking-separator" aria-hidden="true" />
-                        <span
-                          data-slot="session-turn-thinking-stalled-hint"
-                          title={i18n.t("ui.process.stalled.hint", { minutes: minutes() })}
-                        >
-                          {i18n.t("ui.process.stalled.hint", { minutes: minutes() })}
-                        </span>
-                      </>
-                    )}
+                    <>
+                      <span data-slot="session-turn-thinking-separator" aria-hidden="true" />
+                      <span
+                        data-slot="session-turn-thinking-stalled-hint"
+                        title={i18n.t("ui.process.stalled.hint", { minutes: stalledMinutes()! })}
+                      >
+                        {i18n.t("ui.process.stalled.hint", { minutes: stalledMinutes()! })}
+                      </span>
+                    </>
                   </Show>
                   <Show when={thinkingDuration() && !compacting()}>
-                    {(d) => (
-                      <>
-                        {/* <span data-slot="session-turn-thinking-separator" aria-hidden="true" /> */}
-                        <span data-slot="session-turn-thinking-duration" aria-hidden="true">{d()}</span>
-                      </>
-                    )}
+                    <>
+                      {/* <span data-slot="session-turn-thinking-separator" aria-hidden="true" /> */}
+                      <span data-slot="session-turn-thinking-duration" aria-hidden="true">{thinkingDuration()}</span>
+                    </>
                   </Show>
                   <Show when={reasoningSummary()}>
                     {(summary) => (
@@ -1038,7 +1027,7 @@ export function SessionTurn(
                     <button
                       type="button"
                       data-slot="session-turn-stalled-refresh"
-                      class="flex shrink-0 cursor-pointer items-center gap-1 text-[12px] font-[500] text-[var(--primary-600)] hover:opacity-80"
+                      class="flex shrink-0 cursor-pointer items-center gap-1 text-[calc(12px*var(--ui-font-scale,1))] font-[500] text-text-interactive-base hover:opacity-80"
                       onClick={() => props.onRefreshStatus?.()}
                     >
                       <Icon name="refresh" class="size-3" />
@@ -1047,7 +1036,20 @@ export function SessionTurn(
                   </Show>
                 </div>
               </Show>
-              <SessionRetry status={status()} show={active()} />
+              <SessionRetry
+                status={status()}
+                show={active()}
+                onCancel={
+                  props.actions?.abortRetry
+                    ? () => props.actions!.abortRetry!({ sessionID: props.sessionID, messageID: props.messageID })
+                    : undefined
+                }
+                onRetryNow={
+                  props.actions?.retryNow
+                    ? () => props.actions!.retryNow!({ sessionID: props.sessionID, messageID: props.messageID })
+                    : undefined
+                }
+              />
               <Show when={edited() > 0 && !working() && (props.showSessionDiffs ?? false)}>
                 <div
                   data-slot="session-turn-diffs"
@@ -1097,7 +1099,9 @@ export function SessionTurn(
                     >
                       <For each={visible()}>
                         {(diff) => {
-                          const view = normalize(diff)
+                          // 不能在行创建时一次性解析：<For> 按对象身份复用行，而 summary.diffs 的对象
+                          // 会被 reconcile 原地改写成别的文件或新版本。展开时再解析，并随对象内容重算。
+                          const view = () => normalize(diff)
                           const active = createMemo(() => expanded().includes(diff.file))
                           const [shown, setShown] = createSignal(false)
 
@@ -1191,7 +1195,7 @@ export function SessionTurn(
                               <Accordion.Content>
                                 <Show when={shown()}>
                                   <div data-slot="session-turn-diff-view" data-scrollable>
-                                    <Dynamic component={fileComponent} mode="diff" fileDiff={view.fileDiff} />
+                                    <Dynamic component={fileComponent} mode="diff" fileDiff={view().fileDiff} />
                                   </div>
                                 </Show>
                               </Accordion.Content>
@@ -1212,22 +1216,34 @@ export function SessionTurn(
                 </div>
               </Show>
               <Show when={error()}>
-                {isMaasError() ? (
-                  <MaasErrorBanner
-                    label={maasErrorLabel()}
-                    details={maasErrorDetails()}
-                    onRetry={onContinue()}
-                  />
+                {errorMessage()?.agent === "compaction" ? (
+                  <Card variant="error" class="error-card">
+                    <div>{i18n.t("session.errorBanner.compactionFailed")}</div>
+                    <div class="break-words">{errorText()}</div>
+                  </Card>
+                ) : isOpencodeError() ? (
+                  <Card variant="error" class="error-card">
+                    {i18n.t("session.errorBanner.modelUnavailable")}
+                  </Card>
+                ) : isMaasError() ? (
+                  isFallbackLabel() ? (
+                    <div data-slot="session-turn-error-fallback" class="session-turn-error-fallback">
+                      {maasErrorLabel()}
+                    </div>
+                  ) : (
+                    <MaasErrorBanner
+                      label={maasErrorLabel()}
+                      onRetry={onContinue()}
+                    />
+                  )
                 ) : isStreamTerminated() ? (
                   <MaasErrorBanner
                     label={i18n.t("session.errorBanner.streamTerminated")}
-                    details={errorText()}
                     onRetry={onContinue()}
-                    showDetails={false}
                   />
                 ) : (
                   <Card variant="error" class="error-card">
-                    {errorText()}
+                    {translateErrorText(i18n, errorText())}
                   </Card>
                 )}
               </Show>
@@ -1242,14 +1258,9 @@ export function SessionTurn(
 
 function MaasErrorBanner(props: {
   label: string
-  details: string
   onRetry: (() => void) | undefined
-  showDetails?: boolean
 }) {
   const i18n = useI18n()
-  const [expanded, setExpanded] = createSignal(false)
-  const showDetails = () => props.showDetails !== false
-
   return (
     <Card variant="error" class="error-card">
       <div class="session-turn-error-banner">
@@ -1258,17 +1269,6 @@ function MaasErrorBanner(props: {
           <span>{props.label}</span>
         </div>
         <div class="session-turn-error-banner-actions">
-          <Show when={showDetails()}>
-            <button
-              type="button"
-              class="session-turn-error-banner-action"
-              onClick={() => setExpanded(!expanded())}
-            >
-              {expanded()
-                ? i18n.t("session.errorBanner.showLess")
-                : i18n.t("session.errorBanner.viewDetails")}
-            </button>
-          </Show>
           <Show when={props.onRetry}>
             <button
               type="button"
@@ -1280,9 +1280,6 @@ function MaasErrorBanner(props: {
           </Show>
         </div>
       </div>
-      <Show when={showDetails() && expanded()}>
-        <pre class="session-turn-error-banner-details">{props.details}</pre>
-      </Show>
     </Card>
   )
 }

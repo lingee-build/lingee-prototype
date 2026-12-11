@@ -140,14 +140,21 @@ export function SessionTodoDock(props: {
         <div
           ref={headerRef}
           data-action="session-todo-toggle"
-          class="flex items-center gap-1.5 overflow-visible cursor-pointer select-none"
+          class="flex items-center gap-1.5 overflow-visible cursor-pointer select-none session-todo-header"
           tabIndex={0}
           role="button"
           aria-expanded={!store.collapsed}
           aria-label={store.collapsed ? props.expandLabel : props.collapseLabel}
           title={store.collapsed ? props.expandLabel : props.collapseLabel}
+          onClick={toggle}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault()
+              toggle()
+            }
+          }}
         >
-          <p class="text-[16px] leading-[24px] font-[500] text-[var(--todo-docker-title)] shrink-0">
+          <p class="text-[calc(16px*var(--ui-font-scale))] leading-[calc(24px*var(--ui-font-scale))] font-[500] text-[var(--todo-docker-title)] shrink-0">
             {language.t("session.todo.title")}
           </p>
           {showInline() && store.collapsed && preview() && (
@@ -180,23 +187,17 @@ export function SessionTodoDock(props: {
                   </span>
                 </span>
               )}
-              <span class="text-[14px] leading-[22px] text-[var(--text-base)] truncate">
+              <span class="text-[calc(14px*var(--ui-font-scale))] leading-[calc(22px*var(--ui-font-scale))] text-[var(--text-base)] truncate" title={preview()}>
                 {preview()}
               </span>
             </div>
           )}
-          <p class="text-[16px] leading-[24px] font-[400] text-[var(--todo-docker-num)] ml-auto shrink-0">
+          <p class="text-[calc(16px*var(--ui-font-scale))] leading-[calc(24px*var(--ui-font-scale))] font-[400] text-[var(--todo-docker-num)] ml-auto shrink-0">
             <AnimatedNumber value={done() + inProgress()} />/<AnimatedNumber value={total()} />
           </p>
-          <button
+          <span
+            aria-hidden="true"
             class="flex items-center justify-center ml-1.5 w-7 h-7 text-[var(--neutral-600)] hover:bg-[var(--icon-bg-hover)] active:text-[var(--neutral-900)] cursor-pointer rounded-[8px]"
-            onClick={toggle}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault()
-                toggle()
-              }
-            }}
           >
             {store.collapsed
               ? <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -206,7 +207,7 @@ export function SessionTodoDock(props: {
                 <path d="M6.96285 9.42778C7.53562 8.85501 8.4643 8.85501 9.03707 9.42778L12.8047 13.1954C13.0649 13.4557 13.065 13.8778 12.8047 14.1381C12.5444 14.3984 12.1223 14.3983 11.862 14.1381L8.09436 10.3705C8.04229 10.3184 7.95763 10.3184 7.90556 10.3705L4.13797 14.1381C3.87766 14.3984 3.45561 14.3983 3.19526 14.1381C2.93492 13.8777 2.93494 13.4557 3.19526 13.1954L6.96285 9.42778ZM11.862 1.86201C12.1223 1.60166 12.5443 1.60166 12.8047 1.86201C13.0649 2.12237 13.065 2.5444 12.8047 2.80472L9.03707 6.57231C8.46434 7.14504 7.53563 7.14498 6.96285 6.57231L3.19526 2.80472C2.93491 2.54437 2.93491 2.12236 3.19526 1.86201C3.45561 1.60166 3.87762 1.60166 4.13797 1.86201L7.90556 5.6296C7.95764 5.68157 8.04233 5.68163 8.09436 5.6296L11.862 1.86201Z" fill="currentColor" />
               </svg>
             }
-          </button>
+          </span>
         </div>
 
         <div
@@ -250,87 +251,95 @@ function TodoList(props: { todos: Todo[] }) {
         }}
       >
         <Index each={props.todos}>
-          {(todo, index) => (
-            <div
-              class="session-todo-item"
-              data-in-progress={todo().status === "in_progress" ? "" : undefined}
-              data-state={todo().status}
-              style={{
-                transition: "opacity 220ms var(--tool-motion-ease, cubic-bezier(0.22, 1, 0.36, 1))",
-                opacity: todo().status === "pending" ? "0.94" : "1",
-              }}
-            >
-              <span class="session-todo-item-num" aria-hidden="true">
-                {todo().status === "completed" ? (
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="10"
-                    height="9"
-                    viewBox="0 0 10 9"
-                    fill="none"
-                    class="session-todo-item-check"
-                  >
-                    <path
-                      d="M8.64743 0.407045C8.92824 0.598505 9.00067 0.981352 8.80921 1.26216L4.19383 8.03137C4.09061 8.18277 3.92528 8.2803 3.74284 8.2974C3.56039 8.31451 3.37982 8.24942 3.25025 8.11985L0.481023 5.35062C0.240701 5.1103 0.240701 4.72066 0.481023 4.48034C0.721345 4.24002 1.11098 4.24002 1.35131 4.48034L3.59535 6.72438L7.79232 0.568824C7.98378 0.288016 8.36662 0.215586 8.64743 0.407045Z"
-                      fill="currentColor"
-                    />
-                    <path
-                      d="M7.66797 0.484619C7.90606 0.135423 8.38221 0.0454684 8.73145 0.283447C9.08069 0.521568 9.1717 0.997672 8.93359 1.34692L4.31738 8.11548C4.189 8.30378 3.98374 8.42525 3.75684 8.44653C3.52999 8.4678 3.30568 8.3869 3.14453 8.22583L0.375 5.4563C0.076273 5.15738 0.0761573 4.67311 0.375 4.37427C0.673845 4.07545 1.15812 4.07555 1.45703 4.37427L3.57324 6.49048L7.66797 0.484619Z"
-                      stroke="currentColor"
-                      stroke-width="0.3"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                  </svg>
-                ) : (
-                  <span>{index + 1}</span>
-                )}
-                {todo().status === "in_progress" ? (
-                  <span class="session-todo-item-spinner">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 13 13" fill="none">
-                      <path
-                        d="M12.5 12.5C12.5 5.87258 7.12742 0.5 0.5 0.5"
-                        stroke="url(#sessionTodoSpinnerGradient)"
-                        stroke-width="0.5"
-                        stroke-linecap="round"
-                      />
-                      <defs>
-                        <linearGradient
-                          id="sessionTodoSpinnerGradient"
-                          x1="0.5"
-                          y1="0.5"
-                          x2="12.5"
-                          y2="12.5"
-                          gradientUnits="userSpaceOnUse"
-                        >
-                          <stop stop-color="var(--todo-docker-progress)" stop-opacity="0" />
-                          <stop offset="1" stop-color="var(--todo-docker-progress)" />
-                        </linearGradient>
-                      </defs>
-                    </svg>
-                  </span>
-                ) : null}
-              </span>
-              <TextStrikethrough
-                active={todo().status === "cancelled"}
-                text={todo().content}
-                class="text-[14px] leading-[22px] font-[400] min-w-0 break-words "
-                style={{
-                  "line-height": "var(--line-height-normal)",
-                  transition:
-                    "color 220ms var(--tool-motion-ease, cubic-bezier(0.22, 1, 0.36, 1)), opacity 220ms var(--tool-motion-ease, cubic-bezier(0.22, 1, 0.36, 1))",
-                  color:
-                    todo().status === "completed"
-                      ? "var(--todo-docker-text-done)"
-                      : todo().status === "cancelled"
-                        ? "var(--text-weak)"
-                      : "var(--text-strong)",
-                  opacity: todo().status === "pending" ? "0.92" : "1",
-                }}
-              />
-            </div>
-          )}
+          {(todo, index) => <TodoItem todo={todo()} index={index} />}
         </Index>
+      </div>
+    </div>
+  )
+}
+
+function TodoItem(props: { todo: Todo; index: number }) {
+  const todo = () => props.todo
+
+  return (
+    <div
+      class="session-todo-item"
+      data-in-progress={todo().status === "in_progress" ? "" : undefined}
+      data-state={todo().status}
+      style={{
+        transition: "opacity 220ms var(--tool-motion-ease, cubic-bezier(0.22, 1, 0.36, 1))",
+        opacity: todo().status === "pending" ? "0.94" : "1",
+      }}
+    >
+      <span class="session-todo-item-num" aria-hidden="true">
+        {todo().status === "completed" ? (
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="10"
+            height="9"
+            viewBox="0 0 10 9"
+            fill="none"
+            class="session-todo-item-check"
+          >
+            <path
+              d="M8.64743 0.407045C8.92824 0.598505 9.00067 0.981352 8.80921 1.26216L4.19383 8.03137C4.09061 8.18277 3.92528 8.2803 3.74284 8.2974C3.56039 8.31451 3.37982 8.24942 3.25025 8.11985L0.481023 5.35062C0.240701 5.1103 0.240701 4.72066 0.481023 4.48034C0.721345 4.24002 1.11098 4.24002 1.35131 4.48034L3.59535 6.72438L7.79232 0.568824C7.98378 0.288016 8.36662 0.215586 8.64743 0.407045Z"
+              fill="currentColor"
+            />
+            <path
+              d="M7.66797 0.484619C7.90606 0.135423 8.38221 0.0454684 8.73145 0.283447C9.08069 0.521568 9.1717 0.997672 8.93359 1.34692L4.31738 8.11548C4.189 8.30378 3.98374 8.42525 3.75684 8.44653C3.52999 8.4678 3.30568 8.3869 3.14453 8.22583L0.375 5.4563C0.076273 5.15738 0.0761573 4.67311 0.375 4.37427C0.673845 4.07545 1.15812 4.07555 1.45703 4.37427L3.57324 6.49048L7.66797 0.484619Z"
+              stroke="currentColor"
+              stroke-width="0.3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        ) : (
+          <span>{props.index + 1}</span>
+        )}
+        {todo().status === "in_progress" ? (
+          <span class="session-todo-item-spinner">
+            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 13 13" fill="none">
+              <path
+                d="M12.5 12.5C12.5 5.87258 7.12742 0.5 0.5 0.5"
+                stroke="url(#sessionTodoSpinnerGradient)"
+                stroke-width="0.5"
+                stroke-linecap="round"
+              />
+              <defs>
+                <linearGradient
+                  id="sessionTodoSpinnerGradient"
+                  x1="0.5"
+                  y1="0.5"
+                  x2="12.5"
+                  y2="12.5"
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop stop-color="var(--todo-docker-progress)" stop-opacity="0" />
+                  <stop offset="1" stop-color="var(--todo-docker-progress)" />
+                </linearGradient>
+              </defs>
+            </svg>
+          </span>
+        ) : null}
+      </span>
+      <div class="session-todo-item-text">
+        <TextStrikethrough
+          active={todo().status === "cancelled"}
+          text={todo().content}
+          class="text-[calc(14px*var(--ui-font-scale))] leading-[calc(22px*var(--ui-font-scale))] font-[400] min-w-0 break-words "
+          style={{
+            "line-height": "var(--line-height-normal)",
+            transition:
+              "color 220ms var(--tool-motion-ease, cubic-bezier(0.22, 1, 0.36, 1)), opacity 220ms var(--tool-motion-ease, cubic-bezier(0.22, 1, 0.36, 1))",
+            color:
+              todo().status === "completed"
+                ? "var(--todo-docker-text-done)"
+                : todo().status === "cancelled"
+                  ? "var(--text-weak)"
+                : "var(--text-strong)",
+            opacity: todo().status === "pending" ? "0.92" : "1",
+          }}
+        />
       </div>
     </div>
   )

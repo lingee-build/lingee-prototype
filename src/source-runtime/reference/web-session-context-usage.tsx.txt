@@ -7,21 +7,14 @@ import { Button } from "@kcode/ui/button"
 
 import { useFile } from "@/context/file"
 import { useLayout } from "@/context/layout"
-import type { Message, Part, UserMessage } from "@opencode-ai/sdk/v2/client"
-import { useSync } from "@/context/sync"
 import { useLanguage } from "@/context/language"
-import { useProviders } from "@/hooks/use-providers"
-import { useModels } from "@/context/models"
 import { useCommand } from "@/context/command"
-import { useLocal } from "@/context/local"
-import { getSessionContextMetrics } from "@/components/session/session-context-metrics"
 import {
-  estimateSessionContextBreakdown,
-  DEFAULT_SYSTEM_PROMPT_CHARS,
   SESSION_CONTEXT_BREAKDOWN_COLOR,
   SESSION_CONTEXT_BREAKDOWN_TRACK,
   type SessionContextBreakdownKey,
 } from "@/components/session/session-context-breakdown"
+import { createSessionContextUsage } from "@/components/session/use-session-context-usage"
 import { useSessionLayout } from "@/pages/session/session-layout"
 import { createSessionTabs } from "@/pages/session/helpers"
 import { hidePreviewBrowserDock } from "@/pages/session/preview-controller"
@@ -48,14 +41,10 @@ function openSessionContext(args: {
 }
 
 export function SessionContextUsage(props: SessionContextUsageProps) {
-  const sync = useSync()
   const file = useFile()
   const layout = useLayout()
   const language = useLanguage()
-  const providers = useProviders()
-  const models = useModels()
   const command = useCommand()
-  const local = useLocal()
   const { params, tabs, view } = useSessionLayout()
 
   const variant = createMemo(() => props.variant ?? "button")
@@ -64,42 +53,10 @@ export function SessionContextUsage(props: SessionContextUsageProps) {
     pathFromTab: file.pathFromTab,
     normalizeTab: (tab) => (tab.startsWith("file://") ? file.tab(tab) : tab),
   })
-  const messages = createMemo(() => (params.id ? ((sync.data.message[params.id] ?? []) as Message[]) : []))
 
-  const metrics = createMemo(() => {
-    const current = local.model.current() ?? undefined
-    // 直接读 limitOverrides signal（getEffective 内部读 signal，建立响应式依赖），绕过 enrichedProviders memo
-    const customLimit = current ? models.limitOverrides.getEffective(current.lingeeModelId ?? current.id, (current as { capability?: unknown }).capability) : undefined
-    return getSessionContextMetrics(messages(), models.enrichedProviders(), (key) => language.t(key as Parameters<typeof language.t>[0]), current, customLimit)
-  })
-  const context = createMemo(() => metrics().context)
+  // 与上下文详情页共用同一份计算源：两处占比、总量、breakdown 完全一致
+  const { metrics, context, breakdown } = createSessionContextUsage(() => params.id)
   const compactDisabled = createMemo(() => command.options.find((item) => item.id === "session.compact")?.disabled ?? true)
-  const systemPrompt = createMemo(() => {
-    const message = messages()
-      .filter((item): item is UserMessage => item.role === "user")
-      .reverse()
-      .find((item) => !!item.system?.trim())
-    return message?.system?.trim()
-  })
-  const systemPromptChars = createMemo(() => {
-    const message = messages()
-      .filter((item): item is UserMessage => item.role === "user")
-      .at(-1)
-    if (!message) return 0
-    const agentPrompt = sync.data.agent.find((item) => item.name === message.agent)?.prompt?.trim()
-    return (agentPrompt?.length ?? DEFAULT_SYSTEM_PROMPT_CHARS) + (message.system?.trim().length ?? 0)
-  })
-  const breakdown = createMemo(() => {
-    const input = context()?.input
-    if (!input) return []
-    return estimateSessionContextBreakdown({
-      messages: messages(),
-      parts: sync.data.part as Record<string, Part[] | undefined>,
-      input,
-      systemPrompt: systemPrompt(),
-      systemPromptChars: systemPromptChars(),
-    })
-  })
   const breakdownLabel = (key: SessionContextBreakdownKey) => {
     if (key === "system") return language.t("context.systemPrompt.title")
     if (key === "systemTool") return language.t("context.breakdown.systemTool")
@@ -144,7 +101,7 @@ export function SessionContextUsage(props: SessionContextUsageProps) {
         fallback={
           <div class="w-[224px]" style={{ color: "var(--text-strong)" }}>
             <div class="flex items-center justify-between gap-3">
-              <span class="text-[14px] leading-[22px]">{language.t("context.usage.empty")}</span>
+              <span class="text-[calc(14px*var(--ui-font-scale))] leading-[calc(22px*var(--ui-font-scale))]">{language.t("context.usage.empty")}</span>
             </div>
           </div>
         }
@@ -153,12 +110,12 @@ export function SessionContextUsage(props: SessionContextUsageProps) {
           <div class="flex flex-col gap-3 w-[248px]" style={{ color: "var(--text-strong)" }}>
             <div class="flex flex-col gap-2">
               <div class="flex items-baseline justify-between gap-3">
-                <span class="text-[14px] font-medium leading-5 truncate" title={language.t("context.usage.contextLabel")}>
+                <span class="text-[calc(14px*var(--ui-font-scale))] font-medium leading-5 truncate" title={language.t("context.usage.contextLabel")}>
                   {language.t("context.usage.contextLabel")}
                 </span>
                 <div class="flex items-baseline gap-1 shrink-0 tabular-nums">
-                  <span class="text-[16px] font-semibold">{ctx().usage ?? 0}%</span>
-                  <span class="text-[11px]" style={{ color: "var(--text-weak)" }}>
+                  <span class="text-[calc(16px*var(--ui-font-scale))] font-semibold">{ctx().usage ?? 0}%</span>
+                  <span class="text-[calc(11px*var(--ui-font-scale))]" style={{ color: "var(--text-weak)" }}>
                     {language.t("context.usage.used")}
                   </span>
                 </div>
@@ -184,7 +141,7 @@ export function SessionContextUsage(props: SessionContextUsageProps) {
                   </For>
                 </div>
               </div>
-              <div class="flex items-center justify-between text-[11px] leading-4" style={{ color: "var(--text-weak)" }}>
+              <div class="flex items-center justify-between text-[calc(11px*var(--ui-font-scale))] leading-4" style={{ color: "var(--text-weak)" }}>
                 <span>{language.t("context.usage.breakdownLabel")}</span>
                 <span class="tabular-nums">
                   {formatThousands(ctx().total)} / {formatThousands(ctx().limit)}
@@ -195,7 +152,7 @@ export function SessionContextUsage(props: SessionContextUsageProps) {
               <div class="flex flex-col gap-2">
                 <For each={breakdown()}>
                   {(segment) => (
-                    <div class="flex items-center justify-between gap-3 text-[12px] leading-4">
+                    <div class="flex items-center justify-between gap-3 text-[calc(12px*var(--ui-font-scale))] leading-4">
                       <div class="flex items-center gap-2 min-w-0">
                         <span
                           class="size-2 rounded-full shrink-0"
@@ -212,7 +169,7 @@ export function SessionContextUsage(props: SessionContextUsageProps) {
               </div>
             </Show>
             <div
-              class="flex items-center justify-between gap-3 border-t pt-3 text-[12px] leading-4"
+              class="flex items-center justify-between gap-3 border-t pt-3 text-[calc(12px*var(--ui-font-scale))] leading-4"
               style={{ "border-color": "var(--border-weak-base)" }}
             >
               <span class="truncate" title={language.t("context.usage.averageCacheHitRate")}>

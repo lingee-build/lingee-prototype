@@ -4,7 +4,6 @@ import { Dynamic } from "solid-js/web"
 import { useI18n, type UiI18nKey } from "../context/i18n"
 import { useRenderCardSlots } from "../context/render-card-slots"
 import { SKILL_RECOVERY_KIND } from "./skill-recovery"
-import { Icon } from "./icon"
 import { TextShimmer } from "./text-shimmer"
 import { renderCardIcons } from "../assets/render-card-icons"
 import { pickAvatar } from "../assets/avatars"
@@ -67,7 +66,6 @@ function ArrowIcon() {
 export function RenderCard(props: {
   kind: string
   config: Record<string, string>
-  localTestDisabled?: boolean
   disabled?: boolean
   onCardClick?: (kind: string, config: Record<string, string>) => unknown
 }) {
@@ -78,13 +76,14 @@ export function RenderCard(props: {
 
   // 宿主为该 kind 提供了渲染组件时交给宿主（技能恢复卡的「重新准备」要经宿主的发送链路发出消息）。
   const slot = useRenderCardSlots()[props.kind]
-  if (slot) return <Dynamic component={slot} kind={props.kind} config={props.config} />
+  if (slot) return <Dynamic component={slot} kind={props.kind} config={props.config} disabled={props.disabled} />
   // 没有宿主处理器时不出恢复卡，保留工具原有的文字输出。
   if (props.kind === SKILL_RECOVERY_KIND) return null
 
   const i18n = useI18n()
   const desc = () => props.config.desc || props.config.description || i18n.t(DESC_KEYS[props.kind] ?? DESC_KEYS.kdform!)
   const url = () => props.config.url ?? ""
+  const version = () => ["kd-digital-employee", "kd-expert-team"].includes(props.kind) ? props.config.version?.replace(/^v/i, "") : undefined
 
   const isPreview = props.kind === "kdapp-artifact" && props.config.phase === "preview"
 
@@ -116,7 +115,6 @@ export function RenderCard(props: {
       hasPlugins: !!props.config.plugins,
       hasApi: !!props.config.api,
       disabled: props.disabled,
-      localTestDisabled: props.localTestDisabled,
       isPreview,
       hasOnCardClick: !!props.onCardClick,
     })
@@ -195,8 +193,11 @@ export function RenderCard(props: {
         <CardIcon kind={props.kind} />
       </div>
       <div data-slot="render-card-body">
-        <span data-slot="render-card-title">{props.config.title ?? props.config.displayName ?? ""}</span>
-        <span data-slot="render-card-desc">{desc()}</span>
+        <div data-slot="render-card-heading">
+          <span data-slot="render-card-title" title={props.config.title ?? props.config.displayName ?? ""}>{props.config.title ?? props.config.displayName ?? ""}</span>
+          <Show when={version()}>{(value) => <span data-slot="render-card-version" title={`v${value()}`}>v{value()}</span>}</Show>
+        </div>
+        <span data-slot="render-card-desc" title={desc()}>{desc()}</span>
       </div>
       <Show when={props.kind === "kdapp"}>
         <span
@@ -239,22 +240,6 @@ export function RenderCard(props: {
           }}
         >
           {i18n.t("ui.renderCard.previewStart")}
-        </span>
-      </Show>
-      <Show when={props.kind === "ai-partner" || props.kind === "kdskill"}>
-        <span
-          data-slot="render-card-local-test"
-          data-disabled={props.localTestDisabled ? "" : undefined}
-          aria-disabled={props.localTestDisabled ? "true" : undefined}
-          onClick={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            if (props.localTestDisabled) return
-            props.onCardClick?.(`${props.kind}-local-test`, props.config)
-          }}
-        >
-          <Icon name="monitor" size="small" />
-          {i18n.t("ui.renderCard.localTest")}
         </span>
       </Show>
       <Show when={!isPreview}>

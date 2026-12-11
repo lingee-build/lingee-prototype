@@ -53,7 +53,7 @@
 [data-component="dock-prompt"][data-kind="permission"] [data-slot="permission-hint"] {
   color: var(--neutral-700, rgba(0, 0, 0, 0.94));
   font-family: "PingFang SC";
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 400;
   line-height: normal;
   padding-left: 6px;
@@ -98,9 +98,9 @@
   padding: 8px 12px;
   border-radius: 8px;
   color: var(--neutral-600, rgba(0, 0, 0, 0.64));
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -119,9 +119,9 @@
   background: none;
   color: var(--Buttons-Secondary-Text-Color-1, #007aff);
   font-family: "PingFang SC";
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 500;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale));
   box-shadow: none;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -140,15 +140,245 @@
   background: var(--primary-600, #495dff);
   color: #fff;
   font-family: "PingFang SC";
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 500;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale));
   box-shadow: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   display: block;
   text-align: center;
+}
+
+
+/* Sandbox elevations use a compact card within the existing permission dock. */
+[data-component="dock-prompt"][data-kind="permission"]:has([data-slot="sandbox-approval-header"]) {
+  width: 648px;
+  max-width: 100%;
+  max-height: none;
+  margin-inline: auto;
+  padding: 22px 24px 20px;
+  border: 1px solid var(--border-weak-base);
+  border-radius: 16px;
+  background: var(--surface-base);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-family-sans);
+  font-size: calc(13px * var(--ui-font-scale));
+  line-height: calc(22px * var(--ui-font-scale));
+
+  [data-slot="permission-body"] {
+    gap: 6px;
+    overflow: visible;
+  }
+
+  [data-slot="permission-content"],
+  [data-slot="sandbox-approval-content"] {
+    min-width: 0;
+  }
+
+  [data-slot="sandbox-approval-header"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 12px;
+  }
+
+  [data-slot="sandbox-approval-label"] {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  [data-slot="sandbox-approval-status"] {
+    max-width: 100%;
+    margin-top: 4px;
+    padding: 1px 7px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--icon-warning-base) 16%, var(--surface-base));
+    color: var(--text-strong);
+    font-size: calc(11px * var(--ui-font-scale));
+    line-height: calc(18px * var(--ui-font-scale));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  [data-slot="sandbox-approval-title"] {
+    max-width: 100%;
+    margin: 0;
+    font-size: calc(18px * var(--ui-font-scale));
+    font-weight: 600;
+    line-height: calc(28px * var(--ui-font-scale));
+    overflow-wrap: anywhere;
+  }
+
+  [data-slot="sandbox-approval-reason"] {
+    margin: 0;
+    color: var(--text-weak);
+    overflow-wrap: anywhere;
+  }
+
+  [data-slot="sandbox-approval-operation"] {
+    min-width: 0;
+    margin-top: 16px;
+    padding: 11px 13px;
+    border-radius: 8px;
+    background: var(--surface-raised-base);
+  }
+
+  [data-slot="sandbox-approval-label"] {
+    margin-bottom: 4px;
+    color: var(--text-weak);
+    font-size: calc(11px * var(--ui-font-scale));
+    line-height: calc(18px * var(--ui-font-scale));
+  }
+
+  [data-slot="sandbox-approval-operation-header"] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+
+    [data-slot="sandbox-approval-label"] {
+      min-width: 0;
+      margin-bottom: 0;
+    }
+  }
+
+  [data-slot="sandbox-approval-copy"] {
+    flex-shrink: 0;
+    height: 28px;
+    padding: 2px 6px;
+    color: var(--text-interactive-base);
+    font-size: calc(12px * var(--ui-font-scale));
+    line-height: calc(20px * var(--ui-font-scale));
+  }
+
+  [data-slot="sandbox-approval-targets"] {
+    overflow: hidden;
+    scrollbar-gutter: stable;
+
+    &[data-expanded="true"] {
+      height: 160px;
+      overflow-y: auto;
+
+      [data-slot="sandbox-approval-code"] {
+        display: block;
+        -webkit-line-clamp: unset;
+        max-height: none;
+      }
+    }
+  }
+
+  [data-slot="sandbox-approval-code"] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    min-width: 0;
+    max-height: 60px;
+    padding: 0;
+    background: none;
+    color: var(--text-strong);
+    font-family: var(--font-family-mono);
+    font-size: calc(12px * var(--ui-font-scale));
+    line-height: calc(20px * var(--ui-font-scale));
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: hidden;
+    user-select: text;
+  }
+
+  [data-slot="sandbox-approval-operation-actions"] {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 6px;
+  }
+
+  [data-slot="sandbox-approval-toggle"] {
+    height: auto;
+    min-height: 28px;
+    padding: 2px 0 2px 8px;
+    color: var(--text-interactive-base);
+    font-size: calc(12px * var(--ui-font-scale));
+    line-height: calc(20px * var(--ui-font-scale));
+  }
+
+  [data-slot="sandbox-approval-failure"]:not(:first-child) {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-weak-base);
+  }
+
+  [data-slot="sandbox-approval-error"] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    margin: 0;
+    color: var(--text-weak);
+    font-family: var(--font-family-mono);
+    font-size: calc(12px * var(--ui-font-scale));
+    line-height: calc(18px * var(--ui-font-scale));
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow: hidden;
+  }
+
+  [data-slot="sandbox-approval-caution"] {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 12px 0 0;
+    color: var(--icon-warning-base);
+    font-size: calc(12px * var(--ui-font-scale));
+    line-height: calc(20px * var(--ui-font-scale));
+
+    [data-component="icon"] {
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+  }
+
+  [data-slot="permission-footer"] {
+    justify-content: flex-end;
+    padding-top: 18px;
+  }
+
+  [data-slot="permission-footer-actions"] {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+
+    [data-component="button"][data-variant="ghost"] {
+      color: var(--text-base);
+    }
+  }
+
+  [data-slot="sandbox-approval-label"],
+  [data-slot="sandbox-approval-copy"],
+  [data-slot="sandbox-approval-toggle"] {
+    [data-component="icon"] {
+      color: inherit;
+    }
+  }
+
+  @media (max-width: 480px) {
+    padding: 18px;
+
+    [data-slot="sandbox-approval-title"] {
+      font-size: calc(17px * var(--ui-font-scale));
+      line-height: calc(26px * var(--ui-font-scale));
+    }
+  }
+
+  @media (pointer: coarse) {
+    [data-slot="sandbox-approval-copy"],
+    [data-slot="sandbox-approval-toggle"],
+    [data-slot="permission-footer-actions"] [data-component="button"] {
+      height: 44px;
+    }
+  }
 }
 
 
@@ -196,9 +426,9 @@
 
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-header-title"] {
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 24px;
+  line-height: calc(24px * var(--ui-font-scale));
   color: var(--neutral-600, rgba(0, 0, 0, 0.64));
   min-width: 0;
   white-space: normal;
@@ -230,8 +460,8 @@
   background: none;
   border: none;
   padding: 0;
-  font-size: 13px;
-  line-height: 20px;
+  font-size: calc(13px * var(--ui-font-scale));
+  line-height: calc(20px * var(--ui-font-scale));
   color: var(--primary-500, #1890ff);
   cursor: pointer;
   -webkit-user-select: none;
@@ -245,8 +475,8 @@
 
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-context-body"] [data-component="markdown"] {
-  font-size: 14px;
-  line-height: 22px;
+  font-size: calc(14px * var(--ui-font-scale));
+  line-height: calc(22px * var(--ui-font-scale));
   color: var(--neutral-500, rgba(0, 0, 0, 0.45));
 }
 
@@ -257,7 +487,7 @@
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-context-body"] [data-component="markdown"] h4,
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-context-body"] [data-component="markdown"] h5,
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-context-body"] [data-component="markdown"] h6 {
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 600;
   margin: 8px 0 4px;
   color: var(--neutral-600, rgba(0, 0, 0, 0.64));
@@ -291,18 +521,18 @@
 [data-component="dock-prompt"][data-kind="question"]
   [data-slot="question-section"][data-auth="true"]
   [data-slot="question-header-title"] {
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale));
   font-weight: 600;
-  line-height: 24px;
+  line-height: calc(24px * var(--ui-font-scale));
   color: var(--neutral-700, rgba(0, 0, 0, 0.82));
 }
 
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-description"] {
   margin-top: 4px;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 22px;
+  line-height: calc(22px * var(--ui-font-scale));
   color: var(--neutral-600, rgba(0, 0, 0, 0.64));
   min-width: 0;
   white-space: normal;
@@ -323,9 +553,9 @@
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-multi-title"] {
   flex: 1;
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale));
   font-weight: 600;
-  line-height: 24px;
+  line-height: calc(24px * var(--ui-font-scale));
   color: var(--neutral-700, rgba(0, 0, 0, 0.82));
 }
 
@@ -336,18 +566,18 @@
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale));
   font-weight: 600;
-  line-height: 24px;
+  line-height: calc(24px * var(--ui-font-scale));
   color: var(--neutral-600, rgba(0, 0, 0, 0.64));
 }
 
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-progress-count"] {
   min-width: 32px;
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 24px;
+  line-height: calc(24px * var(--ui-font-scale));
   color: var(--neutral-600, rgba(0, 0, 0, 0.64));
   text-align: center;
 }
@@ -408,9 +638,9 @@
 
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-hint"] {
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale));
   color: var(--neutral-500, rgba(0, 0, 0, 0.46));
   min-width: 0;
 }
@@ -600,7 +830,7 @@
   border-radius: 999px;
   background: transparent;
   color: var(--neutral-500, rgba(0, 0, 0, 0.46));
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 500;
   line-height: 1;
   transition:
@@ -625,13 +855,13 @@
 
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="option-label"] {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
-  font-size: 14px;
+  min-width: 0;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 22px;
+  line-height: calc(22px * var(--ui-font-scale));
   color: var(--black-64, #000000A3);
 }
 
@@ -656,6 +886,11 @@
   user-select: text;
   -webkit-user-select: text;
   cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
 }
 
 
@@ -665,19 +900,24 @@
   height: 20px;
   padding: 0 8px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--icon-interactive-base) 28%, transparent);
+  /* longhand：Chromium 114（lingee 宿主 webview）下 border 简写 + var() + color-mix()
+     会把 border-color 错算成 currentColor，描边变成实色边 */
+  border-width: 1px;
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--icon-interactive-base) 28%, transparent);
   background: color-mix(in srgb, var(--icon-interactive-base) 9%, transparent);
   color: var(--icon-interactive-base);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
   font-weight: 500;
-  line-height: 20px;
+  line-height: calc(20px * var(--ui-font-scale));
+  flex-shrink: 0;
 }
 
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="option-description"] {
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   font-weight: 400;
-  line-height: 22px;
+  line-height: calc(22px * var(--ui-font-scale));
   color: var(--black-28, #00000047);
   user-select: text;
   -webkit-user-select: text;
@@ -709,18 +949,6 @@
 /* [data-component="dock-prompt"][data-kind="question"] [data-slot="question-option"][data-custom="true"] [data-slot="question-option-main"] {
   gap: 12px;
 } */
-
-/* 选中带补充输入的选项后，选项下展开的输入区（左对齐选项正文） */
-[data-component="dock-prompt"][data-kind="question"] [data-slot="question-follow-up"] {
-  margin: -4px 2px 10px 44px;
-  padding: 4px 12px;
-  border-radius: 12px;
-  background: var(--neutral-100, rgba(0, 0, 0, 0.04));
-}
-
-[data-component="dock-prompt"][data-kind="question"] [data-slot="question-follow-up"] [data-slot="question-custom-input"] {
-  width: 100%;
-}
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="question-custom-input"] {
   background: transparent;
@@ -833,7 +1061,7 @@
 
 [data-component="dock-prompt"][data-kind="question"] [data-slot="popup-hint"] {
   display: block;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale));
   color: var(--text-weak, #666666);
   margin-bottom: 8px;
   white-space: nowrap;
@@ -859,7 +1087,7 @@
   border-radius: 4px;
   background: var(--surface-base, #ffffff);
   color: var(--text-base, #333333);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale));
   font-weight: 500;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
@@ -971,8 +1199,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: calc(14px * var(--ui-font-scale));
+  line-height: calc(20px * var(--ui-font-scale));
   font-weight: 500;
   letter-spacing: 0;
   flex: 0 0 auto;
@@ -1024,13 +1252,30 @@
 
 
 [data-component="session-todo-dock"] .session-todo-item [data-component="text-strikethrough"] {
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale));
   line-height: 1.55;
 }
 
 
 [data-component="session-todo-dock"] .session-todo-item[data-state="completed"] [data-component="text-strikethrough"] {
   color: var(--text-weaker);
+}
+
+
+/* ── todo item text: selectable ── */
+[data-component="session-todo-dock"] .session-todo-item-text {
+  min-width: 0;
+  flex: 1;
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+
+
+/* Prevent the strikethrough overlay from being included in text selection */
+[data-component="session-todo-dock"] .session-todo-item-text [data-component="text-strikethrough"] > span[aria-hidden="true"] {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 
@@ -1240,6 +1485,12 @@
 }
 
 
+/* commit message 生成按钮：loading 态停止图标旋转，提示正在生成且可点击终止 */
+.commit-msg-spinner {
+  animation: enhance-spin 1s linear infinite;
+}
+
+
 /* ── 提示词增强按钮颜色（亮暗模式自适应）── */
 /* 亮色：black-82；暗色：white-82 —— 与设计稿底栏图标 black 0.82 统一 */
 [data-action="prompt-enhance"] {
@@ -1271,7 +1522,8 @@
 
 /* 增强 shimmer 时保持附件 pill 的原有颜色 */
 .enhance-text-shimmer [data-type="file"],
-.enhance-text-shimmer [data-type="agent"] {
+.enhance-text-shimmer [data-type="agent"],
+.enhance-text-shimmer [data-type="rule"] {
   -webkit-text-fill-color: initial;
   background: none;
 }
@@ -1323,6 +1575,10 @@
   --enhance-btn-disabled: rgba(0, 0, 0, 0.28);
   /* 会话区 Spec 卡片背景:浅色为半透明白,暗黑切换为半透明白色叠加以贴合深色底。 */
   --spec-result-card-bg: rgba(255, 255, 255, 0.82);
+  /* 智能体详情「技能」tab 技能卡片:设计稿为 82% 半透明白玻璃底 + 8% 黑描边(仅浅色稿),
+     暗黑沿用 Spec 卡片的做法改用透明白叠加,描边同步换成透明白以保证可见。 */
+  --expert-skill-card-bg: rgba(255, 255, 255, 0.82);
+  --expert-skill-card-border: rgba(0, 0, 0, 0.08);
 }
 
 
@@ -1335,4 +1591,6 @@
   --enhance-shimmer-overlay: rgba(255, 255, 255, 0.15);
   --enhance-btn-disabled: rgba(255, 255, 255, 0.28);
   --spec-result-card-bg: rgba(255, 255, 255, 0.06);
+  --expert-skill-card-bg: rgba(255, 255, 255, 0.06);
+  --expert-skill-card-border: rgba(255, 255, 255, 0.08);
 }

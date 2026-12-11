@@ -5,6 +5,7 @@ import { agentRepairScenario } from "./agent-repair"
 import { procurementCreateScenario, procurementTestScenario } from "./procurement-create"
 import { procurementArtifacts } from "../procurement-artifacts"
 import { agentCreateScenario } from "./agent-create"
+import { isReconPrompt, isWeeklyPrompt, reconScenario, weeklyScenario } from "./agent-project"
 import { mcpAppCreateScenario } from "./mcp-app-create"
 import { mcpAppLocalTestScenario, isMcpAppLocalTest } from "./mcp-app-local-test"
 import { mcpAppRegularAccessScenario } from "./mcp-app-regular-access"
@@ -52,6 +53,9 @@ export function pickScenario(ctx: ScenarioContext): Scenario {
   const skill = ctx.prompt.match(/^\/(\S+)/)?.[1]
   if (skill && procurementArtifacts.has(skill)) return procurementTestScenario(skill)
   if (/采购.*价格.*(异常|预警)/.test(ctx.prompt)) return procurementCreateScenario(ctx)
+  // 智能体工程化开发（讨论稿原型）：对账走方案驱动，销售周报走直接构建
+  if (isReconPrompt(ctx.prompt)) return reconScenario(ctx)
+  if (isWeeklyPrompt(ctx.prompt)) return weeklyScenario(ctx)
   if (skill === "ai-partner-creator") return agentCreateScenario(ctx)
   if (skill === "mcp-apps-builder") return mcpAppCreateScenario(ctx)
   // 关联了工作流的会话：后续消息都在修改这条工作流的画布

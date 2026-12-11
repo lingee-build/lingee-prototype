@@ -3,14 +3,17 @@ import { createStore } from "solid-js/store"
 import { Icon } from "@kcode/ui/icon"
 import { FileIcon } from "@kcode/ui/file-icon"
 import { Tooltip } from "@kcode/ui/tooltip"
+import { Spinner } from "@kcode/ui/spinner"
 import type { ImageAttachmentPart } from "@/context/prompt"
 import { encodeFilePath } from "@/context/file/path"
 import { useLanguage } from "@/context/language"
+import { runDiagnosticAction } from "@/utils/diagnostics/actions"
 
 type PromptImageAttachmentsProps = {
   attachments: ImageAttachmentPart[]
   onOpen: (attachment: ImageAttachmentPart) => void
   onRemove: (id: string) => void
+  onRetry?: (attachment: ImageAttachmentPart) => Promise<void> | void
   removeLabel: string
 }
 
@@ -28,8 +31,8 @@ const imageRemoveClass =
   "absolute top-1 right-1 size-3.5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
 const fileCardClass =
   "relative group flex items-center gap-1 shrink-0 h-[48px] w-[170px] rounded-[16px] bg-[var(--neutral-50)] px-1 py-2 "
-const fileMetaClass = "h-[18px] leading-[18px] text-[12px] font-normal text-[var(--neutral-400)]"
-const fileTitleClass = "h-4.5 leading-[18px] text-[12px] text-[var(--neutral-700)] truncate"
+const fileMetaClass = "h-[18px] leading-[calc(18px*var(--ui-font-scale))] text-[calc(12px*var(--ui-font-scale))] font-normal text-[var(--neutral-400)]" // theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿
+const fileTitleClass = "h-4.5 leading-[calc(18px*var(--ui-font-scale))] text-[calc(12px*var(--ui-font-scale))] text-[var(--neutral-700)] truncate" // theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿
 
 const binaryBytes = (value: string) => {
   const idx = value.indexOf(",")
@@ -107,6 +110,48 @@ export const PromptImageAttachments: Component<PromptImageAttachmentsProps> = (p
             {(attachment) => {
               const size = () => humanSize(attachment.fileSize ?? binaryBytes(attachment.dataUrl))
               const ext = () => fileExt(attachment.filename)
+              if (attachment.pending) {
+                return (
+                  <Tooltip value={attachment.filename} placement="top" contentClass="break-all">
+                    <div class={fileCardClass}>
+                      <Spinner class="size-4 shrink-0 text-[var(--neutral-400)]" />
+                      <div class="min-w-0 flex-1">
+                        <div class={fileTitleClass}>{attachment.filename}</div>
+                      </div>
+                    </div>
+                  </Tooltip>
+                )
+              }
+              if (attachment.failed) {
+                return (
+                  <Tooltip value={attachment.downloadError || attachment.filename} placement="top" contentClass="break-all">
+                    <div class={fileCardClass}>
+                      <Icon name="warning-circle" class="size-4 shrink-0 text-[var(--neutral-400)]" />
+                      <div class="min-w-0 flex-1">
+                        <div class={fileTitleClass}>{attachment.filename}</div>
+                        <div class={fileMetaClass}>{language.t("prompt.tools.artifactDownloadFailed")}</div>
+                      </div>
+                      <button
+                        type="button"
+                        data-diag-action="prompt.attachment.retry"
+                        onClick={(event) => runDiagnosticAction(event, { action: "prompt.attachment.retry" }, () => props.onRetry?.(attachment))}
+                        class="size-5 shrink-0 rounded-full flex items-center justify-center cursor-pointer hover:bg-[var(--neutral-100)]"
+                        aria-label={language.t("prompt.tools.artifactRetry")}
+                      >
+                        <Icon name="refresh" class="size-3.5" size="small" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => props.onRemove(attachment.id)}
+                        class="size-5 shrink-0 rounded-full flex items-center justify-center cursor-pointer hover:bg-[var(--neutral-100)]"
+                        aria-label={props.removeLabel}
+                      >
+                        <Icon name="remove-file" class="size-3.5" size="small" />
+                      </button>
+                    </div>
+                  </Tooltip>
+                )
+              }
               return (
                 <Tooltip value={attachment.filename} placement="top" contentClass="break-all">
                   <Show

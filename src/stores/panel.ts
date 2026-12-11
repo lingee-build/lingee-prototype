@@ -4,7 +4,7 @@ export type PreviewView = "review" | "fileTree" | "wiki" | "drawer"
 
 /** 右侧面板里打开的「产物抽屉」：技能预览 / 智能体配置 / 业务组件详情 / 工作流画布 */
 export interface DrawerTarget {
-  kind: "kdskill" | "agentConfig" | "kdapp-artifact" | "workflow"
+  kind: "kdskill" | "agentConfig" | "kdapp-artifact" | "workflow" | "agentProject"
   id: string
   title: string
 }

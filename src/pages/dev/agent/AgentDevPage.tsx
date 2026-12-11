@@ -11,6 +11,7 @@ import { DEV_LIFECYCLE_LABEL, devLifecycle, useStartDevSession } from "@/feature
 import type { TileStatus } from "@/ui/tile/Tile"
 /** 开发智能体状态映射到卡片状态样式（与业务智能体一致） */
 const LIFE_TILE: Record<string, TileStatus> = { unsubmitted: "saved", reviewing: "submitted", space: "published", tenant: "published", rejected: "rejected" }
+import { AgentGuideBubble, agentTabs } from "@/features/dev-agent/AgentTypeGuide"
 import { DevImportDialog } from "@/features/dev-agent/DevImportDialog"
 import { BrandButton, Icon, Tooltip } from "@/ui"
 import { useDevAgentActions } from "@/features/dev-agent/actions"
@@ -72,7 +73,7 @@ export function AgentDevPage() {
         useDevAgents.getState().pick({ agentId: purpose === "business" ? "sys:biz-creator" : "sys:dev-creator", source: "system" })
         void startSession("/ai-partner-creator ")
       }}
-      tabs={[{ value: "business", label: "业务智能体" }, { value: "dev", label: "开发智能体" }, { value: "devTeam", label: "开发智能体团队" }]}
+      tabs={agentTabs()}
       filter={<FilterSelect ariaLabel="状态筛选" value={data.tab} onChange={data.setTab}
         options={purpose === "business" ? TABS.map((value) => ({ value, label: value === "all" ? "全部状态" : t(`kcode.agentDev.tab.${value}`) })) : DEV_FILTERS} />}
       tab={purpose}
@@ -83,6 +84,7 @@ export function AgentDevPage() {
       searchPlaceholder={t("kcode.agentDev.search")}
       addBeforeAction={purpose === "business" ? <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <AgentMigrationImportDialog onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton> : <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <DevImportDialog kind={purpose} onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton>}
     >
+      <AgentGuideBubble />
       {list.length === 0 ? (
         !data.loading && (
           <div className="flex-1 flex items-center justify-center p-2">

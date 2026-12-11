@@ -13,7 +13,7 @@ export interface DevPageLayoutProps {
   filter?: ReactNode
   /** 渲染在「新建」按钮左侧的自定义操作区 */
   addBeforeAction?: ReactNode
-  tabs: Array<{ value: string; label: string }>
+  tabs: Array<{ value: string; label: ReactNode }>
   tab: string
   onTabChange: (value: string) => void
   searchValue: string

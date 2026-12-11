@@ -3,7 +3,28 @@
    so text-bearing chips truncate instead of overflowing into neighbors.
    Icon buttons with `shrink-0` class are excluded. */
 
-.prompt-input-bar :not(.shrink-0) {
+/* 左区取内容基准（等价 flex: 1 1 auto，取代原先的 flex-1 = flex: 1 1 0%）：basis 0 让左区不
+   参与负空间计算，宽度不足时它只拿到剩余宽度，内部 nowrap 的名称便溢出自身区域压到右区图标上。
+   改为内容基准后，不足的部分按基准在左右两区之间分摊，两侧名称同时进入省略号；宽态仍有正的
+   自由空间，左区照旧填满剩余宽度，宽态排布不变。 */
+.prompt-input-bar {
+  flex: 1 1 auto;
+}
+
+/* chips-row 同样取内容基准（取代 flex-1 的 basis 0%）：bar 内排在它后面的 Spec/目标模式
+   chip 以内容为基准，basis 0 会让模式 chip 永远先拿满自身宽度、宽度欠账全部由 chips-row
+   独自承担，模式名称便从完整直接跳到 ≤420 隐藏档，中间没有省略号档。改为内容基准后，
+   欠账按基准在两侧分摊，模式名称与专家团/模型名称同走「完整 → 省略号 → 隐藏」。 */
+.chips-row {
+  flex: 1 1 auto;
+}
+
+/* 右区（.prompt-input-actions，模型选择器所在）与左区同一条链路：此前右区整体 shrink-0，
+   永不参与收缩，中间宽度档位下模型名称拿不到可让出的空间，于是左区独自溢出。两侧统一
+   按 :not(.shrink-0) 放开最小宽度，固定尺寸的图标（上下文用量 size-7、模型图标、下拉箭头）
+   仍由 shrink-0 保护，收缩只发生在名称文字上。 */
+.prompt-input-bar :not(.shrink-0),
+.prompt-input-actions :not(.shrink-0) {
   min-width: 0;
 }
 
@@ -14,9 +35,67 @@
    的容器祖先（session panel 的 @container class）。 */
 @container (max-width: 420px) {
   .prompt-hood-name,
-  .prompt-mode-label {
+  .prompt-mode-label,
+  .prompt-local-test-label {
     display: none;
   }
+
+  /* 本地测试智能体 chip 与专家团 chip / 模型触发器同口径：仅图标态收为 32px 圆形，
+     hover 背景呈圆形且无残留空白（padding 来自 px-2.5 工具类，此处统一覆盖为 0） */
+  .prompt-local-test-agent {
+    padding: 0;
+    width: 32px;
+    justify-content: center;
+    border-radius: 9999px;
+  }
+
+  /* 极窄档（icon-only）下功能全开时元素总宽仍可能超出 bar，chips 会溢出挤压：
+     隐藏上下文用量环形图标 + 压缩元素间距（与 data-chips-compact 段同口径），
+     保证仅剩图标的元素不再重叠 */
+  .prompt-input-bar {
+    gap: 2px;
+  }
+
+  .chips-row {
+    gap: 4px;
+  }
+
+  .prompt-input-actions {
+    gap: 2px;
+  }
+
+  [data-component="prompt-context-usage-control"] {
+    display: none;
+  }
+}
+
+/* 空间自适应紧凑（prompt-input.tsx 检测到任一 chip 名称截断时给 bar 挂 data-chips-compact）：
+    功能全开、内容需求超过 bar 实际宽度时缩小元素间距、压缩 chip 内边距并隐藏上下文用量
+    图标腾出宽度——名称保持显示（最多省略号），不进 icon-only；面板拖宽滞回后恢复宽松。 */
+.prompt-input-bar[data-chips-compact] {
+  gap: 2px;
+}
+
+.prompt-input-bar[data-chips-compact] .chips-row {
+  gap: 4px;
+}
+
+.prompt-input-bar[data-chips-compact] .prompt-input-actions {
+  gap: 2px;
+}
+
+/* 上下文用量环形图标（低频信息，hover popover 才有详情）：紧凑档隐藏，腾出 28px + gap */
+.prompt-input-bar[data-chips-compact] [data-component="prompt-context-usage-control"] {
+  display: none;
+}
+
+/* chip 内边距同步压缩（覆盖 px-2.5 / px-[8px]），再腾约 20px */
+.prompt-input-bar[data-chips-compact] .prompt-local-test-agent {
+  padding: 0 6px;
+}
+
+.prompt-input-bar[data-chips-compact] .kcode-model-selector__trigger {
+  padding: 7px 4px;
 }
 
 /* 新会话首页 hood 的项目/分支选择器 label（prompt-new-session-name）不用固定 420px 断点：

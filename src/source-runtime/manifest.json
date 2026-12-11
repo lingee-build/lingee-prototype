@@ -1,10 +1,10 @@
 {
-  "source": "/Users/kingdee/Documents/codex_workspace/Build的源码/lingee-build-feature_sit",
+  "source": "/Users/kingdee/Documents/codex_workspace/Build的源码/lingee-build",
   "files": [
     {
       "source": "packages/kcode-ui/src/components/card.css",
       "copy": "styles/card.css",
-      "sha256": "a441beedd4c020218061e77ac334b3eab8233e55332a42f938ced68dd90fac77"
+      "sha256": "8fe8b14da62a82e0b54831689d69a3c1ca76e12a1155ecfeac899b4482093693"
     },
     {
       "source": "packages/kcode-ui/src/components/tool-error-card.css",
@@ -14,7 +14,7 @@
     {
       "source": "packages/kcode-ui/src/components/basic-tool.css",
       "copy": "styles/basic-tool.css",
-      "sha256": "f41f40e56fc87921911da3715fc7002004835ad103e827d515dc6e0cb735765c"
+      "sha256": "099c355a3d4c83185ac02d97988580953b0fa52e4b2ee9c3b8d55d649086b805"
     },
     {
       "source": "packages/kcode-ui/src/components/collapsible.css",
@@ -24,12 +24,12 @@
     {
       "source": "packages/kcode-ui/src/components/session-turn.css",
       "copy": "styles/session-turn.css",
-      "sha256": "611fae37d93d62902a345b2fa55b61dadfc21ee8e6c591e7c0e4913fc6009602"
+      "sha256": "9b6415bfa0665acc2d2a0885b9d1f6021c5cb255a6774057c81d69004a7324e4"
     },
     {
       "source": "packages/kcode-ui/src/components/message-part.css",
       "copy": "styles/message-part.css",
-      "sha256": "6985e4892705f0bd92af4651e6c7369a530a9116798ffec27a046a1499cd2e12"
+      "sha256": "f8869a9c25d832f7d233205808140e1c2561579e60f0ffef2d4deb3b2f6391d9"
     },
     {
       "source": "packages/kcode-ui/src/components/shell-submessage.css",
@@ -64,12 +64,12 @@
     {
       "source": "packages/kcode-ui/src/components/render-card.css",
       "copy": "styles/render-card.css",
-      "sha256": "800d7da72f3c9bd2228c0e9c7403f43ba978e70f0cbdedba9e953d0179685c0c"
+      "sha256": "12265288e584b901a7b1e77b1854e66aa63c802bf737d6352f54514dc2b21acf"
     },
     {
       "source": "packages/kcode-ui/src/components/button.css",
       "copy": "styles/button.css",
-      "sha256": "0d51942a4a57c61930cc71bd67a9dbbcc2dec4af855126fafd78845f527bea12"
+      "sha256": "7c86efeb53b40e8bb9f4bb0f376f13101cb9ac4e8f12b229d7575ff2c01cec14"
     },
     {
       "source": "packages/kcode-ui/src/components/icon-button.css",
@@ -79,12 +79,12 @@
     {
       "source": "packages/kcode-ui/src/components/markdown.css",
       "copy": "styles/markdown.css",
-      "sha256": "fedc1ca88359cdba19b9854c2a25dbc6eef5405902b6d3e9d1ef9bb4ab71024e"
+      "sha256": "991a4b942f2f89aef30cb03d2369e84d76744808506003932ea9a53dc9546215"
     },
     {
       "source": "packages/kcode-ui/src/components/segmented-control.css",
       "copy": "styles/segmented-control.css",
-      "sha256": "0214d93958974df6985e5db1b852793a2749a0afca1104be5392779e0c87d6fb"
+      "sha256": "b22e6583d26a0757852a1b33f55accd9f548f795e267c0023634d1caca2c63ec"
     },
     {
       "source": "packages/kcode-ui/src/components/progress-circle.css",
@@ -99,7 +99,7 @@
     {
       "source": "packages/kcode-ui/src/components/dropdown-menu.css",
       "copy": "styles/dropdown-menu.css",
-      "sha256": "c07a79e23090a7c6739e2a2384d5f869d621c51d00f2fe93a597193f35d20934"
+      "sha256": "d970c7bd327a8f2de09eeccc3ddfbb9dd9ecd5feb38dd270ee74ccf3832644de"
     },
     {
       "source": "packages/kcode-ui/src/components/popover.css",
@@ -109,27 +109,27 @@
     {
       "source": "packages/kcode-ui/src/components/tooltip.css",
       "copy": "styles/tooltip.css",
-      "sha256": "529608223129436a7ead41171d3f7abcd90ec162104ccb4354c52ef50221b8d4"
+      "sha256": "e1d724f06f6e15a6d10208b1694e2016a3d18b790820326d3ca401291f031b72"
     },
     {
       "source": "packages/kcode-web/src/components/prompt-input/prompt-input-bar.css",
       "copy": "styles/web-prompt-input-bar.css",
-      "sha256": "8932f45a0f5045b42f633722fc06ed11f088b64039fc87e27f5e714f8864497c"
+      "sha256": "9499af47cb6ef76aba1b8fbb6c3f6dac0a47d42b7186bf5feafd108b6ba995dd"
     },
     {
       "source": "packages/kcode-web/src/components/prompt-input/model-selector.css",
       "copy": "styles/web-model-selector.css",
-      "sha256": "5977cd74f31129ae0e07e4def494e08c2005afbde495461bbac3cf4bafc1dd17"
+      "sha256": "34bcafb68274bb35a32283136fa32064faf9fc506e84bf4b994554477a6844aa"
     },
     {
       "source": "packages/kcode-web/src/components/prompt-input/slash-popover.css",
       "copy": "styles/web-slash-popover.css",
-      "sha256": "52bcf1c93588723c990b028adcf8c7972f4619c3ef51d77d2386dac202b9b15b"
+      "sha256": "39562974e3c94273ac4e07a51a8ab4645148d07ed8221e9e94f1cfd97bbb474b"
     },
     {
       "source": "packages/kcode-web/src/pages/session/message-timeline.css",
       "copy": "styles/web-message-timeline.css",
-      "sha256": "235b3a4003c738e1ca1dbb9cb18d933657d92aaf4f41e6d5de207f4f2030da72"
+      "sha256": "8c8b82b5588886f3254359ce667a8538ffa401472a0f770486d1e68253d60ad7"
     },
     {
       "source": "packages/kcode-ui/src/components/tool-error-card.tsx",
@@ -139,17 +139,17 @@
     {
       "source": "packages/kcode-ui/src/components/message-part.tsx",
       "copy": "reference/message-part.tsx.txt",
-      "sha256": "cc9dd45ac24a1580333e622cf3e5a303db80c6188bb2311ba4c20be22ed408c5"
+      "sha256": "a89b89c6b8a4353cda7316c22385441de9575a098cbd94a803a226e1c91fab0d"
     },
     {
       "source": "packages/kcode-ui/src/components/session-turn.tsx",
       "copy": "reference/session-turn.tsx.txt",
-      "sha256": "6402df83b4d27db7ac0d071a8f04dc540481405a35f4d03e40830482bfe9f4f4"
+      "sha256": "d052e7d5da523ab90d48bf94f73fbd18292ae740478c358f6d9deaefe80c4b06"
     },
     {
       "source": "packages/kcode-ui/src/components/basic-tool.tsx",
       "copy": "reference/basic-tool.tsx.txt",
-      "sha256": "04d9a03f5eb89c019e1cfcad3ef327c164ecae82c46e05fa85b97847810459f8"
+      "sha256": "b0dd97d19fdff2a089a4497818c6cebbee821649c354ed5c8c535c530797bca2"
     },
     {
       "source": "packages/kcode-ui/src/components/collapsible.tsx",
@@ -179,7 +179,7 @@
     {
       "source": "packages/kcode-ui/src/components/render-card.tsx",
       "copy": "reference/render-card.tsx.txt",
-      "sha256": "d7626b3b404a0df6bff47f0f9779dd02464f07ea893c5c9fd7e4643ee4970554"
+      "sha256": "bf2ab29088def7af40b363af2edf91b51b8657e091d828dd3178de3d903d6bef"
     },
     {
       "source": "packages/kcode-ui/src/components/text-shimmer.tsx",
@@ -189,32 +189,32 @@
     {
       "source": "packages/kcode-web/src/pages/session/composer/session-composer-region.tsx",
       "copy": "reference/web-session-composer-region.tsx.txt",
-      "sha256": "d3cf779fc5528d4b616b9e00bda0f1cf91de4ca9e61c1e3fc16c772cc0947fd3"
+      "sha256": "c4d9a7c2b4be6c4f1ba5ff13af31300211677fef7d469b3bfed6483f6bc80be6"
     },
     {
       "source": "packages/kcode-web/src/pages/session/composer/session-todo-dock.tsx",
       "copy": "reference/web-session-todo-dock.tsx.txt",
-      "sha256": "7c0537111e1b197fcdcea926efabd5c0ff49a68cb9493db54c6c1e25a0d718c4"
+      "sha256": "9e7b2804ab90677d84fd4d2eccc8627a0832788b5a2224e36b23454da5b8ef8f"
     },
     {
       "source": "packages/kcode-web/src/pages/session/composer/session-question-dock.tsx",
       "copy": "reference/web-session-question-dock.tsx.txt",
-      "sha256": "e90edb331267f8ffda7aff55609b4d5cd4b93692fe40f37137848de1e0cff726"
+      "sha256": "c5b7304bbf3460b30edee4ab8e8fbb447d8e1630435f609d71862cb7401aa537"
     },
     {
       "source": "packages/kcode-web/src/pages/session/composer/session-permission-dock.tsx",
       "copy": "reference/web-session-permission-dock.tsx.txt",
-      "sha256": "2e1ea96c22a928cafd3ba08c04cfdd0c893aac9285dfbc7ef1e7988c43e052ea"
+      "sha256": "e63f1b06c576f1438875e973e3988838f5b1a8ba144d469eac481aefc61de075"
     },
     {
       "source": "packages/kcode-web/src/components/prompt-input.tsx",
       "copy": "reference/web-prompt-input.tsx.txt",
-      "sha256": "f9a9a2a2ac1a23861bd9b285617b0a1ffed563c2a2f57e28834707d95f4b51cb"
+      "sha256": "25c104bc69fe9879b8e00adf7da4291e42f1719d0ee7857a24112c6c990f73ea"
     },
     {
       "source": "packages/kcode-web/src/components/icon.tsx",
       "copy": "reference/web-icon.tsx.txt",
-      "sha256": "382fd99783a5ce9c605725408894a47882baf584165d71fabe355c16fc83035e"
+      "sha256": "751bea5186518ef46afafc904ae6d6bdd68c379c5fddb21af423f7244e191c4f"
     },
     {
       "source": "packages/kcode-web/src/components/prompt-input/enhance-button.tsx",
@@ -224,27 +224,27 @@
     {
       "source": "packages/kcode-web/src/components/prompt-input/model-selector.tsx",
       "copy": "reference/web-model-selector.tsx.txt",
-      "sha256": "4c21f11f5472f0a1fd91f3d4ec22b4fbce7962f11a27b7e9a6b16c00a83fb322"
+      "sha256": "146cecd06adfbe5709df621daf279813dc16f582c57b42d46783cc3338603385"
     },
     {
       "source": "packages/kcode-web/src/components/prompt-input/image-attachments.tsx",
       "copy": "reference/web-image-attachments.tsx.txt",
-      "sha256": "b683928316bd874ac1e3bcea04e424f6eccd81521efb74727a8f4c8354acc313"
+      "sha256": "b6d6ef7fee52095f3e649f86365fa2af2f9f8f732f41763fc092500cfcf0e02d"
     },
     {
       "source": "packages/kcode-web/src/components/prompt-input/slash-popover.tsx",
       "copy": "reference/web-slash-popover.tsx.txt",
-      "sha256": "067429ebed9e0d635c2c6bb22d785d0c853538933db2d720ba44187f88409dda"
+      "sha256": "3c660f4f6f02c626c83f399a22ff499b6ff627f856246386b2a04809974af927"
     },
     {
       "source": "packages/kcode-web/src/components/session-context-usage.tsx",
       "copy": "reference/web-session-context-usage.tsx.txt",
-      "sha256": "379055032bb6c62ed422815f725441bdc32a47f19d42ecb693bfce7ba41aa226"
+      "sha256": "83b9a055f11dfa8d702c0847caa014177855f778f7ce8ead8914849df97870cd"
     },
     {
       "source": "packages/kcode-web/src/index.css",
       "copy": "styles/web-runtime.css",
-      "sha256": "f01a982661ead4832747513335526365fc55ae250616b2e3c14303eddb56856c",
+      "sha256": "1bc5ab1e55fe318b98d0146da701230701fb2c6b6735f029485f6c27929d2ce8",
       "extracted": true
     }
   ],

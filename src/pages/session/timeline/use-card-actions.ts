@@ -3,6 +3,7 @@ import { useNavigate } from "react-router"
 import { showToast, type CardClick } from "@/ui"
 import { useT } from "@/i18n"
 import { devStore } from "@/mock/dev-store"
+import { agentProjects } from "@/mock/agent-projects"
 import { sessionService } from "@/services"
 import { usePanel } from "@/stores/panel"
 import { usePrompt } from "@/stores/prompt"
@@ -61,6 +62,18 @@ export function useCardActions(projectId: string): CardClick {
       const opening = !(usePanel.getState().view === "drawer" && usePanel.getState().drawer?.id === id)
       if (opening) collapseSidebarForCanvas()
       return toggleDrawer({ kind: "workflow", id, title: config.title ?? "" })
+    }
+    if (kind === "kd-stage-doc") {
+      const project = agentProjects.get(config.project ?? "")
+      if (!project) return
+      const s = usePanel.getState()
+      if (!(s.view === "drawer" && s.drawer?.id === project.id)) toggleDrawer({ kind: "agentProject", id: project.id, title: project.name })
+      return
+    }
+    if (kind === "kd-agent-project") {
+      const project = agentProjects.get(config.id ?? "")
+      if (!project) return showToast({ variant: "error", title: "开发成果不存在" })
+      return toggleDrawer({ kind: "agentProject", id: project.id, title: project.name })
     }
     if (kind === "kdapp-preview-start") return showToast({ description: `${t("kcode.mcpApp.action.preview")}：${config.url ?? ""}` })
   }

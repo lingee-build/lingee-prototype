@@ -269,7 +269,7 @@ const catalog = (id: string, name: string, path: string): KnowledgeBinding => ({
 const role = (name: string, duty: string, rules: string[]) =>
   `# 角色\n你是「${name}」，${duty}\n\n# 工作方式\n${rules.map((rule, i) => `${i + 1}. ${rule}`).join("\n")}\n\n# 边界\n- 不确定的制度条款先检索知识库，查不到就明确告知并建议联系对应负责人\n- 涉及提交、审批等写操作前，必须向用户复述关键信息并得到确认`
 
-export const agents: Agent[] = [
+const baseAgents: Agent[] = [
   {
     id: "contract-review", projectId: "workspace", name: "合同审查助手", desc: "按合同模板与法务条款库逐条审查合同风险，输出修改建议。", avatar: "/preset-agent-avatar-2.png",
     status: "published", backendStatus: "published", domain: "finance", createdAt: "2026-11-20T02:00:00Z", purpose: "business", tags: ["法务", "合同"],
@@ -424,6 +424,52 @@ export const agents: Agent[] = [
     },
   },
 ]
+
+/** 业务智能体的展示信息 mock：适用人群、示例问法、业务场景 */
+const sc = (title: string, problem: string, solution: string, question: string) => ({ title, problem, solution, question })
+const intro = { coreValue: "", coreAdvantage: "" }
+const displayMocks: Record<string, AgentDisplayInfo> = {
+  "contract-review": { targetAudience: ["业务经办人", "法务专员", "采购经理"], detailedIntroduction: intro, exampleQuestion: "帮我看下这份采购合同有哪些风险条款",
+    businessScenarios: [
+      sc("采购合同签署前审查", "合同条款多，业务人员很难判断哪些条款对公司不利。", "逐条对照法务条款库标注风险等级，并给出可替换的条款写法。", "这份采购合同的违约责任条款有问题吗？"),
+      sc("非标合同快速比对", "供应商提供的合同与公司模板差异大，人工比对耗时。", "与标准模板逐段比对，列出新增、删除和改动的条款。", "把这份合同和标准采购模板比对一下"),
+      sc("付款条款合规检查", "付款比例和账期与财务制度不一致，签署后才发现。", "检查付款节点、比例和账期是否符合财务制度，超出范围时提示审批要求。", "预付 50% 符合公司规定吗？"),
+    ] },
+  "inventory-review": { targetAudience: ["仓库管理员", "盘点专员"], detailedIntroduction: intro, exampleQuestion: "查一下 A 仓所有电子料的可用库存",
+    businessScenarios: [
+      sc("月末库存核对", "月末要逐仓核对库存，手工导出整理很慢。", "按仓库和物料批量查询可用库存，导出可直接核对的明细表。", "导出一号仓本月的库存明细"),
+      sc("缺料排查", "生产领料时提示缺料，不清楚是哪个仓位没货。", "按物料展开各仓库、仓位的可用量，定位缺口。", "物料 M-1002 在哪些仓位还有库存？"),
+    ] },
+  "scm-collab-assistant": { targetAudience: ["采购员", "仓管员", "销售助理", "供应链经理"], detailedIntroduction: intro, exampleQuestion: "采购订单 PO-20261102 现在到货了吗？",
+    businessScenarios: [
+      sc("单据上下游追溯", "一张采购订单关联多张入库和发货单，追踪进度要跨多个页面。", "按订单号串联上下游单据，汇总每个节点的状态和数量。", "PO-20261102 下推了哪些入库单？"),
+      sc("库存与发货协同", "销售要发货却不确定库存是否够。", "查询即时库存与在途数量，判断能否按期发货。", "下周发给华东客户的 500 台能备齐吗？"),
+      sc("数量差异预警", "上下游单据数量对不上，月底对账才发现。", "比对订单、入库和发货数量，发现差异时主动提示。", "本月有哪些订单的入库数量和订单数量不一致？"),
+    ] },
+  "hr-assistant": { targetAudience: ["全体员工", "HRBP"], detailedIntroduction: intro, exampleQuestion: "我今年还剩几天年假？",
+    businessScenarios: [
+      sc("请假办理", "员工不清楚假期类型和剩余天数，请假单经常填错。", "校验剩余假期后生成请假单草稿，确认后提交。", "帮我请下周一到周三的年假"),
+      sc("薪资条解释", "员工看不懂薪资条里的扣款和补贴项目。", "查询本人薪资条，用通俗语言解释各项计算依据。", "这个月的个税为什么比上个月多？"),
+      sc("在职证明开具", "开证明要线下找 HR，流程慢。", "收集用途和接收单位，自动发起证明开具流程。", "开一份办理签证用的在职证明"),
+    ] },
+  "supplier-access-review": { targetAudience: ["采购经理", "质量工程师"], detailedIntroduction: intro, exampleQuestion: "评估一下深圳华讯电子能否准入",
+    businessScenarios: [
+      sc("新供应商准入评估", "资质文件多，人工核对有效期和范围容易遗漏。", "逐项核对资质文件并结合历史绩效给出准入评分与风险点。", "这家供应商的资质齐全吗？"),
+      sc("年度供应商复评", "年度复评要汇总全年交付和质量数据，工作量大。", "汇总交付准时率、质量合格率，输出复评报告。", "生成华讯电子 2026 年度复评报告"),
+    ] },
+  "onboarding-guide": { targetAudience: ["新入职员工", "部门导师"], detailedIntroduction: intro, exampleQuestion: "我入职第一周要完成哪些事？",
+    businessScenarios: [
+      sc("入职待办清单", "新员工不清楚入职要办哪些手续，经常遗漏。", "按岗位生成待办清单，并跟进每项的完成情况。", "研发岗入职需要办哪些手续？"),
+      sc("账号与设备领用", "账号开通和设备领用分散在多个部门。", "列出申请入口和对接人，遇到问题引导联系 IT 服务台。", "电脑什么时候能领？"),
+    ] },
+  "sales-order-tracker": { targetAudience: ["销售经理", "销售助理", "财务应收"], detailedIntroduction: intro, exampleQuestion: "本月有哪些订单可能延期交付？",
+    businessScenarios: [
+      sc("订单交付跟踪", "订单节点多，销售要反复问仓库和物流。", "汇总订单当前节点和下一步，预计延期时主动提醒。", "SO-20261108 现在到哪一步了？"),
+      sc("回款催收", "逾期客户多，不知道先催哪家。", "按账龄和金额给出催收优先级和建议话术。", "帮我列出逾期超过 60 天的客户"),
+      sc("放单信用评估", "客户超额度下单时，不确定能否放单。", "结合回款记录和授信额度给出放单建议。", "华南贸易这单 80 万能放吗？"),
+    ] },
+}
+export const agents: Agent[] = baseAgents.map(a => (a.purpose === "dev" || a.displayInfo || !displayMocks[a.id] ? a : { ...a, displayInfo: displayMocks[a.id] }))
 
 const info = (appCode: string, appName: string, description: string, extra: Record<string, unknown> = {}) => ({
   cloud: "kdcloud",

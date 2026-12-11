@@ -8,17 +8,42 @@ import { ModelLevelSelect } from "./selects"
 import { AgentAvatarPicker } from "./AgentAvatarPicker"
 
 /**
- * 基础信息：基本资料（含适用人群、示例问法）→ 介绍与场景 → 模型策略 → 更新日志。
+ * 基础信息（编辑）：基本资料（含示例问法）→ 模型策略 → 业务说明（业务场景、适用人群）→ 更新日志。
+ * 只读详情：概览（描述、示例问法）→ 模型策略 → 业务说明 → 更新日志。
  * 每个分区都是「标题 + 卡片」，与原配置页一致。
  */
 export function BasicInfoTab(props: TabProps & { agentId: string; history: ReactNode; displayAttempt: number; isDev?: boolean }) {
   const t = useT()
   const { form, set, readonly } = props
 
+  const modelPolicy = (
+    <section className="agent-display-group">
+        <h3 className="agent-config-section-title">{t("kcode.agentConfig.basic.modelPolicy.title")}</h3>
+        <div className="agent-config-surface flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="text-[14px] leading-5 text-text-strong">{t("kcode.agentConfig.basic.modelPolicy.allowSwitch")}</span>
+              <span className="text-[12px] leading-4 text-text-weak">{t("kcode.agentConfig.basic.modelPolicy.allowSwitchDesc")}</span>
+            </div>
+            <Switch className="shrink-0" checked={form.allowModelSwitch} onChange={(allowModelSwitch) => set({ allowModelSwitch })} readOnly={readonly} hideLabel>
+              {t("kcode.agentConfig.basic.modelPolicy.allowSwitch")}
+            </Switch>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="text-[14px] leading-5 text-text-strong">{t("kcode.agentConfig.basic.modelPolicy.defaultLevel")}</span>
+              <span className="text-[12px] leading-4 text-text-weak">{t(`kcode.agentConfig.basic.modelPolicy.levelDesc.${form.defaultModelLevel}`)}</span>
+            </div>
+            <ModelLevelSelect value={form.defaultModelLevel} onChange={(defaultModelLevel) => set({ defaultModelLevel })} readonly={readonly} />
+          </div>
+        </div>
+    </section>
+  )
+
   return (
     <div className="agent-basic-info flex flex-col">
       {readonly ? (props.isDev ? <DevOverview desc={form.desc} tags={form.tags} questions={form.exampleQuestions} /> : <>
-        <AgentDisplayOverview info={form.displayInfo} description={form.desc} />
+        <AgentDisplayOverview info={form.displayInfo} description={form.desc} middle={modelPolicy} />
       </>) : (
         <>
           <section className="agent-display-group">
@@ -39,31 +64,11 @@ export function BasicInfoTab(props: TabProps & { agentId: string; history: React
                 : <AgentAudienceFields info={form.displayInfo} onChange={displayInfo => set({ displayInfo })} attempt={props.displayAttempt} />}
             </div>
           </section>
+          {modelPolicy}
           {!props.isDev && <AgentDisplayEditor info={form.displayInfo} onChange={displayInfo => set({ displayInfo })} attempt={props.displayAttempt} />}
         </>
       )}
-
-      <section className="agent-display-group">
-        <h3 className="agent-config-section-title">{t("kcode.agentConfig.basic.modelPolicy.title")}</h3>
-        <div className="agent-config-surface flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className="text-[14px] leading-5 text-text-strong">{t("kcode.agentConfig.basic.modelPolicy.allowSwitch")}</span>
-              <span className="text-[12px] leading-4 text-text-weak">{t("kcode.agentConfig.basic.modelPolicy.allowSwitchDesc")}</span>
-            </div>
-            <Switch className="shrink-0" checked={form.allowModelSwitch} onChange={(allowModelSwitch) => set({ allowModelSwitch })} readOnly={readonly} hideLabel>
-              {t("kcode.agentConfig.basic.modelPolicy.allowSwitch")}
-            </Switch>
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className="text-[14px] leading-5 text-text-strong">{t("kcode.agentConfig.basic.modelPolicy.defaultLevel")}</span>
-              <span className="text-[12px] leading-4 text-text-weak">{t(`kcode.agentConfig.basic.modelPolicy.levelDesc.${form.defaultModelLevel}`)}</span>
-            </div>
-            <ModelLevelSelect value={form.defaultModelLevel} onChange={(defaultModelLevel) => set({ defaultModelLevel })} readonly={readonly} />
-          </div>
-        </div>
-      </section>
+      {readonly && props.isDev && modelPolicy}
       {props.history}
     </div>
   )

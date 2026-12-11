@@ -24,77 +24,38 @@
   contain-intrinsic-size: none;
 }
 
-/* 对话轮次导航悬停列表：细滚动条 */
-/* Fork 来源入口居中展示，左右分隔线保持它与对话内容的层级关系。 */
-[data-slot="session-turn-fork-back-link"] {
-  width: 100%;
-  min-width: 0;
-  align-self: stretch;
-  margin-top: 16px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
+/* 面板底色：neutral-25 是半透明叠加色，必须垫在不透明的 raised 底色上，否则会透出背后文字 */
+[data-component="hover-card-content"].message-selection-hover {
+  border-color: transparent;
+  background-color: var(--surface-raised-stronger-non-alpha, #fff);
+  background-image: linear-gradient(var(--neutral-25), var(--neutral-25));
 }
 
-[data-slot="session-turn-fork-back-link"]::before,
-[data-slot="session-turn-fork-back-link"]::after {
-  content: "";
-  flex: 1 1 0;
-  min-width: 12px;
-  /* Nova 浅色主题的 border-weak 与页面底色太接近；neutral-200 在明暗主题下均保持 12% 对比度。 */
-  border-top: 1px solid var(--neutral-200, rgba(0, 0, 0, 0.12));
+/* 消息引用悬浮面板：细滚动条 + 透明轨道，避免默认滚动条整块灰色抢视觉 */
+[data-component="hover-card-content"].message-selection-hover [data-slot="hover-card-body"] {
+  scrollbar-width: thin;
+  scrollbar-color: var(--neutral-200) transparent;
 }
 
-[data-slot="session-turn-fork-back-link"] [data-action="fork-back-link"] {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex: 0 1 auto;
-  max-width: 100%;
-  min-width: 0;
-  padding: 2px 4px;
-  border: none;
-  border-radius: 6px;
+[data-component="hover-card-content"].message-selection-hover [data-slot="hover-card-body"]::-webkit-scrollbar {
+  width: 8px;
+}
+
+[data-component="hover-card-content"].message-selection-hover [data-slot="hover-card-body"]::-webkit-scrollbar-track {
   background: transparent;
-  color: var(--text-interactive-base);
-  font-family: var(--font-family-sans);
-  font-size: var(--font-size-small);
-  font-weight: var(--font-weight-regular);
-  line-height: 20px;
-  text-align: center;
 }
 
-[data-slot="session-turn-fork-back-link"] [data-action="fork-back-link"] [data-component="icon"] {
-  color: inherit;
+[data-component="hover-card-content"].message-selection-hover [data-slot="hover-card-body"]::-webkit-scrollbar-thumb {
+  background-color: var(--neutral-200);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  -webkit-background-clip: content-box;
+  background-clip: content-box;
+  min-height: 40px;
 }
 
-[data-slot="session-turn-fork-back-link"] [data-action="fork-back-link"] > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-[data-slot="session-turn-fork-back-link"] button[data-action="fork-back-link"] {
-  cursor: pointer;
-  text-decoration: underline transparent;
-  text-underline-offset: 2px;
-  transition: text-decoration-color 0.15s ease;
-}
-
-[data-slot="session-turn-fork-back-link"] button[data-action="fork-back-link"]:hover {
-  text-decoration-color: currentColor;
-}
-
-[data-slot="session-turn-fork-back-link"] button[data-action="fork-back-link"]:focus-visible {
-  outline: 1px solid var(--border-interactive-base);
-  outline-offset: 2px;
-}
-
-[data-slot="session-turn-fork-back-link"] [data-action="fork-back-link"][aria-disabled="true"] {
-  cursor: default;
-  color: var(--text-weaker);
+[data-component="hover-card-content"].message-selection-hover [data-slot="hover-card-body"]::-webkit-scrollbar-thumb:hover {
+  background-color: var(--neutral-300);
 }
 
 /* ===== 分享选择模式 ===== */

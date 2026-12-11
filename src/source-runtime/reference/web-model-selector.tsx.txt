@@ -1,5 +1,5 @@
 import { DropdownMenu } from "@kcode/ui/dropdown-menu"
-import { Component, createMemo, createSignal, Show, For, type JSX } from "solid-js"
+import { Component, createEffect, createMemo, createSignal, on, onCleanup, Show, For, untrack, type JSX } from "solid-js"
 import { Button } from "@kcode/ui/button"
 import { Icon } from "@kcode/ui/icon"
 import { IconButton } from "@kcode/ui/icon-button"
@@ -8,15 +8,16 @@ import { useLocal } from "@/context/local"
 import { useLanguage } from "@/context/language"
 import { useCommand } from "@/context/command"
 import { useModels } from "@/context/models"
+import { previewBrowserDockOpen, previewBrowserDockSession } from "@/utils/native-shell"
 import { CustomScrollContainer } from "@/components/custom-scroll-container"
 import {
-  computeMaxContextLimit,
   getCapabilityContext,
   getModelLevelIcon,
   modelSortComparator,
   presetOptions,
   MODEL_LEVEL_ORDER,
 } from "@/utils/maas-display-name"
+import { useChipLabelVisibility } from "./use-chip-label-visibility"
 import "./model-selector.css"
 
 import modelQwenIcon from "@/assets/model-icons/model-qwen-16.svg"
@@ -31,6 +32,24 @@ import modelStepIcon from "@/assets/model-icons/model-step-16.svg"
 
 /** 模型等级键名，对应 MaaS 返回的 modelLevel 字段 */
 const LEVEL_KEYS = ["fast", "deep", "expert"] as const
+
+/**
+ * 鼠标离开编辑面板时，若没有直接进入同模型的其他编辑面板（含 portal），延迟派发
+ * ArrowLeft 关闭二级。二级互斥由 activeModelKey 控制，这里仅处理穿过 gutter 和
+ * 真正离开菜单时的收起，避免在空隙间闪断。
+ */
+function closeSubOnLeave(el: HTMLElement, e: PointerEvent, isOwnPanelHovered: () => boolean) {
+  const related = e.relatedTarget as HTMLElement | null
+  if (related?.closest(".kcode-model-selector__edit-popover")) return
+  // 延迟收起：面板间滑动会穿过 gutter 空隙或短暂落到空白，relatedTarget 瞬时
+  // 不在面板内，立即关闭会中断连续设置。150ms 后只检查当前模型自己的二/三级
+  // 面板，避免其他模型新打开的面板让旧面板跳过关闭。
+  window.setTimeout(() => {
+    if (!el.isConnected) return
+    if (isOwnPanelHovered()) return
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }))
+  }, 150)
+}
 
 /** 格式化消耗系数为一位小数 + "x" */
 function formatCoefficient(value?: string): string | undefined {
@@ -49,6 +68,7 @@ const BRAND_ICON_MAP: { match: string; icon: string }[] = [
   { match: "trae", icon: modelTraeIcon },
   { match: "seed", icon: modelSeedIcon },
   { match: "hy3", icon: modelHyIcon },
+  { match: "hy4", icon: modelHyIcon },
   { match: "hy-", icon: modelHyIcon },
   { match: "step-5", icon: modelStepIcon },
 ]
@@ -62,6 +82,8 @@ interface ModelSelectorProps {
   placement: string
   buttonsStyle: () => JSX.CSSProperties
   restoreFocus: () => void
+  /** 触发器 label 截断时上报给底栏（prompt-input）做空间自适应紧凑 */
+  onLabelTruncate?: (truncated: boolean) => void
 }
 
 /**
@@ -74,44 +96,100 @@ interface ModelSelectorProps {
 interface EditableModelItemData {
   id: string
   name: string
+  provider: { id: string }
   modelLevel?: string
   lingeeModelId?: string
   consumptionCoefficient?: string
   capability?: unknown
+  variants?: Record<string, unknown>
+  /** 默认思考强度（上游已合并：/v1/lingee/model-config 优先，maas-models.json 兜底） */
+  defaultVariant?: string
 }
 
-/** 可编辑模型项：模型选择区 + 编辑按钮（点击弹独立 DropdownMenu 选档位） */
-const EditableModelItem: Component<{
+/** 模型项：悬停弹出二级面板（思考强度 + 上下文大小），再悬停各自展开选项列表 */
+const SubPanelModelItem: Component<{
   item: EditableModelItemData
   isCurrent: boolean
   onSelectModel: () => void
   onSelectLimit: (value: number) => void
   currentOverride?: number
-  editingKey?: string
-  setEditingKey?: (key: string | undefined) => void
+  onSelectVariant: (value: string | undefined) => void
+  currentVariant?: string | undefined
+  open: boolean
+  onOpenChange: (open: boolean) => void
 }> = (props) => {
   const language = useLanguage()
+  let subContentEl: HTMLElement | undefined
+  let variantContentEl: HTMLElement | undefined
+  let contextContentEl: HTMLElement | undefined
+  const isOwnPanelHovered = () =>
+    [subContentEl, variantContentEl, contextContentEl].some((el) => el?.matches(":hover"))
+  const onPanelPointerLeave = (e: PointerEvent) => {
+    if (subContentEl) closeSubOnLeave(subContentEl, e, isOwnPanelHovered)
+  }
+  // 英文下 variant key 本身是自然词（low/medium/high/max/none/minimal/default）直接首字母大写显示；
+  // 非自然词（xhigh）走 i18n 翻译。非英文环境全部走 i18n。
+  const NATURAL_VARIANT_KEYS = new Set(["low", "medium", "high", "xhigh", "max", "none", "minimal", "default"])
+  const formatVariantLabel = (key: string) =>
+    language.locale() === "en" && NATURAL_VARIANT_KEYS.has(key)
+      ? key.charAt(0).toUpperCase() + key.slice(1)
+      : language.t(`model.variant.${key}` as Parameters<typeof language.t>[0])
   const level = () => props.item.modelLevel ?? "deep"
   const isLevelModel = () => props.item.modelLevel != null && props.item.modelLevel in MODEL_LEVEL_ORDER
   const levelLabel = (lvl: string) => language.t(`model.displayName.${lvl}`) || language.t("model.displayName.deep")
   const presets = createMemo(() => presetOptions(props.item.capability))
-  // selected 钳制到「不大于上限的最大档位」，确保始终有高亮项
-  const initialSelected = (() => {
+  const limitSelected = createMemo(() => {
     const oVal = props.currentOverride ?? 200_000
     const opts = presetOptions(props.item.capability)
-    const maxPreset = opts.filter((p) => p.value <= oVal).at(-1)?.value ?? opts[0]?.value ?? 200_000
-    return maxPreset
-  })()
-  const [selected, setSelected] = createSignal(initialSelected)
-  const itemKey = () => props.item.lingeeModelId ?? props.item.id
-  const editOpen = () => props.editingKey === itemKey()
-  const setEditOpen = (open: boolean) => props.setEditingKey?.(open ? itemKey() : undefined)
+    return opts.filter((p) => p.value <= oVal).at(-1)?.value ?? opts[0]?.value ?? 200_000
+  })
+  const variantKeys = createMemo(() => {
+    const v = props.item.variants
+    return v ? Object.keys(v) : []
+  })
+  // 等级模型（fast/deep/expert）不做思考强度切换——产品决策。
+  // 阈值 > 0：单档模型（如 hy4 仅 high）也展示思考强度面板，让用户看到当前档位。
+  const hasVariants = createMemo(() => !isLevelModel() && variantKeys().length > 0)
+  const hasContextEdit = createMemo(() => {
+    const ctx = getCapabilityContext(props.item.capability)
+    return ctx == null || ctx >= 200_000
+  })
+  // 生效默认档位：来自 defaultVariant（上游已合并网关优先），须落在档位表内。
+  // 有默认档位 → 隐藏「默认」项，未选时把默认档位高亮为选中。
+  // 无默认档位 → 保留「默认」项，未选时高亮「默认」。
+  const defaultVariant = createMemo(() =>
+    props.item.defaultVariant && variantKeys().includes(props.item.defaultVariant)
+      ? props.item.defaultVariant
+      : undefined,
+  )
+  const showDefaultItem = createMemo(() => !defaultVariant())
+  const currentVariantLabel = createMemo(() => {
+    if (props.currentVariant) return formatVariantLabel(props.currentVariant)
+    const dv = defaultVariant()
+    if (dv) return formatVariantLabel(dv)
+    return formatVariantLabel("default")
+  })
+  const currentLimitLabel = createMemo(() =>
+    presets().find((p) => p.value === limitSelected())?.label ?? presets()[0]?.label ?? "",
+  )
   return (
-    <div class="kcode-model-selector__model-option" role="option" aria-selected={props.isCurrent} data-can-edit="" data-edit-open={editOpen() ? "" : undefined}>
-      <div class="kcode-model-selector__model-selectable" tabindex={0} onClick={() => props.onSelectModel()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); props.onSelectModel() } }}>
+    <DropdownMenu.Sub
+      placement="right-start"
+      gutter={4}
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+    >
+      <DropdownMenu.SubTrigger
+        as="div"
+        class="kcode-model-selector__model-option"
+        role="option"
+        aria-selected={props.isCurrent}
+        data-can-edit=""
+        onClick={() => props.onSelectModel()}
+      >
         <Show when={isLevelModel()} fallback={
           <Show when={getBrandIcon(props.item.id, props.item.name)} fallback={<Icon name={getModelLevelIcon(props.item.modelLevel)} size="small" class="shrink-0" />}>
-            <img src={getBrandIcon(props.item.id, props.item.name)} alt="" class="size-4 shrink-0 object-contain" />
+            <img src={getBrandIcon(props.item.id, props.item.name)} alt="" class="kcode-model-selector__brand-icon size-4 shrink-0 object-contain" />
           </Show>
         }>
           <Icon name={getModelLevelIcon(level())} size="small" class="shrink-0" />
@@ -129,36 +207,101 @@ const EditableModelItem: Component<{
             </span>
           </Show>
         </span>
-      </div>
-      <DropdownMenu open={editOpen()} onOpenChange={setEditOpen} placement="right-start" gutter={28}>
-        <DropdownMenu.Trigger as="button" type="button" class="kcode-model-selector__edit-btn" title={language.t("model.context.editor.edit")}>
-          <span class="kcode-model-selector__edit-btn-label">{language.t("model.context.editor.edit")}</span>
-          <Icon name="pencil" size="xs" />
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content class="kcode-model-selector__edit-popover">
-            <div class="kcode-model-selector__edit-title">{language.t("model.context.editor.title")}</div>
-            <For each={presets()}>
-              {(preset) => (
-                <DropdownMenu.Item
-                  class="kcode-model-selector__edit-option"
-                  classList={{ "kcode-model-selector__edit-option--active": selected() === preset.value }}
-                  onSelect={() => {
-                    setSelected(preset.value)
-                    props.onSelectLimit(preset.value)
-                  }}
+      </DropdownMenu.SubTrigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.SubContent
+          ref={(el: HTMLElement) => (subContentEl = el)}
+          class="kcode-model-selector__edit-popover"
+          onPointerLeave={onPanelPointerLeave}
+        >
+          <Show when={hasVariants()}>
+            <DropdownMenu.Sub placement="right-start" gutter={4}>
+              <DropdownMenu.SubTrigger class="kcode-model-selector__edit-option">
+                <span class="flex-1">{language.t("model.variant.title")}</span>
+                <span class="kcode-model-selector__edit-value">{currentVariantLabel()}</span>
+                <Icon name="chevron-right-16" size="small" class="text-[var(--neutral-400)]" />
+              </DropdownMenu.SubTrigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.SubContent
+                  ref={(el: HTMLElement) => (variantContentEl = el)}
+                  class="kcode-model-selector__edit-popover"
+                  onPointerLeave={onPanelPointerLeave}
                 >
-                  <DropdownMenu.ItemLabel class="flex-1">{preset.label}</DropdownMenu.ItemLabel>
-                  <Show when={selected() === preset.value}>
-                    <Icon name="check" size="small" class="text-[var(--neutral-600)]" />
+                  <Show when={showDefaultItem()}>
+                    <DropdownMenu.Item
+                      class="kcode-model-selector__edit-option"
+                      classList={{ "kcode-model-selector__edit-option--active": !props.currentVariant }}
+                      closeOnSelect={false}
+                      onSelect={() => props.onSelectVariant(undefined)}
+                    >
+                      <DropdownMenu.ItemLabel class="flex-1">{formatVariantLabel("default")}</DropdownMenu.ItemLabel>
+                      <Show when={!props.currentVariant}>
+                        <Icon name="check" size="small" class="text-[var(--neutral-600)]" />
+                      </Show>
+                    </DropdownMenu.Item>
                   </Show>
-                </DropdownMenu.Item>
-              )}
-            </For>
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu>
-    </div>
+                  <For each={variantKeys()}>
+                    {(effort) => {
+                      const isDefault = !props.currentVariant && defaultVariant() === effort
+                      return (
+                        <DropdownMenu.Item
+                          class="kcode-model-selector__edit-option"
+                          classList={{
+                            "kcode-model-selector__edit-option--active": props.currentVariant === effort || isDefault,
+                          }}
+                          closeOnSelect={false}
+                          onSelect={() => props.onSelectVariant(effort)}
+                        >
+                          <DropdownMenu.ItemLabel class="flex-1">{formatVariantLabel(effort)}</DropdownMenu.ItemLabel>
+                          <Show when={props.currentVariant === effort || isDefault}>
+                            <Icon name="check" size="small" class="text-[var(--neutral-600)]" />
+                          </Show>
+                        </DropdownMenu.Item>
+                      )
+                    }}
+                  </For>
+                </DropdownMenu.SubContent>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Sub>
+          </Show>
+          <Show when={hasVariants() && hasContextEdit()}>
+            <DropdownMenu.Separator class="kcode-model-selector__edit-separator" />
+          </Show>
+          <Show when={hasContextEdit()}>
+            <DropdownMenu.Sub placement="right-start" gutter={4}>
+              <DropdownMenu.SubTrigger class="kcode-model-selector__edit-option">
+                <span class="flex-1">{language.t("model.context.editor.title")}</span>
+                <span class="kcode-model-selector__edit-value">{currentLimitLabel()}</span>
+                <Icon name="chevron-right-16" size="small" class="text-[var(--neutral-400)]" />
+              </DropdownMenu.SubTrigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.SubContent
+                  ref={(el: HTMLElement) => (contextContentEl = el)}
+                  class="kcode-model-selector__edit-popover"
+                  onPointerLeave={onPanelPointerLeave}
+                >
+                  <For each={presets()}>
+                    {(preset) => (
+                      <DropdownMenu.Item
+                        class="kcode-model-selector__edit-option"
+                        classList={{ "kcode-model-selector__edit-option--active": limitSelected() === preset.value }}
+                        closeOnSelect={false}
+                        onSelect={() => props.onSelectLimit(preset.value)}
+                      >
+                        <DropdownMenu.ItemLabel class="flex-1">{preset.label}</DropdownMenu.ItemLabel>
+                        <Show when={limitSelected() === preset.value}>
+                          <Icon name="check" size="small" class="text-[var(--neutral-600)]" />
+                        </Show>
+                      </DropdownMenu.Item>
+                    )}
+                  </For>
+                </DropdownMenu.SubContent>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Sub>
+          </Show>
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Sub>
   )
 }
 
@@ -170,11 +313,14 @@ export const ModelSelector: Component<ModelSelectorProps> = (props: ModelSelecto
   const model = local.model
 
   const [open, setOpen] = createSignal(false)
+  // 一级列表最多展开一个模型的二级面板，切换 activeModelKey 即可同步收起旧面板。
+  const [activeModelKey, setActiveModelKey] = createSignal<string>()
   const [refreshingModels, setRefreshingModels] = createSignal(false)
-  const [editingKey, setEditingKey] = createSignal<string | undefined>(undefined)
+  let modelListEl: HTMLDivElement | undefined
+  let popoverEl: HTMLElement | undefined
 
   /** 编辑按钮是否可见：kingdee-maas 模型，且（capability 缺失 或 capability.context >= 200K）。
-   *  capability 缺失时上限默认 500K；capability < 200K 时不显示（无法调）。 */
+   *  capability 缺失时上限默认取档位上限（1M）；capability < 200K 时不显示（无法调）。 */
   const canEditContext = (item: { provider?: { id: string }; capability?: unknown }) => {
     if (item.provider?.id !== "kingdee-maas") return false
     const ctx = getCapabilityContext(item.capability)
@@ -183,6 +329,26 @@ export const ModelSelector: Component<ModelSelectorProps> = (props: ModelSelecto
 
   /** 模型项的 limit 覆盖 key：优先 lingeeModelId，回退 modelId */
   const limitKey = (item: { lingeeModelId?: string; id: string }) => item.lingeeModelId ?? item.id
+
+  /** 解析模型项当前生效的思考强度（统一走 local.model.variant.resolveForModel）。
+   *  当前模型和非当前模型走同一条解析路径，保证悬停面板高亮与实际下发一致。 */
+  const resolveItemVariant = (item: EditableModelItemData) =>
+    model.variant.resolveForModel({
+      providerID: item.provider.id,
+      modelID: item.id,
+      lingeeModelId: item.lingeeModelId,
+      variants: item.variants,
+      modelLevel: item.modelLevel,
+      defaultVariant: item.defaultVariant,
+    })
+
+  /** 解析模型项当前生效的上下文窗口覆盖值。
+   *  当前模型走 model.contextLimit.selected()（会话优先 + 全局兜底）；
+   *  非当前模型走全局 store，保证悬停面板高亮与实际一致。 */
+  const resolveItemLimit = (item: EditableModelItemData) =>
+    isCurrentModel(item)
+      ? model.contextLimit.selected() ?? undefined
+      : models.limitOverrides.get(limitKey(item))
 
   const modelItems = createMemo(() =>
     model
@@ -193,18 +359,57 @@ export const ModelSelector: Component<ModelSelectorProps> = (props: ModelSelecto
       .sort(modelSortComparator),
   )
 
+  const itemKey = (item: { provider: { id: string }; id: string; lingeeModelId?: string }) =>
+    `${item.provider.id}/${item.id}/${item.lingeeModelId ?? ""}`
+
+  // 面板打开期间冻结 key 快照（顺序与集合）：选中模型/调整档位写回 store 后，
+  // 下游重算若产生新 item 引用，<For> 按引用 diff 会整行重挂载、悬停中的
+  // 二/三级面板塌掉。只冻结 key 而非 item 对象：variants 等字段随 /provider
+  // 数据异步就绪，冻结 item 会让 hasVariants 一直停在打开时的状态（思考强度
+  // 不显示）；item 内容按 key 实时解析，<For> 的 each 是字符串 key，行组件
+  // 不重挂载且内容照常更新。
+  const [snapshotKeys, setSnapshotKeys] = createSignal<string[]>([])
+  createEffect(
+    on(open, (isOpen) => {
+      if (isOpen) {
+        setSnapshotKeys(untrack(() => modelItems().map(itemKey)))
+        return
+      }
+      setActiveModelKey(undefined)
+    }),
+  )
+  const displayKeys = () => (open() ? snapshotKeys() : modelItems().map(itemKey))
+  const itemByKey = (key: string) => modelItems().find((item) => itemKey(item) === key)
+  const handleSubOpenChange = (key: string, next: boolean) => {
+    if (next) {
+      setActiveModelKey(key)
+      return
+    }
+    if (activeModelKey() === key) setActiveModelKey(undefined)
+  }
+
   const isLevelModel = (item: unknown): boolean => {
     const level = (item as { modelLevel?: string }).modelLevel
     return level != null && level in MODEL_LEVEL_ORDER
   }
 
-  /** 等级模型（fast / deep / expert） */
+  /** 等级模型（fast / deep / expert），实时列表，供选择逻辑使用 */
   const levelModels = createMemo(() => modelItems().filter(isLevelModel))
 
-  /** 非等级模型（排除快速/深度/专家以外的模型） */
+  /** 非等级模型（排除快速/深度/专家以外的模型），实时列表，供选择逻辑使用 */
   const nonLevelModels = createMemo(() =>
     modelItems().filter((item) => !isLevelModel(item)),
   )
+
+  /** 渲染用 key 列表：打开期间走快照，item 分类实时（modelLevel 为静态字段） */
+  const levelKeys = createMemo(() => displayKeys().filter((key) => {
+    const item = itemByKey(key)
+    return item != null && isLevelModel(item)
+  }))
+  const nonLevelKeys = createMemo(() => displayKeys().filter((key) => {
+    const item = itemByKey(key)
+    return item != null && !isLevelModel(item)
+  }))
 
   /** 无可用模型（加载失败或未返回任何模型） */
   const noModels = createMemo(() => modelItems().length === 0)
@@ -275,6 +480,16 @@ export const ModelSelector: Component<ModelSelectorProps> = (props: ModelSelecto
     props.restoreFocus()
   }
 
+  /** 选中模型但保持面板打开：三级面板（思考强度/上下文）选项选中时使用。
+   *  与 selectModel 的设置生效路径完全一致（含 recent 记录），仅不关闭面板；
+   *  recent 驱动的列表重排由打开期间的 key 快照（displayKeys）隔离。 */
+  const selectModelKeepOpen = (item: { provider: { id: string }; id: string; lingeeModelId?: string }) => {
+    model.set(
+      { providerID: item.provider.id, modelID: item.id, lingeeModelId: item.lingeeModelId },
+      { recent: true },
+    )
+  }
+
   /** 等级标签（i18n） */
   const levelLabel = (level: string) =>
     language.t(`model.displayName.${level}`) || language.t("model.displayName.deep")
@@ -291,17 +506,109 @@ export const ModelSelector: Component<ModelSelectorProps> = (props: ModelSelecto
     return ""
   })
 
+  /** 触发器 label 的可视状态：截断时上报，供底栏（prompt-input）做空间自适应紧凑 */
+  const labelVisibility = useChipLabelVisibility()
+  createEffect(() => props.onLabelTruncate?.(labelVisibility.needsTooltip()))
+
   /** 弹层列表高度 */
   const listHeight = createMemo(() => {
-    if (modelItems().length === 0) return 100
-    const count = levelModels().length + nonLevelModels().length
-    return Math.min(count * 34 + 8, 312)
+    if (displayKeys().length === 0) return 100
+    return Math.min(displayKeys().length * 34 + 8, 312)
   })
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next)
-    if (!next) setEditingKey(undefined)
   }
+
+  // 组件卸载时清理 Portal。页面内弹窗（如个人头像→关于）覆盖时组件不卸载，
+  // 用全局 click 兜底：菜单打开时点击外部自动关闭。
+  onCleanup(() => handleOpenChange(false))
+
+  // 下拉打开时，将当前选中的模型滚动到可视范围，避免需要手动滚动才能看到
+  createEffect(() => {
+    if (!open()) return
+    const rafId = requestAnimationFrame(() => {
+      const selected = modelListEl?.querySelector('[aria-selected="true"]') as HTMLElement | null
+      selected?.scrollIntoView({ block: "center" })
+    })
+    onCleanup(() => cancelAnimationFrame(rafId))
+  })
+
+  // 一级面板（Content 固定高 + overflow hidden）是程序可滚容器：Kobalte 在 hover
+  // 高亮时通过手写 scrollIntoView 向它写 scrollTop（目标容器取的是 Content 而非
+  // 内层滚动容器），掠过部分可见的边缘行时整片内容上下晃动。打开期间拦截该容器
+  // 的滚动写入——用户滚动发生在内层 .custom-scroll-native，不受影响；键盘导航
+  // 的自动滚动由 Content onKeyDown 在内层容器上补偿。
+  createEffect(() => {
+    if (!open()) return
+    let restore: (() => void) | undefined
+    const rafId = requestAnimationFrame(() => {
+      const el = popoverEl
+      if (!el) return
+      const top = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")
+      const left = Object.getOwnPropertyDescriptor(Element.prototype, "scrollLeft")
+      if (!top?.get || !left?.get) return
+      Object.defineProperty(el, "scrollTop", { configurable: true, get: () => top.get!.call(el), set: () => {} })
+      Object.defineProperty(el, "scrollLeft", { configurable: true, get: () => left.get!.call(el), set: () => {} })
+      restore = () => {
+        Reflect.deleteProperty(el, "scrollTop")
+        Reflect.deleteProperty(el, "scrollLeft")
+      }
+    })
+    onCleanup(() => {
+      cancelAnimationFrame(rafId)
+      restore?.()
+    })
+  })
+
+  // 弹窗打开时点击/拖拽外部即收起。用 pointerdown 而非 click：拖拽分割线
+  // 只产生 pointerdown + pointermove，位移超过阈值时浏览器不再派发 click，
+  // click 监听收不到 → 弹窗不收起。
+  createEffect(() => {
+    if (!open()) return
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null
+      if (!target) return
+      if (target.closest("[data-action=\"prompt-model\"]")) return
+      if (target.closest(".kcode-model-selector__popover,.kcode-model-selector__edit-popover")) return
+      handleOpenChange(false)
+    }
+    document.addEventListener("pointerdown", onPointerDown, true)
+    onCleanup(() => document.removeEventListener("pointerdown", onPointerDown, true))
+  })
+
+  // 浏览器预览 dock 的分割线在宿主层（webview 外），pointerdown 不进入 webview，
+  // 上方监听收不到。dock 拖拽会压缩 webview 触发 window resize，据此收起一级。
+  createEffect(() => {
+    if (!open()) return
+    const onResize = () => {
+      if (previewBrowserDockOpen() || previewBrowserDockSession().open) handleOpenChange(false)
+    }
+    window.addEventListener("resize", onResize)
+    onCleanup(() => window.removeEventListener("resize", onResize))
+  })
+
+  // 宿主层预览区域（PreviewBrowserDock）在 webview 外部，点击/拖拽不进入 webview document，
+  // pointerdown 监听收不到。鼠标离开 webview 文档（进入宿主层预览区域等）时关闭一级面板。
+  createEffect(() => {
+    if (!open()) return
+    const onDocLeave = () => handleOpenChange(false)
+    document.documentElement.addEventListener("mouseleave", onDocLeave)
+    onCleanup(() => document.documentElement.removeEventListener("mouseleave", onDocLeave))
+  })
+
+  // 滚动一级列表时关闭已打开的二级/三级面板。滚动时鼠标不动，SubContent 的
+  // pointerleave 不触发；新 SubTrigger 的 pointermove 开新二级 → 多个二级并存。
+  createEffect(() => {
+    if (!open()) return
+    const onScroll = (e: Event) => {
+      const target = e.target as HTMLElement | null
+      if (!target?.closest(".kcode-model-selector__popover")) return
+      setActiveModelKey(undefined)
+    }
+    document.addEventListener("scroll", onScroll, true)
+    onCleanup(() => document.removeEventListener("scroll", onScroll, true))
+  })
 
   return (
     <TooltipKeybind
@@ -320,27 +627,36 @@ export const ModelSelector: Component<ModelSelectorProps> = (props: ModelSelecto
           as={Button}
           variant="ghost"
           size="normal"
-          class="kcode-model-selector__trigger group max-w-[200px] h-9 py-[7px] px-[8px] rounded-[12px] text-[var(--prompt-input-trigger-text)] text-[14px] font-[400] leading-[22px] gap-1 hover:bg-[var(--prompt-input-trigger-bg)] border-none"
+          class="kcode-model-selector__trigger group max-w-[200px] h-9 py-[7px] px-[8px] rounded-[12px] text-[var(--prompt-input-trigger-text)] text-[calc(14px*var(--ui-font-scale))] font-[400] leading-[calc(22px*var(--ui-font-scale))] gap-1 hover:bg-[var(--prompt-input-trigger-bg)] border-none"
           style={props.buttonsStyle()}
           data-action="prompt-model"
         >
           <Show when={!isDefaultMode() && getBrandIcon(model.current()?.id, model.current()?.name)} fallback={<Icon name={noModels() ? "refresh" : isDefaultMode() ? getModelLevelIcon(displayLevel()) : "models"} size="small" class="shrink-0 text-[var(--neutral-600)]" />}>
-            <img src={getBrandIcon(model.current()?.id, model.current()?.name)} alt="" class="size-4 shrink-0 object-contain" />
+            <img src={getBrandIcon(model.current()?.id, model.current()?.name)} alt="" class="kcode-model-selector__brand-icon size-4 shrink-0 object-contain" />
           </Show>
-          <span class="kcode-model-selector__trigger-label truncate text-[14px] leading-[22px] font-[400] text-[var(--neutral-700)]">
+          <span class={"kcode-model-selector__trigger-label truncate text-[calc(14px*var(--ui-font-scale))] leading-[calc(22px*var(--ui-font-scale))] font-[400] text-[var(--neutral-700)]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */} ref={labelVisibility.setLabelEl}>
             {triggerLabel()}
           </span>
           <Show when={triggerValue()}>
-            <span class="kcode-model-selector__trigger-label text-[14px] leading-[22px] font-[400] text-[var(--neutral-700)]">{triggerValue()}</span>
+            <span class={"kcode-model-selector__trigger-label truncate text-[calc(14px*var(--ui-font-scale))] leading-[calc(22px*var(--ui-font-scale))] font-[400] text-[var(--neutral-700)]" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}>{triggerValue()}</span>
           </Show>
           <Icon name="arrow-down-12" size="small" class="kcode-model-selector__trigger-chevron size-3 shrink-0 transition-transform duration-150 group-data-[expanded]:rotate-180 text-[var(--neutral-700)]" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
+            ref={(el: HTMLElement) => (popoverEl = el)}
             class="kcode-model-selector__popover"
             style={{
               height: `${listHeight()}px`,
             } as JSX.CSSProperties}
+            onKeyDown={(e: KeyboardEvent) => {
+              if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return
+              // popover 滚动写入被拦截后，键盘导航的自动滚动改在内层滚动容器补偿
+              requestAnimationFrame(() => {
+                const active = modelListEl?.querySelector(".kcode-model-selector__model-option[data-highlighted]") as HTMLElement | null
+                active?.scrollIntoView({ block: "nearest" })
+              })
+            }}
             onOpenAutoFocus={(e: Event) => {
               e.preventDefault()
             }}
@@ -355,8 +671,8 @@ export const ModelSelector: Component<ModelSelectorProps> = (props: ModelSelecto
                 tabIndex={-1}
               >
                 {/* 空状态：无可用模型 */}
-                <Show when={modelItems().length === 0}>
-                  <div class="px-3 py-2 flex items-center justify-center flex-col gap-1 text-[var(--neutral-500)] text-[13px] font-[400] leading-[20px] text-center">
+                <Show when={displayKeys().length === 0}>
+                  <div class={"px-3 py-2 flex items-center justify-center flex-col gap-1 text-[var(--neutral-500)] text-[calc(13px*var(--ui-font-scale))] font-[400] leading-[calc(20px*var(--ui-font-scale))] text-center" /* theme-exempt: 存量调色板/回退值，非本次引入；本行仅接线字号缩放(④类)，配色欠账另行清偿 */}>
                     <Icon name="empty-box" containerClass="size-8" />
                     <div class="flex items-center justify-center gap-1">
                       <span>{model.loading() || model.recovering() ? language.t("prompt.model.loading") : language.t("prompt.model.empty")}</span>
@@ -372,29 +688,31 @@ export const ModelSelector: Component<ModelSelectorProps> = (props: ModelSelecto
                     </div>
                   </div>
                 </Show>
-                <Show when={modelItems().length > 0}>
+                <Show when={displayKeys().length > 0}>
                   <CustomScrollContainer class="kcode-model-selector__scroll">
-                    <div class="kcode-model-selector__model-list" role="listbox" aria-label={language.t("model.selector.aria.chooseModel")}>
+                    <div class="kcode-model-selector__model-list" role="listbox" aria-label={language.t("model.selector.aria.chooseModel")} ref={(el) => (modelListEl = el)}>
                       {/* 等级模型（快速 / 深度 / 专家） */}
-                      <For each={levelModels()}>
-                        {(item) => {
-                          const level = (item as { modelLevel?: string }).modelLevel ?? "deep"
+                      <For each={levelKeys()}>
+                        {(key) => {
+                          const item = () => itemByKey(key)
+                          const level = () => (item() as { modelLevel?: string } | undefined)?.modelLevel ?? "deep"
                           const onSelect = () => {
-                            const idx = LEVEL_KEYS.indexOf(level as (typeof LEVEL_KEYS)[number])
+                            const idx = LEVEL_KEYS.indexOf(level() as (typeof LEVEL_KEYS)[number])
                             if (idx >= 0) selectLevel(idx)
                           }
                           return (
-                            <Show when={canEditContext(item)} fallback={
-                              <DropdownMenu.Item as="div" tabindex={0} class="kcode-model-selector__model-option" role="option" aria-selected={isCurrentModel(item)} onSelect={onSelect}>
-                                <Icon name={getModelLevelIcon(level)} size="small" class="shrink-0" />
+                            <Show when={item()}>
+                            <Show when={canEditContext(item()!)} fallback={
+                              <DropdownMenu.Item as="div" tabindex={0} class="kcode-model-selector__model-option" role="option" aria-selected={isCurrentModel(item()!)} onSelect={onSelect}>
+                                <Icon name={getModelLevelIcon(level())} size="small" class="shrink-0" />
                                 <span class="kcode-model-selector__model-main">
-                                  <span class="kcode-model-selector__model-label">{levelLabel(level)}</span>
+                                  <span class="kcode-model-selector__model-label">{levelLabel(level())}</span>
                                 </span>
                                 <span class="kcode-model-selector__model-end">
-                                  <Show when={(item as { consumptionCoefficient?: string }).consumptionCoefficient}>
-                                    <span class="kcode-model-selector__model-ratio">{formatCoefficient((item as { consumptionCoefficient?: string }).consumptionCoefficient)}</span>
+                                  <Show when={(item() as { consumptionCoefficient?: string } | undefined)?.consumptionCoefficient}>
+                                    <span class="kcode-model-selector__model-ratio">{formatCoefficient((item() as { consumptionCoefficient?: string } | undefined)?.consumptionCoefficient)}</span>
                                   </Show>
-                                  <Show when={isCurrentModel(item)}>
+                                  <Show when={isCurrentModel(item()!)}>
                                     <span class="kcode-model-selector__model-check">
                                       <Icon name="check" size="small" />
                                     </span>
@@ -402,53 +720,68 @@ export const ModelSelector: Component<ModelSelectorProps> = (props: ModelSelecto
                                 </span>
                               </DropdownMenu.Item>
                             }>
-                              <EditableModelItem
-                                item={item}
-                                isCurrent={isCurrentModel(item)}
+                              <SubPanelModelItem
+                                item={item()!}
+                                isCurrent={isCurrentModel(item()!)}
+                                open={activeModelKey() === key}
+                                onOpenChange={(next) => handleSubOpenChange(key, next)}
                                 onSelectModel={onSelect}
-                                onSelectLimit={(value) => models.limitOverrides.set(limitKey(item), value)}
-                                currentOverride={models.limitOverrides.get(limitKey(item))}
-                                editingKey={editingKey()}
-                                setEditingKey={setEditingKey}
+                                onSelectLimit={(value) => { selectModelKeepOpen(item()!); model.contextLimit.set(value) }}
+                                currentOverride={resolveItemLimit(item()!)}
+                                onSelectVariant={(value) => { selectModelKeepOpen(item()!); model.variant.set(value) }}
+                                currentVariant={resolveItemVariant(item()!)}
                               />
+                            </Show>
                             </Show>
                           )
                         }}
                       </For>
                       {/* 非等级模型列表 */}
-                      <For each={nonLevelModels()}>
-                        {(item) => (
-                          <Show when={canEditContext(item)} fallback={
-                            <DropdownMenu.Item as="div" tabindex={0} class="kcode-model-selector__model-option" role="option" aria-selected={isCurrentModel(item)} onSelect={() => selectModel(item)}>
-                              <Show when={getBrandIcon(item.id, item.name)} fallback={<Icon name={getModelLevelIcon((item as { modelLevel?: string }).modelLevel)} size="small" class="shrink-0" />}>
-                                <img src={getBrandIcon(item.id, item.name)} alt="" class="size-4 shrink-0 object-contain" />
-                              </Show>
-                              <span class="kcode-model-selector__model-main">
-                                <span class="kcode-model-selector__model-label">{item.name}</span>
-                              </span>
-                              <span class="kcode-model-selector__model-end">
-                                <Show when={(item as { consumptionCoefficient?: string }).consumptionCoefficient}>
-                                  <span class="kcode-model-selector__model-ratio">{formatCoefficient((item as { consumptionCoefficient?: string }).consumptionCoefficient)}</span>
+                      <For each={nonLevelKeys()}>
+                        {(key) => {
+                          const item = () => itemByKey(key)
+                          const itemVariants = () => (item() as { variants?: Record<string, unknown> } | undefined)?.variants
+                          const hasSubItems = () => {
+                            const v = itemVariants()
+                            return (v != null && Object.keys(v).length > 0) || canEditContext(item()!)
+                          }
+                          return (
+                            <Show when={item()}>
+                            <Show when={hasSubItems()} fallback={
+                              <DropdownMenu.Item as="div" tabindex={0} class="kcode-model-selector__model-option" role="option" aria-selected={isCurrentModel(item()!)} onSelect={() => selectModel(item()!)}>
+                                <Show when={getBrandIcon(item()!.id, item()!.name)} fallback={<Icon name={getModelLevelIcon((item() as { modelLevel?: string } | undefined)?.modelLevel)} size="small" class="shrink-0" />}>
+                                  <img src={getBrandIcon(item()!.id, item()!.name)} alt="" class="kcode-model-selector__brand-icon size-4 shrink-0 object-contain" />
                                 </Show>
-                                <Show when={isCurrentModel(item)}>
-                                  <span class="kcode-model-selector__model-check">
-                                    <Icon name="check" size="small" />
-                                  </span>
-                                </Show>
-                              </span>
-                            </DropdownMenu.Item>
-                          }>
-                            <EditableModelItem
-                              item={item}
-                              isCurrent={isCurrentModel(item)}
-                              onSelectModel={() => selectModel(item)}
-                              onSelectLimit={(value) => models.limitOverrides.set(limitKey(item), value)}
-                              currentOverride={models.limitOverrides.get(limitKey(item))}
-                              editingKey={editingKey()}
-                              setEditingKey={setEditingKey}
-                            />
-                          </Show>
-                        )}
+                                <span class="kcode-model-selector__model-main">
+                                  <span class="kcode-model-selector__model-label">{item()!.name}</span>
+                                </span>
+                                <span class="kcode-model-selector__model-end">
+                                  <Show when={(item() as { consumptionCoefficient?: string } | undefined)?.consumptionCoefficient}>
+                                    <span class="kcode-model-selector__model-ratio">{formatCoefficient((item() as { consumptionCoefficient?: string } | undefined)?.consumptionCoefficient)}</span>
+                                  </Show>
+                                  <Show when={isCurrentModel(item()!)}>
+                                    <span class="kcode-model-selector__model-check">
+                                      <Icon name="check" size="small" />
+                                    </span>
+                                  </Show>
+                                </span>
+                              </DropdownMenu.Item>
+                            }>
+                              <SubPanelModelItem
+                                item={item()!}
+                                isCurrent={isCurrentModel(item()!)}
+                                open={activeModelKey() === key}
+                                onOpenChange={(next) => handleSubOpenChange(key, next)}
+                                onSelectModel={() => selectModel(item()!)}
+                                onSelectLimit={(value) => { selectModelKeepOpen(item()!); model.contextLimit.set(value) }}
+                                currentOverride={resolveItemLimit(item()!)}
+                                onSelectVariant={(value) => { selectModelKeepOpen(item()!); model.variant.set(value) }}
+                                currentVariant={resolveItemVariant(item()!)}
+                              />
+                            </Show>
+                            </Show>
+                          )
+                        }}
                       </For>
                     </div>
                   </CustomScrollContainer>
