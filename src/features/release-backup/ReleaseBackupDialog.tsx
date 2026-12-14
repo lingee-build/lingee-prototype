@@ -5,7 +5,9 @@ import { cx } from "@/lib/cx"
 import { useSync } from "@/stores/sync"
 import {
   flattenAssociations,
+  latestReleaseBackups,
   type BackupAssociation,
+  type ReleaseAgentPurpose,
   type ReleaseArtifactType,
   type ReleaseBackup,
 } from "./release-backup-data"
@@ -18,7 +20,22 @@ const nextAssociationType: Record<ReleaseArtifactType, ReleaseArtifactType | nul
   mcpApp: null,
 }
 
-export function ReleaseBackupEntry(props: { type: ReleaseArtifactType }) {
+function expectedAssociationTypes(parentType: ReleaseArtifactType, agentPurpose: ReleaseAgentPurpose, depth: number): ReleaseArtifactType[] {
+  if (agentPurpose === "dev") {
+    if (depth === 0) return ["agent"]
+    if (depth === 1 && parentType === "agent") return ["skill"]
+    return []
+  }
+  if (agentPurpose === "devTeam") return depth === 0 ? ["agent"] : []
+  const nextType = nextAssociationType[parentType]
+  return nextType ? [nextType] : []
+}
+
+function isAssociationDownloadable(association: BackupAssociation, agentPurpose: ReleaseAgentPurpose) {
+  return agentPurpose === "business" ? association.source === "local" : association.backupStatus === "backed"
+}
+
+export function ReleaseBackupEntry(props: { type: ReleaseArtifactType; agentPurpose?: ReleaseAgentPurpose }) {
   const t = useT()
   const dialog = useDialog()
   return (
@@ -28,19 +45,22 @@ export function ReleaseBackupEntry(props: { type: ReleaseArtifactType }) {
       icon="archive"
       iconSize="xs"
       className={HEADER_ICON}
-      onClick={() => dialog.show(() => <ReleaseBackupDialog artifactType={props.type} />, undefined, { closeOnOverlayClick: false })}
+      onClick={() => dialog.show(() => <ReleaseBackupDialog artifactType={props.type} agentPurpose={props.agentPurpose} />, undefined, { closeOnOverlayClick: false })}
     >
       {t("proto.releaseBackup.entry")}
     </BrandButton>
   )
 }
 
-export function ReleaseBackupHint(props: { type: ReleaseArtifactType }) {
+export function ReleaseBackupHint(props: { type: ReleaseArtifactType; agentPurpose?: ReleaseAgentPurpose; published?: boolean }) {
   const t = useT()
+  const hintKey = props.type === "agent" && props.agentPurpose && props.agentPurpose !== "business"
+    ? `proto.releaseBackup.hint.${props.agentPurpose}${props.published ? ".published" : ""}`
+    : `proto.releaseBackup.hint.${props.type}`
   return (
     <div className="flex items-start gap-2 rounded-[12px] bg-[rgba(73,93,255,0.06)] px-3 py-2.5" role="note">
       <Icon name="archive" size="small" className="mt-0.5 size-4 shrink-0 text-[var(--primary-600)]" />
-      <span className="text-[13px] leading-[20px] text-text-base">{t(`proto.releaseBackup.hint.${props.type}`)}</span>
+      <span className="text-[13px] leading-[20px] text-text-base">{t(hintKey)}</span>
     </div>
   )
 }
@@ -48,14 +68,20 @@ export function ReleaseBackupHint(props: { type: ReleaseArtifactType }) {
 function AssociationTree(props: {
   parentType: ReleaseArtifactType
   associations: BackupAssociation[]
+  agentPurpose: ReleaseAgentPurpose
+  depth?: number
 }) {
   const t = useT()
-  const expectedType = nextAssociationType[props.parentType]
-  const associations = props.associations.filter((association) => association.type === expectedType)
+  const depth = props.depth ?? 0
+  const expectedTypes = expectedAssociationTypes(props.parentType, props.agentPurpose, depth)
+  const associations = props.associations.filter((association) => expectedTypes.includes(association.type))
   return (
     <div className="space-y-1">
       {associations.map((association) => {
-        const downloadable = association.source === "local"
+        const downloadable = isAssociationDownloadable(association, props.agentPurpose)
+        const hint = props.agentPurpose === "business"
+          ? t(downloadable ? "proto.releaseBackup.association.localHint" : "proto.releaseBackup.association.remoteHint")
+          : t(downloadable ? "proto.releaseBackup.association.backedHint" : "proto.releaseBackup.association.unbackedHint")
         return (
           <div key={association.id}>
             <div className="flex min-w-0 items-center gap-2 rounded-[8px] px-2 py-2 hover:bg-[var(--surface-base)]">
@@ -65,28 +91,30 @@ function AssociationTree(props: {
                 className="size-4 shrink-0 accent-[var(--primary-600)]"
                 checked={downloadable}
                 disabled
-                title={downloadable ? t("proto.releaseBackup.association.localHint") : t("proto.releaseBackup.association.remoteHint")}
+                title={hint}
               />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[13px] leading-5 text-text-weak">{association.name}</span>
-                  <span className="text-[12px] text-text-weak">{t(`proto.releaseBackup.type.${association.type}`)}</span>
+                  <span className="shrink-0 rounded-[4px] border border-[var(--border-weak-base)] px-1 text-[11px] leading-[16px] text-text-weak">{t(`proto.releaseBackup.type.${association.type}`)}</span>
                 </div>
                 <div className="truncate font-mono text-[11px] leading-4 text-text-weak">{association.code}</div>
               </div>
-              <span
-                className={cx(
-                  "shrink-0 rounded-[4px] px-1.5 py-0.5 text-[11px] leading-4",
-                  downloadable ? "bg-[rgba(73,93,255,0.08)] text-[var(--primary-600)]" : "bg-[var(--surface-base)] text-text-weak",
-                )}
-                title={downloadable ? t("proto.releaseBackup.association.localHint") : t("proto.releaseBackup.association.remoteHint")}
-              >
-                {t(`proto.releaseBackup.source.${association.source}`)}
-              </span>
+              {props.agentPurpose === "business" ? (
+                <span
+                  className={cx(
+                    "shrink-0 rounded-[4px] px-1.5 py-0.5 text-[11px] leading-4",
+                    downloadable ? "bg-[rgba(73,93,255,0.08)] text-[var(--primary-600)]" : "bg-[var(--surface-base)] text-text-weak",
+                  )}
+                  title={hint}
+                >
+                  {t(`proto.releaseBackup.source.${association.source}`)}
+                </span>
+              ) : null}
             </div>
-            {nextAssociationType[association.type] && association.children?.length ? (
+            {expectedAssociationTypes(association.type, props.agentPurpose, depth + 1).length > 0 && association.children?.length ? (
               <div className="ml-4 border-l border-[var(--border-weak-base)] pl-2">
-                <AssociationTree {...props} parentType={association.type} associations={association.children} />
+                <AssociationTree {...props} parentType={association.type} associations={association.children} depth={depth + 1} />
               </div>
             ) : null}
           </div>
@@ -98,6 +126,7 @@ function AssociationTree(props: {
 
 function BackupCard(props: {
   backup: ReleaseBackup
+  agentPurpose: ReleaseAgentPurpose
   selected: boolean
   expanded: boolean
   downloadedTo?: string
@@ -141,15 +170,22 @@ function BackupCard(props: {
       </div>
       {associationCount > 0 && props.expanded ? (
         <div className="border-t border-[var(--border-weak-base)] bg-[var(--surface-raised-stronger-non-alpha)] px-3 py-3">
-          <AssociationTree parentType={backup.type} associations={backup.associations} />
+          <AssociationTree parentType={backup.type} associations={backup.associations} agentPurpose={props.agentPurpose} />
         </div>
       ) : null}
     </article>
   )
 }
 
-export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType }) {
+export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType; agentPurpose?: ReleaseAgentPurpose }) {
   const t = useT()
+  const agentPurpose = props.agentPurpose ?? "business"
+  const dialogTitle = t("proto.releaseBackup.titleFor", {
+    type: props.artifactType === "agent"
+      ? t(`proto.releaseBackup.agentType.${agentPurpose}`)
+      : t(`proto.releaseBackup.type.${props.artifactType}`),
+  })
+  const hideProjectFilter = props.artifactType === "agent" && agentPurpose !== "business"
   const projects = useSync((state) => state.projects)
   const backups = useReleaseBackupStore((state) => state.backups)
   const downloaded = useReleaseBackupStore((state) => state.downloaded)
@@ -159,7 +195,10 @@ export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType }
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [downloading, setDownloading] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const visibleBackups = useMemo(() => backups.filter((backup) => backup.type === props.artifactType), [backups, props.artifactType])
+  const visibleBackups = useMemo(() => latestReleaseBackups(backups).filter((backup) => (
+    backup.type === props.artifactType
+    && (backup.type !== "agent" || (backup.agentPurpose ?? "business") === agentPurpose)
+  )), [backups, props.artifactType, agentPurpose])
 
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current)
@@ -167,13 +206,13 @@ export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType }
 
   const selected = visibleBackups.find((backup) => backup.id === selectedId)
   const selectedAssociationCount = selected
-    ? flattenAssociations(selected.associations).filter((association) => association.source === "local").length
+    ? flattenAssociations(selected.associations).filter((association) => isAssociationDownloadable(association, agentPurpose)).length
     : 0
   const projectGroups = useMemo(() => projects
     .map((project) => ({ project, items: visibleBackups.filter((backup) => backup.projectId === project.id) }))
     .filter((group) => group.items.length > 0), [projects, visibleBackups])
   const activeProjectFilter = projectFilter || projectGroups[0]?.project.id || ""
-  const groups = projectGroups.filter((group) => group.project.id === activeProjectFilter)
+  const groups = hideProjectFilter ? projectGroups : projectGroups.filter((group) => group.project.id === activeProjectFilter)
   const requestDownload = async () => {
     if (!selected || downloading) return
     const directoryPicker = (window as unknown as {
@@ -208,10 +247,10 @@ export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType }
   }
 
   return (
-    <Dialog title={t("proto.releaseBackup.titleFor", { type: t(`proto.releaseBackup.type.${props.artifactType}`) })} fit className="w-[calc(100vw-32px)] max-w-[960px] !rounded-[24px] overflow-hidden">
+    <Dialog title={dialogTitle} fit className="w-[calc(100vw-32px)] max-w-[960px] !rounded-[24px] overflow-hidden">
       <div className="flex h-[min(640px,calc(100vh-64px))] min-h-[440px] flex-col">
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          <div role="navigation" className="shrink-0 border-b border-[var(--border-weak-base)] p-3 md:w-[176px] md:border-b-0 md:border-r" aria-label={t("proto.releaseBackup.projectFilter")}>
+          {!hideProjectFilter ? <div role="navigation" className="shrink-0 border-b border-[var(--border-weak-base)] p-3 md:w-[176px] md:border-b-0 md:border-r" aria-label={t("proto.releaseBackup.projectFilter")}>
             <div className="mb-2 hidden px-2 text-[12px] font-medium leading-[18px] text-text-weak md:block">{t("proto.releaseBackup.projectFilter")}</div>
             <div className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
               {projects.map((project) => {
@@ -235,7 +274,7 @@ export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType }
                 )
               })}
             </div>
-          </div>
+          </div> : null}
           <main className="min-w-0 flex-1 overflow-y-auto p-4">
             <div className="space-y-5">
               {groups.length === 0 && (
@@ -253,6 +292,7 @@ export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType }
                       <BackupCard
                         key={backup.id}
                         backup={backup}
+                        agentPurpose={agentPurpose}
                         selected={selectedId === backup.id}
                         expanded={!!expanded[backup.id]}
                         downloadedTo={downloaded[backup.id]}

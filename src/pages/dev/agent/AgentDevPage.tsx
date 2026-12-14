@@ -84,7 +84,7 @@ export function AgentDevPage() {
       onRefresh={data.refresh}
       searchPlaceholder={t("kcode.agentDev.search")}
       addBeforeAction={<>
-        <ReleaseBackupEntry type="agent" />
+        <ReleaseBackupEntry type="agent" agentPurpose={purpose} />
         {purpose === "business" ? <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <AgentMigrationImportDialog onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton> : <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <DevImportDialog kind={purpose} onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton>}
       </>}
     >
