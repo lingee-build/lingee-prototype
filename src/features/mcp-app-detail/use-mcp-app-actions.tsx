@@ -75,7 +75,7 @@ export function useMcpAppActions(onChanged: () => void) {
       dialog.show(() => (
         <ConfirmDialog
           title={t("kcode.mcpApp.submit.confirmTitle")}
-          description={t(submitConfirmKey(app.mcpStatus))}
+          description={`${t(submitConfirmKey(app.mcpStatus))}\n${t("proto.releaseBackup.hint.mcpApp")}`}
           cancelText={t("kcode.mcpApp.delete.cancel")}
           confirmText={t("kcode.mcpApp.submit.confirmBtn")}
           onConfirm={() =>

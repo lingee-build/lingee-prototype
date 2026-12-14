@@ -116,7 +116,7 @@ export function useAgentActions(onChanged: () => void) {
       void Promise.all(agent.skills.map((item) => skillService.get(item.skillName))).then((found) => {
         const linked = found.filter((skill): skill is NonNullable<typeof skill> => !!skill)
         if (linked.length) dialog.show(() => <AgentSubmitCheckDialog agent={agent} skills={linked} onConfirm={submitAgent} onGoSubmit={goSubmitSkill} />)
-        else dialog.show(() => <ConfirmDialog tone="info" title={t("kcode.agentDev.submit.confirmTitle")} description={t("kcode.agentDev.submit.confirmContent")} cancelText={t("kcode.agentDev.delete.cancel")} confirmText={t("kcode.agentDev.submit.confirmBtn")} onConfirm={submitAgent} />)
+        else dialog.show(() => <ConfirmDialog tone="info" title={t("kcode.agentDev.submit.confirmTitle")} description={`${t("kcode.agentDev.submit.confirmContent")}\n${t("proto.releaseBackup.hint.agent")}`} cancelText={t("kcode.agentDev.delete.cancel")} confirmText={t("kcode.agentDev.submit.confirmBtn")} onConfirm={submitAgent} />)
       })
     },
     withdraw(agent: Agent) {

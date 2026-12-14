@@ -6,6 +6,7 @@ import { cx } from "@/lib/cx"
 import type { Agent, Skill, SkillScope } from "@/mock/fixtures/dev"
 import { consoleScopeService } from "@/services"
 import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
+import { ReleaseBackupHint } from "@/features/release-backup/ReleaseBackupDialog"
 import { channelStatusOf, entCloudOf } from "./channel-status"
 
 /**
@@ -267,6 +268,7 @@ export function AgentSubmitCheckDialog(props: { agent: Agent; skills: Skill[]; o
           </div>
           {pending.length > 0 && <div className="mt-2 text-[12px] leading-[18px] text-text-weak">技能全部审核通过后才能提交智能体。</div>}
         </section>
+        <ReleaseBackupHint type="agent" />
         <div className="flex justify-end gap-3">
           <BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>取消</BrandButton>
           <BrandButton variant="primary" size="normal" disabled={pending.length > 0} onClick={() => { dialog.close(); props.onConfirm() }}>确认提交</BrandButton>
