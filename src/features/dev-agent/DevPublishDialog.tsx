@@ -8,6 +8,7 @@ import { DEV_TOOLS, devToolName, spaceName } from "./catalog"
 import { publicUrl } from "@/lib/public-url"
 import { TeamAvatar } from "./AgentPicker"
 import { useAgentLookup } from "./use-dev-agent"
+import { ReleaseBackupHint } from "@/features/release-backup/ReleaseBackupDialog"
 
 interface Check {
   name: string
@@ -223,7 +224,10 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
               {spaceResult.joined.length > 0 && spaceResult.reviewing.length > 0 && "；"}
               {spaceResult.reviewing.length > 0 && `待空间管理员审核：${spaceResult.reviewing.map(spaceName).join("、")}`}
             </span>}
-                      </div>
+            <div className="w-full text-left">
+              <ReleaseBackupHint type="agent" agentPurpose={isTeam ? "devTeam" : "dev"} published={result === "active"} />
+            </div>
+          </div>
         )}
         <div className="flex justify-end gap-3">
           {step === 1 && <>
