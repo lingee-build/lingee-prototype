@@ -8,6 +8,7 @@ import { useT } from "@/i18n"
 import { CHECK_CATEGORIES, SUBMIT_CATEGORIES } from "@/mock/fixtures/skill-check"
 import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
 import { skillDetailOf } from "@/mock/fixtures/skill-detail"
+import { ReleaseBackupHint } from "@/features/release-backup/ReleaseBackupDialog"
 import { BATCH_MAX, type BatchItem, type BatchMode, type BatchRoute, type BatchRun } from "./use-batch-run"
 
 export const LIST_BOX = "max-h-[220px] min-h-0 overflow-y-auto rounded-[10px] border border-[var(--border-weak-base)]"
@@ -597,6 +598,7 @@ export function SummaryStep({ run, mode, route }: StepProps) {
       </div>
       <span className={cx("text-[16px] font-medium", danger ? "text-[var(--danger-600)]" : "text-text-strong")}>{title}</span>
       <span className="text-[13px] text-[var(--neutral-500)]">{text}</span>
+      {!danger && route === "enterprise" ? <div className="mt-3 w-full text-left"><ReleaseBackupHint type="skill" /></div> : null}
     </div>
   )
 }

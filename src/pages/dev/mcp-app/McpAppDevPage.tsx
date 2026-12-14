@@ -13,6 +13,7 @@ import { runModeLabel } from "@/features/mcp-app-detail/info"
 import { matchCategory, statusColor, statusKey } from "@/features/mcp-app-detail/status"
 import { McpAppCardActions } from "./McpAppCardActions"
 import { McpAppUploadDialog } from "./McpAppUploadDialog"
+import { ReleaseBackupEntry } from "@/features/release-backup/ReleaseBackupDialog"
 
 /**
  * 业务组件开发页：卡片列表 + 状态页签（暂存 / 待审核 / 已发布 / 已驳回）+ 搜索。
@@ -38,16 +39,19 @@ export function McpAppDevPage() {
       addLabel={t("kcode.mcpApp.add")}
       onAdd={() => startSession("/mcp-apps-builder ")}
       addBeforeAction={
-        <BrandButton
-          variant="secondary"
-          size="normal"
-          icon="submit-upload"
-          iconSize="xs"
-          className="[&_[data-component=icon]]:!w-[14px] [&_[data-component=icon]]:!h-[14px] [--brand-button-secondary-hover:#6D80FF]"
-          onClick={() => dialog.show(() => <McpAppUploadDialog onUploaded={refresh} />)}
-        >
-          {t("kcode.mcpApp.upload.button")}
-        </BrandButton>
+        <>
+          <ReleaseBackupEntry type="mcpApp" />
+          <BrandButton
+            variant="secondary"
+            size="normal"
+            icon="submit-upload"
+            iconSize="xs"
+            className="[&_[data-component=icon]]:!w-[14px] [&_[data-component=icon]]:!h-[14px] [--brand-button-secondary-hover:#6D80FF]"
+            onClick={() => dialog.show(() => <McpAppUploadDialog onUploaded={refresh} />)}
+          >
+            {t("kcode.mcpApp.upload.button")}
+          </BrandButton>
+        </>
       }
       tabs={[
         { value: "all", label: t("kcode.mcpApp.filter.all") },

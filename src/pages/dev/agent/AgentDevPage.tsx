@@ -26,6 +26,7 @@ import { useDevList } from "@/features/dev-page/use-dev-list"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { AgentCardActions } from "./AgentCardActions"
 import { AgentMigrationImportDialog } from "@/features/agent-migration/MigrationDialog"
+import { ReleaseBackupEntry } from "@/features/release-backup/ReleaseBackupDialog"
 
 const TABS = ["all", "saved", "submitted", "published", "rejected"]
 /** 开发智能体 / 团队的状态筛选：未提交 / 审核中 / 空间发布 / 租户发布 / 已驳回 */
@@ -82,7 +83,10 @@ export function AgentDevPage() {
       onSearchChange={data.setQuery}
       onRefresh={data.refresh}
       searchPlaceholder={t("kcode.agentDev.search")}
-      addBeforeAction={purpose === "business" ? <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <AgentMigrationImportDialog onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton> : <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <DevImportDialog kind={purpose} onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton>}
+      addBeforeAction={<>
+        <ReleaseBackupEntry type="agent" />
+        {purpose === "business" ? <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <AgentMigrationImportDialog onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton> : <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <DevImportDialog kind={purpose} onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton>}
+      </>}
     >
       <AgentGuideBubble />
       {list.length === 0 ? (

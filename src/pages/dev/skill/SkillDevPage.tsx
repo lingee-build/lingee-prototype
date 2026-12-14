@@ -20,6 +20,7 @@ import { UploadDialog } from "./UploadDialog"
 import { BatchDialog, type BatchDialogProps } from "@/features/skill-batch/BatchDialog"
 import { SkillDetailDialog } from "@/features/skill-detail/SkillDetailDialog"
 import { InstallPersonalSkillDialog } from "@/features/skill-install/InstallPersonalSkillDialog"
+import { ReleaseBackupEntry } from "@/features/release-backup/ReleaseBackupDialog"
 
 // 页签 → 企业通道状态
 const TAB_STATUS: Record<string, Skill["enterpriseStatus"]> = {
@@ -161,6 +162,7 @@ export function SkillDevPage() {
       onAdd={() => startSession("/kingdee-skill-creator ")}
       addBeforeAction={
         <>
+          <ReleaseBackupEntry type="skill" />
           <BrandButton
             variant="auxiliary"
             size="normal"
