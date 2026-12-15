@@ -1,12 +1,13 @@
 import type { ReactNode } from "react"
-import { Tag, Tooltip } from "@/ui"
+import { Tag } from "@/ui"
 import { cx } from "@/lib/cx"
 import { useT } from "@/i18n"
 import type { McpApp } from "@/mock/fixtures/dev"
 import { accounts } from "@/mock/fixtures/accounts"
 import { useAuth } from "@/stores/auth"
 import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
-import { onlineTag } from "./status"
+import { hasHandleRecord, onlineTag } from "./status"
+import { HandleRecordTip } from "./McpAppStatusLine"
 
 function MetaCell(props: { label: string; value: string; className?: string }) {
   return (
@@ -22,7 +23,7 @@ function MetaCell(props: { label: string; value: string; className?: string }) {
 const Divider = () => <div className="w-[0.5px] h-[50px] bg-[var(--neutral-100)] self-center" />
 
 /**
- * 业务组件头部（结构对齐技能头部）：图标 + 名称 + 本地 / 线上状态标签 + appCode 副标题，右侧操作区；
+ * 业务组件头部（结构对齐技能头部）：图标 + 名称 + 线上状态标签 + appCode 副标题，右侧操作区；
  * 下方元数据卡（开发者 / 更新时间 / 版本）——业务组件没有安全检测，这一格不强行补。
  */
 export function McpAppHeader(props: { app: McpApp; actions?: ReactNode; className?: string }) {
@@ -34,7 +35,6 @@ export function McpAppHeader(props: { app: McpApp; actions?: ReactNode; classNam
   // 更新时间 = 最近一次构建打包的时间；从未构建过时 archive.json 没有记录，显示「未构建」而不是「-」
   const updateTime = latest ? latest.createdAt.slice(0, 10).replace(/-/g, ".") : t("kcode.mcpApp.status.notBuilt")
   const developer = app.developer || accounts.find((x) => x.account === account)?.displayName || "-"
-  const rejectTip = app.mcpStatus === "REJECTED" && app.reviewRemark ? t("proto.mcpApp.reviewRemark", { reason: app.reviewRemark }) : undefined
 
   return (
     <div className={cx("flex flex-col gap-4 shrink-0", props.className)}>
@@ -46,28 +46,24 @@ export function McpAppHeader(props: { app: McpApp; actions?: ReactNode; classNam
               <span className="text-[16px] font-medium leading-[24px] text-text-strong truncate" title={app.appName}>
                 {app.appName || app.appCode || t("kcode.mcpApp.preview.defaultTitle")}
               </span>
-              {/* 对齐技能详情：提交过才在名称旁显示线上状态胶囊；已驳回为红色，hover 看原因。构建状态放在「组件属性」里 */}
-              {app.mcpStatus &&
-                (rejectTip ? (
-                  <Tooltip value={rejectTip} placement="top" gutter={4}>
-                    <Tag type="error" className="shrink-0 cursor-pointer whitespace-nowrap">
-                      {t(online.labelKey)}
-                    </Tag>
-                  </Tooltip>
-                ) : (
-                  <Tag type="normal" className="shrink-0 whitespace-nowrap">
+              {/* 对齐技能详情：提交过才在名称旁显示线上状态胶囊，浅底描边、只变文字颜色，与卡片状态文字同色；已驳回 / 已下架 hover 看处理记录。构建状态放在「组件属性」里 */}
+              {app.mcpStatus && (
+                <HandleRecordTip app={app}>
+                  <Tag type="normal" className={cx("shrink-0 whitespace-nowrap", hasHandleRecord(app) && "cursor-pointer")}>
                     {t(online.labelKey)}
                   </Tag>
-                ))}
+                </HandleRecordTip>
+              )}
             </div>
-             {/* appCode 副标题 */}
-             <span className="truncate font-mono text-[13px] text-[var(--text-tile-desc)] font-medium leading-[22px]" title={app.appCode}>
-               {app.appCode}
-             </span>
-           </div>
+            {/* appCode 副标题 */}
+            <span className="truncate font-mono text-[13px] text-[var(--text-tile-desc)] font-medium leading-[22px]" title={app.appCode}>
+              {app.appCode}
+            </span>
+          </div>
         </div>
         {props.actions && <div className="flex shrink-0 items-center gap-2">{props.actions}</div>}
       </div>
+
 
       <div className="flex border border-[var(--neutral-130)] rounded-[16px]">
         <MetaCell label={t("kcode.skillDev.meta.developer")} value={developer} />

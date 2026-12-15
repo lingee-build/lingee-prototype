@@ -16,6 +16,10 @@ import { workflowCreateScenario } from "./workflow-create"
 import { workflowEditScenario } from "./workflow-edit"
 import { workflowService } from "@/services/workflow"
 import { WORKFLOW_CREATOR } from "../fixtures/workflow-cases"
+import { devActionMcpAppScenario, isDevActionMcpAppPrompt } from "./dev-action-mcpapp"
+import { devActionSkillScenario, isDevActionPrompt } from "./dev-action-skill"
+import { devStore } from "../dev-store"
+import { contextDevObject, locateDevObject, maskDevObjectNames, matchByNameInText, parseDevAction } from "../dev-action"
 import type { Scenario, ScenarioContext } from "./types"
 
 export type { Scenario, ScenarioStep } from "./types"
@@ -31,6 +35,11 @@ export function pickScenario(ctx: ScenarioContext): Scenario {
     const scenario = mcpAppLocalTestScenario(ctx.sessionId, ctx.prompt)
     if (scenario) return scenario
   }
+  // 普通会话里一句话发起技能 / 业务组件动作（PRD「会话方式发起」）：放在「访问组件」等场景之前，否则「提交费用报销卡片」会先被它们接走。
+  // 明确说了「组件」走业务组件剧本；没说类型时谁的名字在当前工程里能定位到就由谁接，两边都能定位到才让用户选类型；带了产物名的创建类提示词（「…」「【…】」）不在此列
+  const devAction = ctx.sessionId && !/[「【“"]/.test(ctx.prompt) ? routeDevAction(ctx) : undefined
+  const devActionScenario = devAction === "mcpapp" ? devActionMcpAppScenario(ctx) : devAction === "skill" ? devActionSkillScenario(ctx) : undefined
+  if (devActionScenario) return devActionScenario
   // 普通会话中通过技能使用业务组件：匹配引用了组件的技能的使用意图（PRD 功能点 4 / 场景 8）
   if (ctx.sessionId) {
     const usageSkill = matchSkillComponentUsage(ctx.prompt)
@@ -63,4 +72,42 @@ export function pickScenario(ctx: ScenarioContext): Scenario {
   if (linked) return workflowEditScenario(ctx, linked)
   if (skill === WORKFLOW_CREATOR) return workflowCreateScenario(ctx)
   return skillCreateScenario(ctx)
+}
+
+/**
+ * 会话发起动作由哪套剧本接：明确说了「组件」或「技能」按说的来；没说类型时按名字在当前工程里定位——
+ * 只有业务组件能定位到就由业务组件剧本接（如「云端测一下订单摘要卡片」：它是业务组件，不是技能），
+ * 只有技能能定位到就由技能剧本接；两边都能或都定不到就交给技能剧本，由它按规则澄清（列候选 / 让用户选类型）。
+ * 定位只认当前工程里的对象，不跨工程找。
+ */
+export function routeDevAction(ctx: ScenarioContext): "skill" | "mcpapp" | undefined {
+  const prompt = ctx.prompt
+  if (/[「【“"]/.test(prompt)) return undefined
+  // 关键词排除（评测 / 用例 / 环境…）也按遮罩后的文本判：对象名里带「测试」「环境」的不算
+  const masked = maskDevObjectNames(prompt, ctx.projectId)
+  if (isDevActionMcpAppPrompt(prompt, ctx.projectId)) return "mcpapp"
+  if (!isDevActionPrompt(prompt, ctx.projectId) || /评测|报告|用例|环境|预检|创建|新建|开发/.test(masked)) return undefined
+  const parsed = parseDevAction(prompt, ctx.projectId)
+  // 明确说了类型就按说的来：说了「组件」而当前工程里找不到这个名字时，也要由业务组件剧本按它的口径说明没找到（PRD AC-37）
+  if (parsed.kind === "skill") return "skill"
+  if (parsed.kind === "mcpapp") return "mcpapp"
+  const query = parsed.query
+  // 没说对象、或两边都定不到时默认交给技能剧本澄清；但当前工程里没有技能就没有可澄清的技能对象，
+  // 交给业务组件剧本按它的口径回答（AC-40：没有业务组件的工程里说「提交」要告知当前工程还没有业务组件，不能答成「还没有技能」）
+  const hasSkills = devStore.skills.some((x) => x.projectId === ctx.projectId)
+  const fallback = hasSkills ? "skill" : "mcpapp"
+  // 没说对象：按当前会话正在开发的对象类型决定（编辑业务组件的会话里说「测一下」应走业务组件剧本）
+  if (!query) return contextDevObject(ctx.sessionId, ctx.projectId)?.kind === "mcpapp" ? "mcpapp" : fallback
+  const find = (kind: "skill" | "mcpapp") => {
+    const hits = locateDevObject(kind, ctx.projectId, query)
+    if (hits.length > 0) return hits
+    const byName = matchByNameInText(kind, ctx.projectId, prompt)
+    return byName ? [byName] : []
+  }
+  const appHits = find("mcpapp")
+  const skillHits = find("skill")
+  // 只有一边能定位到：由它接。两边都能（同名）或都定不到：交给技能剧本，由它按规则澄清
+  if (appHits.length > 0 && skillHits.length === 0) return "mcpapp"
+  if (skillHits.length > 0 && appHits.length === 0) return "skill"
+  return fallback
 }

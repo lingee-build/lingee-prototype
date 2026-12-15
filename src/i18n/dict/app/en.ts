@@ -2401,6 +2401,7 @@ export const dict = {
   "kcode.mcpApp.filter.pendingReview": "In review",
   "kcode.mcpApp.filter.published": "Published",
   "kcode.mcpApp.filter.rejected": "Rejected",
+  "kcode.mcpApp.filter.action": "Needs attention",
   "kcode.mcpApp.status.published": "Published",
   "kcode.mcpApp.status.unpublished": "Unpublished",
   "kcode.mcpApp.status.notBuilt": "Not Built",

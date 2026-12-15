@@ -28,6 +28,9 @@ export interface DialogProps {
 export function Dialog(props: DialogProps) {
   const ref = useKobalteState<HTMLDivElement>()
   const close = useDialogStore((s) => s.close)
+  // 当前这个弹窗是不是非模态的（会话发起的确认窗口）：点 / 聚焦到窗口外面都不算关闭
+  const nonModal = useDialogStore((s) => s.active?.modal === false)
+  const keepOpen = useDialogStore((s) => s.active?.closeOnOverlayClick === false)
   const hasHeader = !!props.title || !!props.action
   return (
     <div
@@ -47,6 +50,8 @@ export function Dialog(props: DialogProps) {
           className={cx("relative", props.className)}
           style={props.style}
           onEscapeKeyDown={props.onEscapeKeyDown}
+          onInteractOutside={(event) => { if (keepOpen) event.preventDefault() }}
+          onFocusOutside={(event) => { if (nonModal) event.preventDefault() }}
           onOpenAutoFocus={(e) => {
             const target = e.currentTarget as HTMLElement
             const autofocus = target.querySelector<HTMLElement>("[autofocus], [data-autofocus]")
@@ -95,15 +100,19 @@ export function Dialog(props: DialogProps) {
 export function DialogHost() {
   const active = useDialogStore((s) => s.active)
   const close = useDialogStore((s) => s.close)
+  const modal = active?.modal !== false
   return (
     <div data-component="dialog-stack">
       {active && (
-        <Radix.Root key={active.id} open modal onOpenChange={(open) => !open && close()}>
+        <Radix.Root key={active.id} open modal={modal} onOpenChange={(open) => !open && close()}>
           <Radix.Portal>
-            <Radix.Overlay
-              data-component="dialog-overlay"
-              onClick={active.closeOnOverlayClick === false ? undefined : close}
-            />
+            {/* 非模态不渲染遮罩：页面其余部分照常可点（会话发起的确认窗口不挡住会话） */}
+            {modal && (
+              <Radix.Overlay
+                data-component="dialog-overlay"
+                onClick={active.closeOnOverlayClick === false ? undefined : close}
+              />
+            )}
             {active.render()}
           </Radix.Portal>
         </Radix.Root>

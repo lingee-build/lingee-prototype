@@ -10,9 +10,9 @@ export const sessionService = {
   list: () => latency(db.sessions.filter((x) => !x.time.archived)),
   messages: (sessionId: string) => latency(db.messages.filter((x) => x.sessionId === sessionId), 250),
 
-  create(projectId: string, title: string, localTest?: Session["localTest"]) {
+  create(projectId: string, title: string, localTest?: Session["localTest"], context?: Session["context"]) {
     const now = Date.now()
-    const session: Session = { id: uid("ses"), projectId, title, localTest, time: { created: now, updated: now }, status: "idle" }
+    const session: Session = { id: uid("ses"), projectId, title, localTest, context, time: { created: now, updated: now }, status: "idle" }
     db.sessions.push(session)
     return latency(session, 80)
   },

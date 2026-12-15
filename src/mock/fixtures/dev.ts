@@ -175,7 +175,7 @@ export interface McpApp {
   projectId: string
   /** 线上状态；空字符串 = 暂存（从未提交） */
   mcpStatus: McpAppStatus | ""
-  /** 本地构建状态：null 未构建 / success 已构建 */
+  /** 本地构建状态：null 未构建 / success 已构建 / failed 构建失败 / stale 打包后代码又有改动（待重新打包） */
   buildStatus: string | null
   tested: boolean
   /** source 源码包可重新构建；dist 成品包没有源码 */
@@ -191,6 +191,11 @@ export interface McpApp {
   /** info.json 内容，检查页签按它逐项核对 */
   info: Record<string, unknown> | null
   reviewRemark?: string
+  /** 是否发布过：决定「需处理」内的排序（已下架 > 发布后被驳回 > 首次驳回） */
+  everPublished?: boolean
+  /** 驳回 / 下架的处理人与时间 */
+  reviewer?: string
+  reviewedAt?: string
 }
 
 /**
@@ -239,6 +244,12 @@ const rawSkills: Skill[] = [
   // ── 一并提交演示：「差旅报销助手」「考勤请假助手」引用的技能 ──
   { id: "sk_trip_apply", name: "business-trip-apply", displayName: "出差申请", desc: "收集出差事由、行程与预算，生成出差申请单草稿并在确认后提交。", category: "人力资源", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved", inspect: "pass", componentRef: "kdcloud_hr_trip_form" },
   { id: "sk_approval_track", name: "approval-progress-query", displayName: "审批进度查询", desc: "按单据编号查询审批进度，以时间线展示当前节点与处理人。", category: "通用", projectId: "workspace", personalInstalled: false, enterpriseStatus: "published", inspect: "pass", componentRef: "kdcloud_bpm_approval_flow" },
+  // ── 会话发起的演示数据（PRD-会话方式发起-技能 AC-22a / AC-32）：名称或描述缺失、显示名相同的技能 ──
+  // 刚新建、还没填描述：云端测试 / 提交前的必填校验会拦下它
+  { id: "sk_stock_ledger_export", name: "stock-ledger-export", displayName: "库存台账导出", desc: "", category: "供应链", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved" },
+  // 两个显示名都叫「合同审查」的技能（目录不同）：说「检查一下合同审查」时不能猜，列出候选让用户选
+  { id: "sk_contract_review_a", name: "contract-review-purchase", displayName: "合同审查", desc: "审查采购合同的付款条款、违约责任与税率约定，标出对己方不利的条款。", category: "财务", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved" },
+  { id: "sk_contract_review_b", name: "contract-review-sales", displayName: "合同审查", desc: "审查销售合同的交付节点、验收标准与质保条款，给出修改建议。", category: "财务", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved" },
 ]
 /** 发布过 = 已发布，或者显式标记（发布后的修改正在审核） */
 export const skills: Skill[] = rawSkills.map((skill) => ({ ...skill, everPublished: skill.everPublished ?? skill.enterpriseStatus === "published" }))
@@ -531,6 +542,38 @@ export const mcpApps: McpApp[] = [
     }),
   },
   {
+    appCode: "kdcloud_ctm_contract_progress_card", appName: "合同履约进度卡", appDescription: "展示合同履约节点与回款进度，支持导出履约清单。", projectId: "workspace",
+    mcpStatus: "REJECTED", buildStatus: "success", tested: true, packageKind: "source", version: "1.1.0", onlineVersion: "1.0.0",
+    everPublished: true,
+    reviewRemark: "新增的导出按钮在窄屏下被遮挡，请修复后重新提交。", reviewer: "李敏", reviewedAt: "2026-12-04T08:12:00Z",
+    connectors: [{ type: "mcphub", code: "ctm_contract_mcp", connectorName: "合同管理 MCP", relateTools: [{ name: "ctm_contract_progress", writeArtifact: "false" }] }],
+    artifacts: [
+      { version: "1.0.0", createdAt: "2026-10-14T03:00:00Z", changeDesc: "首次发布" },
+      { version: "1.1.0", createdAt: "2026-12-01T09:30:00Z", changeDesc: "新增履约清单导出" },
+    ],
+    info: info("kdcloud_ctm_contract_progress_card", "合同履约进度卡", "合同履约进度", {
+      domain: "ctm",
+      mcpConnector: [{ type: "mcphub", code: "ctm_contract_mcp", relateTools: [{ name: "ctm_contract_progress", writeArtifact: false }] }],
+      capabilityDescription: { support: "展示合同履约节点、回款进度、导出履约清单", notSupport: "修改合同条款、发起收款" },
+    }),
+  },
+  {
+    appCode: "kdcloud_crm_customer_profile_card", appName: "客户画像标签卡", appDescription: "在客户单据旁展示客户分级、行业与信用标签。", projectId: "workspace",
+    mcpStatus: "OFFLINE", buildStatus: "success", tested: true, packageKind: "source", version: "1.0.3",
+    everPublished: true,
+    reviewRemark: "标签口径调整，旧版展示的信用等级已不再维护。", reviewer: "王倩", reviewedAt: "2026-12-05T06:20:00Z",
+    connectors: [{ type: "lingeemcp", code: "kd_platform_lingeemcp", connectorName: "灵基MCP（平台）", relateTools: [{ name: "crm_customer_profile", writeArtifact: "false" }] }],
+    artifacts: [
+      { version: "1.0.0", createdAt: "2026-08-06T03:00:00Z", changeDesc: "首次发布" },
+      { version: "1.0.3", createdAt: "2026-10-22T07:40:00Z", changeDesc: "新增行业标签" },
+    ],
+    info: info("kdcloud_crm_customer_profile_card", "客户画像标签卡", "客户画像标签", {
+      domain: "crm",
+      mcpConnector: [{ type: "lingeemcp", code: "kd_platform_lingeemcp", relateTools: [{ name: "crm_customer_profile", writeArtifact: false }] }],
+      capabilityDescription: { support: "展示客户分级、行业与信用标签", notSupport: "修改客户资料、调整信用额度" },
+    }),
+  },
+  {
     appCode: "kdcloud_hr_leave_form", appName: "请假申请表单", appDescription: "带日期范围选择与剩余假期提示的请假表单，提交前做完整性校验。", projectId: "hr-assistant",
     mcpStatus: "", buildStatus: null, tested: false, packageKind: "source", version: "1.0.0", artifacts: [],
     info: info("kdcloud_hr_leave_form", "请假申请表单", "请假表单", {
@@ -541,6 +584,7 @@ export const mcpApps: McpApp[] = [
   {
     appCode: "kdcloud_bpm_approval_flow", appName: "审批流程图", appDescription: "以时间线形式展示单据审批进度，高亮当前节点与处理人。", projectId: "workspace",
     mcpStatus: "REJECTED", buildStatus: "success", tested: true, packageKind: "dist", version: "1.0.0", reviewRemark: "节点处理人为空时页面报错，请修复后重新提交。",
+    reviewer: "李敏", reviewedAt: "2026-09-16T03:10:00Z",
     connectors: [{ type: "lingeemcp", code: "kd_platform_lingeemcp", connectorName: "灵基MCP（平台）", relateTools: [{ name: "bpm_approval_getflow", writeArtifact: "false" }] }],
     artifacts: [{ version: "1.0.0", createdAt: "2026-09-15T05:00:00Z", changeDesc: "" }],
     info: info("kdcloud_bpm_approval_flow", "审批流程图", "审批进度时间线", {
@@ -611,5 +655,72 @@ export const mcpApps: McpApp[] = [
       mcpConnector: [{ type: "mcphub", code: "demo_content_mcp", relateTools: [{ name: "demo_content_get", writeArtifact: false }] }],
       capabilityDescription: { support: "演示组件内容已更新时的错误态", notSupport: "任何业务功能" },
     }),
+  },
+  // —— 会话方式发起业务组件动作（PRD US-2026-094680）的演示对象 ——
+  {
+    // 打包后代码又有改动：云端测试 / 提交 / 导出时先提醒「导出的可能是旧产物」（AC-12）
+    appCode: "kdcloud_wms_inbound_task_board", appName: "入库任务看板", appDescription: "按仓库展示待收货、待上架任务，支持拖拽调整优先级。", projectId: "workspace",
+    mcpStatus: "", buildStatus: "stale", tested: false, packageKind: "source", version: "1.0.1",
+    connectors: [{ type: "lingeemcp", code: "kd_platform_lingeemcp", connectorName: "灵基MCP（平台）", relateTools: [{ name: "wms_inbound_task_query", writeArtifact: "false" }] }],
+    artifacts: [
+      { version: "1.0.0", createdAt: "2026-11-18T03:00:00Z", changeDesc: "首次构建" },
+      { version: "1.0.1", createdAt: "2026-12-06T06:20:00Z", changeDesc: "新增优先级拖拽" },
+    ],
+    info: info("kdcloud_wms_inbound_task_board", "入库任务看板", "入库任务看板", {
+      domain: "wms",
+      mcpConnector: [{ type: "lingeemcp", code: "kd_platform_lingeemcp", relateTools: [{ name: "wms_inbound_task_query", writeArtifact: false }] }],
+      capabilityDescription: { support: "展示待收货、待上架任务，拖拽调整优先级", notSupport: "创建入库单、修改收货数量" },
+    }),
+  },
+  {
+    // 产物与上次上传一致：提交时先弹「产物未修改」（AC-3）
+    appCode: "kdcloud_mes_workstation_status", appName: "工位状态卡", appDescription: "在工单旁展示当前工位的运行、待机、故障状态与当班产量。", projectId: "workspace",
+    mcpStatus: "PUBLISHED", buildStatus: "success", tested: true, packageKind: "source", version: "1.0.2", onlineVersion: "1.0.2",
+    connectors: [{ type: "lingeemcp", code: "kd_platform_lingeemcp", connectorName: "灵基MCP（平台）", relateTools: [{ name: "mes_workstation_status_query", writeArtifact: "false" }] }],
+    artifacts: [
+      { version: "1.0.0", createdAt: "2026-10-20T03:00:00Z", changeDesc: "首次构建" },
+      { version: "1.0.2", createdAt: "2026-11-12T07:40:00Z", changeDesc: "增加当班产量" },
+    ],
+    info: info("kdcloud_mes_workstation_status", "工位状态卡", "工位状态卡", {
+      domain: "mes",
+      mcpConnector: [{ type: "lingeemcp", code: "kd_platform_lingeemcp", relateTools: [{ name: "mes_workstation_status_query", writeArtifact: false }] }],
+      capabilityDescription: { support: "展示工位运行状态与当班产量", notSupport: "下发工单、停机操作" },
+    }),
+  },
+  {
+    // info.json 缺必填字段：云端测试 / 提交时弹「上传前校验未通过」（AC-4 / AC-22）
+    appCode: "kdcloud_qcs_inspection_record", appName: "质检记录卡", appDescription: "展示来料检验的抽检结果与不良项，支持补充检验结论。", projectId: "workspace",
+    mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0",
+    connectors: [],
+    artifacts: [{ version: "1.0.0", createdAt: "2026-12-03T03:00:00Z", changeDesc: "首次构建" }],
+    info: {
+      cloud: "kdcloud", appCode: "kdcloud_qcs_inspection_record", appName: "质检记录卡", description: "来料检验记录",
+      runMode: "message",
+      // 待补：domain、version 两项必填还没写，上传前校验会拦下列出它们
+      mcpConnector: [],
+    } as unknown as McpApp["info"],
+  },
+  {
+    // 已构建打包，但组件目录里没有 info.json：导出时弹现有「产物待修复」，可「去修复」（AC-15）
+    appCode: "kdcloud_pur_supplier_quote_card", appName: "供应商报价卡", appDescription: "展示供应商最新报价与有效期，支持一键比价。", projectId: "workspace",
+    mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0",
+    connectors: [],
+    artifacts: [{ version: "1.0.0", createdAt: "2026-12-08T03:00:00Z", changeDesc: "首次构建" }],
+    // 没写 info：模拟「组件目录没有 info.json」
+    info: null,
+  },
+  // ── 会话发起的演示数据（PRD-会话方式发起-业务组件 AC-38）：两个名称相同的组件，编码（目录）不同 ──
+  // 说「提交合同进度卡」时不能猜，列出候选（含编码、目录）让用户选
+  {
+    appCode: "kdcloud_ctm_contract_progress_mini", appName: "合同进度卡", appDescription: "展示合同履约节点与回款进度。", projectId: "workspace",
+    mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0",
+    connectors: [], artifacts: [{ version: "1.0.0", createdAt: "2026-12-08T03:00:00Z", changeDesc: "首次构建" }],
+    info: info("kdcloud_ctm_contract_progress_mini", "合同进度卡", "合同履约进度", { domain: "ctm", capabilityDescription: { support: "查看履约节点", notSupport: "修改合同" } }),
+  },
+  {
+    appCode: "kdcloud_pur_contract_progress_card", appName: "合同进度卡", appDescription: "展示采购合同的到货与付款进度。", projectId: "workspace",
+    mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0",
+    connectors: [], artifacts: [{ version: "1.0.0", createdAt: "2026-12-09T03:00:00Z", changeDesc: "首次构建" }],
+    info: info("kdcloud_pur_contract_progress_card", "合同进度卡", "采购合同进度", { domain: "pur", capabilityDescription: { support: "查看到货与付款节点", notSupport: "修改合同" } }),
   },
 ]

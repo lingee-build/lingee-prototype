@@ -39,4 +39,7 @@ export function useT(): Translate {
   return (key, params) => translate(locale, key, params)
 }
 
+/** 非组件上下文（services / 剧本）里取当前语言的文案 */
+export const tSync: Translate = (key, params) => translate(useLocaleStore.getState().locale, key, params)
+
 export const localeLabel = (locale: Locale) => translate(locale, `language.${locale}`)

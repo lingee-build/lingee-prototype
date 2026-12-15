@@ -42,6 +42,8 @@ export function contextRuns(parts: Part[]): Part[][] {
 export function splitFinalParts(parts: Part[], streaming = false) {
   // Keep each streaming paragraph in one DOM location until the turn finishes.
   if (streaming) return { process: parts, final: [] as Part[] }
-  const lastProcess = parts.findLastIndex(p => p.type !== 'text')
+  // 会话内确认卡 / 结果卡和正文一样属于「结论区」：不把它算进过程边界，
+  // 否则卡会跟着过程折叠进 TurnProcessGroup，等用户操作时反而看不见
+  const lastProcess = parts.findLastIndex(p => p.type !== 'text' && p.type !== 'dev-action-card')
   return { process: parts.slice(0, lastProcess + 1), final: parts.slice(lastProcess + 1) }
 }

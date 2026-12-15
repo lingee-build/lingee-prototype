@@ -26,6 +26,8 @@
 [data-slot="session-turn-list"] [data-slot="tool-stage-status-icon"] svg{width:14px;height:14px;flex-shrink:0}
 [data-slot="session-turn-list"] [data-slot="tool-stage-status-icon"][data-status="running"]{animation:spin 1s linear infinite}
 [data-slot="session-turn-list"] [data-slot="tool-stage-status-icon"][data-status="error"]{color:var(--icon-critical-base)}
+[data-slot="session-turn-list"] [data-slot="tool-stage-status-icon"][data-status="waiting"]{color:var(--icon-base)}
+[data-slot="session-turn-list"] [data-slot="tool-stage-status-icon"][data-status="waiting"] .process-status-waiting{animation:none}
 [data-slot="session-turn-list"] [data-component="tool-stage-group-list"]{max-height:min(44vh,320px);overflow:auto;padding:4px 0 0;gap:0;margin:0;background:transparent;display:flex;flex-direction:column}
 [data-slot="session-turn-list"] [data-component="tool-stage-group-list"]> *{position:relative;padding-top:6px!important;padding-bottom:6px!important;flex-shrink:0}
 [data-slot="session-turn-list"] [data-component="tool-stage-group-list"]>*:not(:last-child)::after{content:'';position:absolute;top:28px;bottom:-5px;left:7px;width:1px;background:var(--neutral-200);pointer-events:none}
@@ -89,4 +91,13 @@
 }
 [data-slot="session-turn-list"] [data-slot="text-part-body"] > [data-component="markdown"] + [data-component="render-card"] {
   margin-top: 8px;
+}
+
+/* 会话发起的动作在等用户操作确认界面：工具卡上的「等待确认」标记（静态弱色，不像生成中那样闪烁） */
+[data-slot="session-turn-list"] [data-component="tool-part-wrapper"] [data-slot="basic-tool-tool-awaiting"] {
+  margin-left: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--neutral-500);
+  white-space: nowrap;
 }

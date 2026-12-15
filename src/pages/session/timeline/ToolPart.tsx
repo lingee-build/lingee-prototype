@@ -6,6 +6,7 @@ import { inlinePaths } from "@/ui/icon/inline-paths.gen"
 import { useT } from "@/i18n"
 import type { ToolPart as ToolPartData } from "@/mock/types"
 import { getSkillDisplayName } from "@/features/prompt-input/skill-entries"
+import { toolPartWaiting } from "@/mock/types"
 
 const TOOL_META: Record<ToolPartData["tool"], { icon: IconName; labelKey: string; lang?: string }> = {
   mcp: { icon: "plugin-24", labelKey: "proto.process.toolCall" },
@@ -27,7 +28,9 @@ export function ToolPart(props: { part: ToolPartData; compact?: boolean; working
   const [open, setOpen] = useState(false)
   const { part } = props
   const meta = TOOL_META[part.tool]
-  const status = part.state === "running" && part.tool !== "question" && props.working === false ? "error" : part.state
+  // 这一步在等人（确认界面开着 / 程序在后台执行 / 澄清提问等回答）：会话不是 running，但这一步没有出错
+  const awaiting = toolPartWaiting(part)
+  const status = part.state === "running" && part.tool !== "question" && !awaiting && props.working === false ? "error" : part.state
   const [copied, setCopied] = useState(false)
   const expandable = part.tool !== "skill" && (!!part.output || !!part.questionAnswers?.length)
   useEffect(() => { if (part.questionAnswers?.length) setOpen(true) }, [part.questionAnswers?.length])
@@ -66,6 +69,7 @@ export function ToolPart(props: { part: ToolPartData; compact?: boolean; working
                 <div data-slot="basic-tool-tool-info-structured">
                   <div data-slot="basic-tool-tool-info-main">
                     <span data-slot="basic-tool-tool-title"><TextShimmer text={t(meta.labelKey)} active={status === "running"}/></span>
+                    {part.awaiting && <span data-slot="basic-tool-tool-awaiting" data-state={part.awaiting}>{t(part.awaiting === "confirm" ? "proto.process.awaitingConfirm" : "proto.process.executing")}</span>}
                     {part.tool === "bash" ? <span data-component="shell-submessage"><span data-slot="shell-submessage-width"><span data-slot="shell-submessage-value" title={title}>{title}</span></span></span> : <span data-slot="basic-tool-tool-subtitle" title={title}>{part.tool === "question" && part.questionAnswers ? t("ui.question.subtitle.answered", { count: part.questionAnswers.length }) : part.tool === "mcp" ? `\`${title}\`` : title}</span>}
                     {part.detail && <span data-slot="basic-tool-tool-arg" title={part.detail}>{part.detail}</span>}
                     {part.tool === "skill" && <span data-slot="skill-tool-status">{t(status === "running" ? "proto.process.skillRunning" : status === "error" ? "ui.toolErrorCard.failed" : "proto.process.skillCalled")}</span>}

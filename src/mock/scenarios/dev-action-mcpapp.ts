@@ -1,0 +1,466 @@
+import { devStore } from "../dev-store"
+import type { McpApp } from "../fixtures/dev"
+import { projects } from "../fixtures/projects"
+import { componentDirOf, connectorsOf } from "@/features/mcp-app-detail/info"
+import {
+  ACTION_LABEL,
+  CONFIRM_ACTIONS,
+  appPrecheck,
+  artifactMissing,
+  contextDevObject,
+  devActionEnv,
+  locateDevObject,
+  matchByNameInText,
+  parseDevAction,
+  rememberDevObject,
+  testEnvBlock,
+  variantPrecheck,
+  variantBlockOf,
+  type DevActionKind,
+  type DevCandidate,
+  type ParsedDevAction,
+} from "../dev-action"
+import { devConfirmPending, devObjectBusyReason } from "@/services/dev-action-trigger"
+import { missingRequired } from "@/features/mcp-app-detail/status"
+import { hasActionHost } from "../stream-engine"
+import { actionResultOf, type Scenario, type ScenarioContext, type ScenarioStep } from "./types"
+import type { DevActionResult } from "../dev-action"
+
+/**
+ * 会话方式发起业务组件动作（PRD《会话方式发起-业务组件》§4 功能点 1–4）。
+ * 剧本只扮演「模型」那部分：判断动作与对象、该澄清就问、按程序返回的结构化结果组织语言。
+ * 打开哪个确认界面、能不能执行、结果是什么，全在 services/dev-action-trigger.ts（程序侧）里。
+ *
+ * 与技能篇（dev-action-skill.ts）的差异：
+ * - 只有五个动作：本地测试、云端测试、提交、导出、删除；检查 / 安装 / 撤回 / 构建打包是业务组件没有的动作，各有说明与替代做法；
+ * - 云端测试、提交、导出要求先构建打包；上传前校验不通过会弹「上传前校验未通过」（程序侧）；
+ * - 只说「上传」时要问一次：上传到测试环境（云端测试）还是提交到正式环境（提交）。
+ */
+
+/** 一句话里出现业务组件动作词就进这套剧本（由 pickScenario 调用）。要求明确说了「组件」 */
+export function isDevActionMcpAppPrompt(prompt: string, projectId?: string): boolean {
+  const body = prompt.replace(/^\/\S+\s*/, "")
+  const saysApp = /组件|业务组件|卡片组件/.test(body)
+  if (!saysApp) return false
+  const parsed = parseDevAction(body, projectId)
+  return parsed.sequence.length > 0 || parsed.ambiguousTest || parsed.ambiguousUpload || !!parsed.unsupported
+}
+
+const appOf = (c: DevCandidate) => devStore.mcpApps.find((x) => x.appCode === c.id)
+
+/** 当前工程里的业务组件候选（澄清时列给用户选）；dir 是组件目录，与详情页「产物路径」同一个算法 */
+const projectApps = (projectId: string): DevCandidate[] =>
+  devStore.mcpApps.filter((x) => x.projectId === projectId).map((x) => ({
+    kind: "mcpapp", id: x.appCode, name: x.appName, code: x.appCode, status: x.mcpStatus || "saved",
+    dir: componentDirOf(x, projects.find((p) => p.id === projectId)?.worktree),
+  }))
+
+const labelOf = (c: DevCandidate) => `${c.name} · ${c.code}`
+const list = (items: DevCandidate[], max = 8) =>
+  `${items.slice(0, max).map((x) => `- ${x.name}（${x.code}）`).join("\n")}${items.length > max ? `\n- …共 ${items.length} 个` : ""}`
+/** 澄清卡候选的说明：目录 + 状态 + 此刻有没有动作在进行中（与卡片菜单的置灰同口径，让用户选之前就看得到，不用等选完才被拦）。
+ *  目录按 PRD AC-38 列出：同名候选要让人分得清是哪一个 */
+const describeOf = (c: DevCandidate) => {
+  const busy = devObjectBusyReason("mcpapp", c.id)
+  return `${c.dir ? `目录：${c.dir} · ` : ""}状态：${statusText(c.status)}${busy ? ` · ${busy}` : ""}`
+}
+
+/** 打开确认界面前的那一句（PRD：弹窗出现前会话里说「已为你打开确认窗口」；不弹窗的动作说明「已开始」） */
+const OPENING: Partial<Record<DevActionKind, (app: McpApp) => string>> = {
+  localTest: (app) => `好的，本地测试「${app.appName}」。这一步不弹确认（与卡片菜单一致），直接打开测试会话。`,
+  // 云端测试不弹确认、直接走上传前校验再上传：info.json 缺必填项时实际弹的是「上传前校验未通过」、没有上传，
+  // 这时开场白不能说「已开始上传到测试环境」，如实说成先做上传前校验
+  cloudTest: (app) => missingRequired(app).length > 0
+    ? `好的，云端测试「${app.appName}」。这一步不弹确认（与卡片菜单一致），先做上传前校验，通过后上传到测试环境。`
+    : `好的，云端测试「${app.appName}」。这一步不弹确认（与卡片菜单一致），已开始上传到测试环境。`,
+  submit: (app) => `好的，提交「${app.appName}」。已为你打开「提交业务组件」确认窗口。`,
+  // 导出先查产物配置：缺配置时程序打开的是现有「产物待修复」界面（AC-15，与卡片菜单同一行为），这时不能说「已为你打开选目录窗口」
+  export: (app) => artifactMissing("mcpapp", app.appCode)
+    ? `好的，导出「${app.appName}」。先检查产物配置，缺的文件要先补上才能导出。`
+    : `好的，导出「${app.appName}」。已为你打开选目录窗口，选好目录后开始导出。`,
+  delete: (app) => `好的，删除「${app.appName}」。已为你打开「删除确认」窗口，请在里面确认。`,
+}
+
+/** 业务组件没有的动作 → 说明与替代做法（PRD 澄清规则最后一行） */
+const UNSUPPORTED: Record<NonNullable<ParsedDevAction["unsupported"]>, string> = {
+  check: "业务组件没有独立的「检查」动作，上传前校验会随提交 / 云端测试执行。可以直接说「提交」或「云端测一下」。",
+  install: "业务组件没有「安装」动作，不安装到个人技能库。上传到测试环境（云端测试）后，制作技能时就可以使用它。",
+  withdraw: "业务组件暂不支持撤回，提交后由 Console 管理员管理版本。",
+  package: "会话里暂不支持构建打包，请在业务组件开发页点「构建打包」，打包后再回来发起测试或提交。",
+}
+
+/** 一次回放里逐步落定的上下文：只活在这一次 pickScenario 返回的剧本闭包里 */
+interface Run {
+  ctx: ScenarioContext
+  parsed: ParsedDevAction
+  /** 定位到的业务组件；澄清步的 onAnswer 里写入 */
+  app?: McpApp
+  /** 「测一下」澄清的回答原文 */
+  testAnswer?: string
+}
+
+export function devActionMcpAppScenario(ctx: ScenarioContext): Scenario {
+  const parsed = parseDevAction(ctx.prompt, ctx.projectId)
+  const run: Run = { ctx, parsed }
+  const body = ctx.prompt.replace(/^\/\S+\s*/, "").trim()
+  const todos = ["理解要做的动作", "定位业务组件", "执行并汇报"]
+  const steps: ScenarioStep[] = [{ todo: 0, reasoning: `用户说：「${body}」。先判断要做哪个动作、对哪个业务组件做。` }]
+
+  /* ───────── 变体：个人版 / Web 端 ─────────
+   * 排在对象定位之前：个人版下整个入口都不可用，没点名对象时不应先让人选对象；
+   * 只说「测试」「上传」时按本地测试 / 提交的口径判（Web 端这两个都放行，不会误拦） */
+  const variant = variantBlockOf("mcpapp", parsed.sequence.length > 0 ? parsed.sequence : ["localTest"])
+  if (variant) return { todos, steps: [...steps, { todo: 2, text: variant, stop: true }] }
+
+  // 说了业务组件没有的动作：告知并说明替代做法，不发起
+  const unsupported = (["check", "install", "withdraw"] as const).find((x) => parsed.sequence.includes(x)) ?? parsed.unsupported
+  if (unsupported) {
+    steps.push({ todo: 2, text: UNSUPPORTED[unsupported], stop: true })
+    return { todos, steps }
+  }
+
+  // 多个动作：「云端测一下，没问题就提交」按说的顺序逐个处理
+  if (parsed.sequence.length > 1) {
+    const kinds = parsed.sequence
+    return {
+      todos: ["理解要做的动作", "定位业务组件", ...kinds.flatMap((k) => [`执行：${ACTION_LABEL[k]}`, `汇报：${ACTION_LABEL[k]}`])],
+      steps: [
+        { todo: 0, reasoning: `用户一句话里有两个动作：${kinds.map((k) => `「${ACTION_LABEL[k]}」`).join("、")}。按说的顺序逐个处理，上一个成功后再发起下一个。` },
+        ...locateSteps(run, 1, (todo) => sequenceSteps(run, kinds, todo, 0)),
+      ],
+    }
+  }
+
+  // 只说「测试」：先定位对象，再问一次本地还是云端；只说「上传」：问一次是云端测试还是提交。
+  // 这一步必须排在「动作听不出」之前：此时 parsed.action 还是空的，会被下面的兜底先接走，澄清永远走不到
+  if (parsed.ambiguousTest || parsed.ambiguousUpload) {
+    // 对象也没说、且当前会话没有正在开发的组件：对象与测试类型合在一次提问里问完，不分两次（PRD 功能点 4）
+    if (parsed.ambiguousTest && !parsed.query && contextDevObject(ctx.sessionId, ctx.projectId)?.kind !== "mcpapp" && !parsed.multiple) {
+      const apps = projectApps(ctx.projectId)
+      if (apps.length === 0) return { todos, steps: [...steps, { todo: 2, text: "当前工程里还没有业务组件。可以先让我创建一个，或从业务组件开发页导入。", stop: true }] }
+      return { todos, steps: [...steps, ...askBoth(run, 2)] }
+    }
+    steps.push(...locateSteps(run, 1, (todo) => (parsed.ambiguousTest ? askTestKind(run, todo) : askUploadKind(run, todo))))
+    return { todos, steps }
+  }
+
+  // 动作听不出
+  if (!parsed.action) {
+    steps.push({
+      todo: 2,
+      text: "没听出你要对这个业务组件做什么。可以试试：本地测试、云端测试、提交、导出、删除。",
+      stop: true,
+    })
+    return { todos, steps }
+  }
+
+  steps.push(...locateSteps(run, 1, (todo) => fireSteps(run, parsed.action!, todo, false)))
+  return { todos, steps }
+}
+
+/**
+ * 多步请求里后一步的发起前检查：上一步若是本地测试，会把用户带进测试会话，原会话的页面随之卸载，
+ * 这时原会话里没有确认界面的承接方——确认窗口弹不出来。那就不能说「已为你打开」，如实说明并停在这里。
+ * （业务组件的云端测试只上传、不跳转，用户仍在原会话里，不影响后面的动作。）
+ */
+function sequenceGuard(run: Run, action: DevActionKind): (() => string | undefined) | undefined {
+  if (action === "localTest" || action === "cloudTest") return undefined
+  return () => (hasActionHost(run.ctx.sessionId) ? undefined : `${run.app?.appName ?? "这个业务组件"}的${ACTION_LABEL[action]}没有发起：上一步已打开测试会话，当前不在原来的会话里，确认窗口弹不出来。测试没问题的话，回到原会话说一句「${ACTION_LABEL[action]}」，我再打开确认窗口。`)
+}
+
+/**
+ * 多步请求（PRD：按说的顺序逐个处理；上一个确认界面关闭后才处理下一个；任一步取消或失败，后面的不再发起）。
+ * 第 index 个动作结束后，在 then 里才决定下一个动作发不发起——那时才能读到上一步的真实结果。
+ */
+function sequenceSteps(run: Run, kinds: DevActionKind[], todo: number, index = 0): ScenarioStep[] {
+  const kind = kinds[index]
+  if (!kind) return []
+  const rest = kinds.slice(index + 1)
+  const base = todo + index * 2
+  const after = () =>
+    // 递归时仍传原数组：下标按 index + 1 往后走，越界由上面的 !kind 兜住
+    rest.length === 0 || actionResultOf().status !== "success" ? [] : sequenceSteps(run, kinds, todo, index + 1)
+  const guard = index > 0 ? sequenceGuard(run, kind) : undefined
+  // 后一步发不出去（用户已被上一步带进测试会话）：只说 guard 那句话，不写「已为你打开」、不出工具卡
+  if (!guard) return fireSteps(run, kind, base, index > 0, undefined, after)
+  // guard 只挂在开场白那一步：后面的结果回复（then 追加的）照常说
+  return fireSteps(run, kind, base, index > 0, undefined, after).map((step, i) => (i === 0 ? { ...step, guard } : step))
+}
+
+/* ───────────────────────── 对象定位与澄清 ───────────────────────── */
+
+/** 对象定位（五个动作通用，PRD 澄清规则）：定位结果写进 run.app，再由 next 续接后面的步骤 */
+function locateSteps(run: Run, todo: number, next: (todo: number) => ScenarioStep[]): ScenarioStep[] {
+  const { ctx, parsed } = run
+  const inProject = projectApps(ctx.projectId)
+  let rescued = false
+  let candidates = parsed.query ? locateDevObject("mcpapp", ctx.projectId, parsed.query) : []
+  // 切出来的名字可能在原话里被剥了首字（如「请假申请表单」→「假申请表单」）：切不准时按原话核对
+  if (candidates.length === 0 && parsed.query) {
+    const byName = matchByNameInText("mcpapp", ctx.projectId, ctx.prompt)
+    if (byName) { candidates = [byName]; rescued = true }
+  }
+
+  // 当前工程没有业务组件
+  if (inProject.length === 0) return [{ todo, text: "当前工程里还没有业务组件。可以先让我创建一个，或从业务组件开发页导入。", stop: true }]
+  // 一次多个 / 都、全部
+  if (parsed.multiple) {
+    return [{
+      todo,
+      reasoning: "用户一次点了多个组件。会话发起一次只能对一个业务组件操作，不猜，列出来让用户选一个。",
+      text: `一次只能对一个业务组件操作。当前工程里有这些业务组件，告诉我要对哪一个：\n\n${list(inProject)}`,
+      stop: true,
+    }]
+  }
+  // 没说是哪个组件：取当前会话正在开发的组件，没有上下文就问一次
+  if (!parsed.query) {
+    const context = contextDevObject(ctx.sessionId, ctx.projectId)
+    if (context?.kind === "mcpapp") {
+      run.app = appOf(context)
+      if (run.app) return [{ todo, reasoning: `用户没说是哪个组件。当前会话正在开发的业务组件是「${context.name}」，按它处理。` }, ...next(todo)]
+    }
+    return [{
+      todo,
+      reasoning: "用户没说是哪个业务组件，当前会话也没有正在开发的组件上下文，先问一次。",
+      question: [{ question: "要对哪个业务组件操作？", options: inProject.map((c) => ({ label: labelOf(c), description: describeOf(c) })) }],
+      onAnswer: (answers) => {
+        const picked = inProject.find((c) => labelOf(c) === answers[0]?.[0])
+        run.app = picked ? appOf(picked) : undefined
+      },
+      then: () => (run.app ? next(todo) : [{ todo, text: "没有确认要对哪个业务组件操作，本次不发起。", stop: true }]),
+    }]
+  }
+  if (candidates.length === 1) {
+    const found = candidates[0]
+    run.app = appOf(found)
+    if (!run.app) return [{ todo, text: `没有找到业务组件「${found.name}」，它可能刚被删除。`, stop: true }]
+    // 按原话核对才定位到时，说明里如实写：不把切错的名字（少了首字）当成用户说的名字
+    return [{ todo, reasoning: rescued
+      ? `用户说的是「${found.name}」，在当前工程里定位到它（编码 ${found.code}），唯一匹配，不用确认对象。`
+      : `按「${parsed.query}」定位到业务组件「${found.name}」（编码 ${found.code}），唯一匹配，不用确认对象。` }, ...next(todo)]
+  }
+  if (candidates.length > 1) {
+    // 同名或多个匹配：列出候选（含编码、状态）让用户选一个；用户没选之前不发起动作
+    return [{
+      todo,
+      reasoning: `按「${parsed.query}」匹配到 ${candidates.length} 个业务组件，不能猜，先让用户选。`,
+      question: [{ question: `找到 ${candidates.length} 个匹配的业务组件，要对哪一个操作？`, options: candidates.map((c) => ({ label: labelOf(c), description: describeOf(c) })) }],
+      onAnswer: (answers) => {
+        const picked = candidates.find((c) => labelOf(c) === answers[0]?.[0])
+        run.app = picked ? appOf(picked) : undefined
+      },
+      then: () => (run.app ? [{ todo, reasoning: `用户选了「${run.app!.appName}」。` }, ...next(todo)] : [{ todo, text: "没有确认要对哪个业务组件操作，本次不发起。", stop: true }]),
+    }]
+  }
+  // 找不到：说明，并给出接近的组件供选择
+  const near = locateDevObject("mcpapp", ctx.projectId, parsed.query.slice(0, 2))
+  return [{
+    todo,
+    text: `当前工程里没有找到名为「${parsed.query}」的业务组件。${near.length ? `接近的有：${near.map((x) => `「${x.name}」`).join("、")}。` : `当前工程里的业务组件有：${inProject.map((x) => `「${x.name}」`).join("、")}。`}告诉我要对哪一个操作。`,
+    stop: true,
+  }]
+}
+
+const statusText = (status: string) =>
+  status === "saved" || status === "" ? "待提交" : status === "PENDING_REVIEW" || status === "DRAFT" ? "审核中" : status === "PUBLISHED" ? "已发布" : status === "REJECTED" ? "已驳回" : status === "OFFLINE" ? "已下架" : status
+
+/** 对象与测试类型都没说：合在一次提问里问完（PRD 功能点 4：不分两次）。只问这一次，回答后不再追问 */
+function askBoth(run: Run, todo: number): ScenarioStep[] {
+  const apps = projectApps(run.ctx.projectId)
+  return [{
+    todo,
+    reasoning: "用户只说了「测一下」，没说测哪个组件，也没说本地还是云端。两件事合在一次提问里问完，不分两次。",
+    question: [
+      { question: "要对哪个业务组件做什么测试？", options: apps.map((c) => ({ label: labelOf(c), description: describeOf(c) })) },
+      { question: "要本地测试还是云端测试？", options: [
+        { label: "本地测试", description: "打开一个带这个组件的本机测试会话" },
+        { label: "云端测试", description: "上传到测试环境，免审核" },
+        { label: "都行", description: "按云端测试处理" },
+      ] },
+    ],
+    onAnswer: (answers) => {
+      const picked = apps.find((c) => labelOf(c) === answers[0]?.[0])
+      run.app = picked ? appOf(picked) : undefined
+      run.testAnswer = answers[1]?.join("、") ?? ""
+    },
+    then: () => {
+      if (!run.app) return [{ todo, text: "没有确认要对哪个业务组件操作，本次不发起。", stop: true }]
+      if (/本地/.test(run.testAnswer ?? "")) return fireSteps(run, "localTest", todo, false)
+      const note = /云端|远程|远端/.test(run.testAnswer ?? "") ? undefined : "按云端测试处理。"
+      return fireSteps(run, "cloudTest", todo, false, note)
+    },
+  }]
+}
+
+/** 只说「测一下」：问一次本地还是云端（PRD 功能点 4；只问一次，回答后不再追问） */
+function askTestKind(run: Run, todo: number): ScenarioStep[] {
+  return [{
+    todo,
+    reasoning: "用户只说了「测试」，没说本地还是云端。本地测试和云端测试是两件事，做错代价大，按规则问一次，不猜。",
+    question: [{
+      question: "要本地测试还是云端测试？",
+      options: [
+        { label: "本地测试", description: "打开一个带这个组件的本机测试会话" },
+        { label: "云端测试", description: "上传到测试环境，免审核" },
+        { label: "都行", description: "按云端测试处理" },
+        { label: "不测了", description: "不发起" },
+      ],
+    }],
+    onAnswer: (answers) => { run.testAnswer = answers[0]?.join("、") ?? "" },
+    then: () => {
+      if (!run.app) return [{ todo, text: "没有确认要对哪个业务组件操作，本次不发起。", stop: true }]
+      const answer = run.testAnswer ?? ""
+      if (/不测|取消/.test(answer)) return [{ todo, text: "好的，不测了。", stop: true }]
+      if (/本地/.test(answer)) return fireSteps(run, "localTest", todo, false)
+      // 云端 / 远程 / 远端直接做；「都行 / 随便 / 你定」以及听不出的，按云端测试处理并说明
+      const note = /云端|远程|远端/.test(answer) ? undefined : "按云端测试处理。"
+      return [{ todo, reasoning: `用户选择「${answer}」。` }, ...fireSteps(run, "cloudTest", todo, false, note)]
+    },
+  }]
+}
+
+/** 只说「上传」：问一次是上传到测试环境（云端测试）还是提交到正式环境（PRD 功能点 4） */
+function askUploadKind(run: Run, todo: number): ScenarioStep[] {
+  return [{
+    todo,
+    reasoning: "用户只说了「上传」。云端测试上传到测试环境、免审核；提交上传到正式环境、要管理员审核，做错代价大，按规则问一次，不猜。",
+    question: [{
+      question: "要上传到测试环境（云端测试），还是提交到正式环境（提交）？",
+      options: [
+        { label: "云端测试", description: "上传到测试环境，免审核" },
+        { label: "提交", description: "上传到正式环境，要管理员审核" },
+        { label: "都不", description: "这次不上传" },
+      ],
+    }],
+    onAnswer: (answers) => { run.testAnswer = answers[0]?.join("、") ?? "" },
+    then: () => {
+      if (!run.app) return [{ todo, text: "没有确认要对哪个业务组件操作，本次不发起。", stop: true }]
+      const answer = run.testAnswer ?? ""
+      if (/不传|取消|都不|算了/.test(answer)) return [{ todo, text: "好的，不上传。", stop: true }]
+      if (/^提交/.test(answer) || /正式/.test(answer)) return fireSteps(run, "submit", todo, false)
+      return fireSteps(run, "cloudTest", todo, false)
+    },
+  }]
+}
+
+/* ───────────────────────── 执行 ───────────────────────── */
+
+/**
+ * 一个动作的完整落地：变体 → 前置 → 打开确认界面（或不弹窗直接执行）→ 按程序返回的结果回复。
+ * 所有判断都发生在上一步走完时（then），读的是当时的状态。
+ * inSequence：多步请求里不是第一步，上一步没成功就不再发起。
+ */
+function fireSteps(run: Run, action: DevActionKind, todo: number, inSequence: boolean, note?: string, after?: () => ScenarioStep[]): ScenarioStep[] {
+  const app = run.app
+  if (!app) return [{ todo, text: "没有确认要对哪个业务组件操作，本次不发起。", stop: true }]
+  const name = app.appName
+  // 记住本会话这次定位 / 选定的业务组件：随后说「提交」「上传」不用再说名字
+  rememberDevObject(run.ctx.sessionId, { kind: "mcpapp", id: app.appCode })
+
+  // 变体：个人版 / Web 端（PRD §2 变体与异常口径）
+  const variant = variantPrecheck("mcpapp", action)
+  if (variant) return [{ todo, text: variant, stop: true }]
+  // 多步请求里上一步没成功：后面的动作不再发起
+  if (inSequence && actionResultOf().status !== "success") return [{ todo, text: `上一步没有成功，「${ACTION_LABEL[action]}」不再发起。`, stop: true }]
+  // 前置（与卡片菜单同一道门）：测试环境、动作自身的前置
+  const pre = precheckOf(app, action)
+  // 「还有确认窗口没处理」说的是全局占用、不是这个技能的问题：不冠对象名，免得读成它自己的状态
+  if (pre) return [{ todo, text: pre === PENDING_WINDOW ? pre : `${name}：${pre}`, stop: true }]
+
+  // 确认界面打不开（能力未就绪）时，不能在会话里声称「已为你打开」：开场白如实说成「正在尝试发起」
+  const unreachable = CONFIRM_ACTIONS.has(action) && devActionEnv.confirmUnavailable
+  const raw = unreachable ? `好的，${ACTION_LABEL[action]}「${name}」。` : (OPENING[action]?.(app) ?? `好的，${ACTION_LABEL[action]}「${name}」。`)
+  const opening = note ? `${note}${raw}` : raw
+  const request = { kind: "mcpapp" as const, action, id: app.appCode, exportPath: run.parsed.exportPath }
+
+  // 工具卡只表示「已发起」，不提前写结果：结果由程序返回后，在后面的回复里说（会话里不报假成功）
+  const trigger = { tool: "mcp" as const, title: `触发${ACTION_LABEL[action]}`, detail: `appCode=${app.appCode}` }
+  // 本地测试：只打开测试会话、不改任何对象状态，不确认、直接打开
+  if (action === "localTest") {
+    return [
+      { todo, text: opening },
+      { todo, action: request, then: () => [...doneSteps(action, app), ...(after?.() ?? [])] },
+    ]
+  }
+  // 云端测试：不弹确认（与按钮一致），上传到测试环境；上传前校验不通过时由程序侧弹「上传前校验未通过」
+  if (action === "cloudTest") {
+    return [
+      { todo, text: opening, tools: [trigger] },
+      { todo, action: request, then: () => [...doneSteps(action, app), ...(after?.() ?? [])] },
+    ]
+  }
+  // 需要确认：先说「已为你打开确认窗口」，再由程序打开现有界面并等结果
+  return [
+    { todo, text: opening, tools: [trigger] },
+    { todo, action: request, then: (step) => [replyOf(action, app, step.result), ...(after?.() ?? [])] },
+  ]
+}
+
+/** 不弹窗的两个测试动作结束后的一句回复 */
+function doneSteps(action: DevActionKind, app: McpApp): ScenarioStep[] {
+  const r = actionResultOf()
+  if (r.status === "success") {
+    return [{
+      text: action === "localTest"
+        ? `已打开「测试 · ${app.appName}」测试会话，原会话保留在会话列表里，可以直接去试。`
+        : "上传沙箱成功，你可以开始制作技能使用业务组件。",
+    }]
+  }
+  // 上传前校验不通过：程序侧已经弹过「上传前校验未通过」；用户取消时这里说明未通过的原因
+  if (r.status === "cancelled" && r.reason) return [{ text: `${r.reason}，没有上传。` }]
+  if (r.status === "transfer") return [{ text: "已转到修复会话，修完再回来重新发起。" }]
+  return [{ text: `${r.reason ?? (action === "localTest" ? "测试会话没有打开" : "云端测试没有完成")}。` }]
+}
+
+/** 按程序返回的结构化结果组织回复（PRD 功能点 1 的结果回复表）。事实以返回值为准：失败不说成功、取消不报完成。
+ *  结果由上一步（action 步骤）带过来：不去读「最近一次结果」——那是全局的，确认窗口开着时会话还能继续对话，几轮都在等结果时会串 */
+function replyOf(action: DevActionKind, app: McpApp, result?: DevActionResult): ScenarioStep {
+  return {
+    resolve: () => {
+      const r = result ?? { status: "failed" as const, reason: "结果未确认，请到开发页查看" }
+      if (r.status === "cancelled") {
+        // 上传前校验未通过后点了取消：原因由程序带回，原样说明（reason 已含「上传前校验未通过」，不重复说）。
+        // 只有上传（云端测试）才说「没有上传」；导出 / 提交 / 删除取消时不这么措辞（如导出遇到产物待修复后取消），只说已取消
+        if (action === "cloudTest" && r.reason) return { text: `${r.reason}，没有上传。` }
+        return { text: "已取消。" }
+      }
+      if (r.status === "transfer") return { text: "已转到修复会话，修完再回来重新发起。" }
+      if (r.status === "failed") return { text: `${r.reason ?? "操作未完成"}。` }
+      const d = r.detail ?? {}
+      switch (action) {
+        case "submit": return { text: `「${app.appName}」已提交，等待 Console 管理员审核，审核通过后正式生效。` }
+        case "export": return { text: `已导出「${app.appName}」的产物到 ${d.dir}。` }
+        case "delete": return { text: "删除成功。Console 已上传的版本不受影响。" }
+        default: return { text: "完成。" }
+      }
+    },
+  }
+}
+
+/** 前置：与卡片菜单同一道门（测试环境门禁、动作自身的前置），不满足时不上传、不打开 */
+/** 组件是否声明了业务工具（info.json 的 mcpConnector[].relateTools）：声明了，测试会话里才会调沙箱里的工具，才依赖测试环境 */
+const declaresBizTools = (app: McpApp) => connectorsOf(app).some((conn) => {
+  const tools = (conn as { relateTools?: unknown }).relateTools
+  return Array.isArray(tools) && tools.length > 0
+})
+
+/** 还有一个会话发起的确认窗口没处理（全局占用，不属于某个对象）：拦截时原样说，不冠对象名 */
+const PENDING_WINDOW = "你还有一个确认窗口没处理，先在窗口里确认或取消，再来发起这个动作"
+
+function precheckOf(app: McpApp, action: DevActionKind): string | undefined {
+  // 同一组件有动作正在进行中（如上传进行中）：不再发起，与卡片菜单的置灰同口径（PRD AC-16）
+  const busy = devObjectBusyReason("mcpapp", app.appCode)
+  if (busy) return busy
+  // 还有会话发起的确认窗口没处理：不弹第二个、不顶掉它。所有动作都拦，不只拦需要确认的——
+  // 云端测试校验不通过时会弹「上传前校验未通过」、本地测试会跳转离开会话页，同样会把没处理的窗口顶掉 / 丢下（PRD AC-17）
+  if (devConfirmPending()) return PENDING_WINDOW
+  // 测试环境门禁（与卡片菜单的 guardTestEnv 同一句现有提示）：云端测试要上传到测试环境，一律校验；
+  // 本地测试按 PRD 功能点 3「环境预检通过，组件声明了业务工具时才校验沙箱环境」——没声明业务工具的组件在测试会话里只跑本地渲染，不依赖沙箱
+  if (action === "cloudTest" || (action === "localTest" && declaresBizTools(app))) {
+    const block = testEnvBlock()
+    if (block) return block
+  }
+  // 产物配置缺失（现有 guardArtifactConfig 同口径）。导出不在这里拦：由程序打开现有「产物待修复」界面（与卡片菜单的导出同一行为，PRD AC-15）
+  if (["localTest", "cloudTest", "submit"].includes(action) && artifactMissing("mcpapp", app.appCode)) return "产物缺少必要的配置文件（如 info.json），请先修复后再发起"
+  return appPrecheck(app, action)
+}

@@ -36,6 +36,7 @@ import { RecommendationCards } from "./RecommendationCards"
 import { SkillTabs } from "./SkillTabs"
 import { MessageTimeline } from "./timeline/MessageTimeline"
 import { useSessionController } from "./use-session-controller"
+import { useDevActionHost } from "@/features/dev-action/use-dev-action-host"
 import { sourceReplyOf, useEnvScenario } from "@/features/env-source/env-scenario"
 import { ENV_SOURCE_SAMPLE_REPLY } from "@/mock/fixtures/env"
 
@@ -89,6 +90,8 @@ export function Component() {
   const setDraft = usePrompt((s) => s.setDraft)
   const actions = useSidebarActions()
   const controller = useSessionController(projectId, sessionId)
+  // 会话里一句话发起技能 / 业务组件动作（PRD「会话方式发起」）：由这里打开开发页现有的确认界面并回传结果
+  useDevActionHost(sessionId)
   const [skill, setSkill] = useState<string>()
   // 新任务页没有审查视图，此时面板视为收起
   const previewOpen = usePanel((s) => !!s.view && (s.view !== "review" || !!sessionId))
@@ -98,6 +101,10 @@ export function Component() {
   const resizing = useWorkflowLayout((s) => s.dragging)
   const sessionCollapsed = usePanel((s) => s.sessionCollapsed) && previewOpen
   const session = sessions.find((x) => x.id === sessionId)
+  // 本地测试会话标题左侧的返回入口：回到被测对象的开发页（沿用现有行为，PRD《会话方式发起》功能点 3 的「取消 / 返回」）
+  const localTestBack = session?.localTest?.objectId.startsWith("mcpapp:") ? { to: "/dev/mcpapp", label: "返回业务组件" }
+    : session?.localTest?.objectId.startsWith("skill:") ? { to: "/dev/skill", label: "返回技能开发" }
+    : undefined
   const upgraded = useUpgradeStore((s) => s.upgraded)
   useEffect(() => {
     const ids = [...(legacySessions[sessionId ?? ""] ?? []), editing.agent ?? "", editing.kdskill ?? "", editing.mcpapp ?? ""]
@@ -221,7 +228,12 @@ export function Component() {
             {session ? (
               loaded ? (
                 <MessageTimeline session={session} messages={timeline ?? loaded}
-                  titlePrefix={editAgent ? (
+                  titlePrefix={localTestBack ? (
+                    <button type="button" aria-label={localTestBack.label} data-testid="local-test-back" onClick={() => navigate(localTestBack.to)}
+                      className="mr-1.5 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent hover:bg-surface-base-hover">
+                      <Icon name="chevron-left" size="small" />
+                    </button>
+                  ) : editAgent ? (
                     <button type="button" aria-label="返回" data-testid="edit-back" onClick={() => navigate("/dev/agent", { state: { purpose: devStore.agents.find((a) => a.id === editAgent)?.purpose ?? "business" } })}
                       className="mr-1.5 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent hover:bg-surface-base-hover">
                       <Icon name="chevron-left" size="small" />

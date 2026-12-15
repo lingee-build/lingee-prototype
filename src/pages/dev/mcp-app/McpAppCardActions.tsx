@@ -100,6 +100,8 @@ export function McpAppCardActions(props: { app: McpApp; onChanged: () => void })
               </DropdownMenu.Portal>
             </DropdownMenu.Sub>
             {item("submit-upload", t("kcode.mcpApp.action.submit"), () => actions.submit(app))}
+            {/* 导出：源码包 / 成品包都可以导出交付文件；与会话发起走同一条链（选目录 → 旧产物提醒 → 覆盖确认） */}
+            {item("export", t("proto.mcpApp.action.export"), () => actions.export(app))}
             <DropdownMenu.Item disabled={!!busy} onSelect={() => actions.remove(app)} className="group/delete flex items-center cursor-pointer gap-1" variant="destructive">
               <Icon name="trash-16" size="small" className="group-hover/delete:text-[var(--text-on-error-base)]" />
               <span className="group-hover/delete:text-[var(--text-on-error-base)]">{t("kcode.mcpApp.action.delete")}</span>

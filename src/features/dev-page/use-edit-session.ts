@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router"
 import { sessionService } from "@/services"
+import type { Session } from "@/mock/types"
 import { useLayout } from "@/stores/layout"
 import { usePrompt } from "@/stores/prompt"
 import { useSync } from "@/stores/sync"
@@ -13,7 +14,12 @@ export async function createEditSession(options: EditSessionOptions) {
   const projects = useSync.getState().projects
   const projectId = projects.find(x => x.id === options.projectId)?.id ?? (options.requireProject ? undefined : projects[0]?.id)
   if (!projectId) return
-  return sessionService.create(projectId, options.title)
+  const context: Session["context"] = "kdskill" in options.target
+    ? { kind: "skill", id: options.target.kdskill }
+    : "mcpapp" in options.target
+      ? { kind: "mcpapp", id: options.target.mcpapp }
+      : { kind: "agent", id: options.target.agent }
+  return sessionService.create(projectId, options.title, undefined, context)
 }
 
 /**

@@ -1,6 +1,7 @@
 import { currentDisplayName } from "@/stores/auth"
 import { pendingBundleOf } from "@/features/agent-bundle-submit/bundle"
 import { exportArtifactPackage } from "@/features/artifact-config/package-export"
+import { openSkillConfirm } from "@/services/dev-action-trigger"
 import { guardArtifactConfig } from "@/features/artifact-config/config-state"
 import { guardUpgrade } from "@/features/artifact-upgrade/UpgradeGate"
 import { useState } from "react"
@@ -12,6 +13,7 @@ import type { Skill } from "@/mock/fixtures/dev"
 import { consoleScopeService, skillService } from "@/services"
 import { DEV_GRID, DevPageLayout } from "@/features/dev-page/DevPageLayout"
 import { useDevList } from "@/features/dev-page/use-dev-list"
+import { useDuplicatedCodes } from "@/features/dev-page/duplicated-codes"
 import { useEditSession } from "@/features/dev-page/use-edit-session"
 import { useStartFixSessions } from "@/features/dev-page/use-fix-sessions"
 import { useStartSession } from "@/features/dev-page/use-start-session"
@@ -48,6 +50,8 @@ export function SkillDevPage() {
     matchTab: (skill, tab) => tab === "unsubmitted" ? skill.enterpriseStatus === "saved" || skill.enterpriseStatus === "withdrawn" : skill.enterpriseStatus === TAB_STATUS[tab],
     searchText: (skill) => `${skill.displayName} ${skill.name} ${skill.desc}`,
   })
+  // 同名技能（编码不同）的卡片补编码，否则列表里看着像重复数据
+  const sameName = useDuplicatedCodes(data.list, (skill) => skill.displayName, (skill) => skill.name)
 
   const patch = (id: string, change: Partial<Skill>) => {
     data.update((items) => items.map((x) => (x.id === id ? { ...x, ...change } : x)))
@@ -96,7 +100,8 @@ export function SkillDevPage() {
   }
 
   const rawHandlers: SkillActionHandlers = {
-    onExport: (skill) => void exportArtifactPackage("skill", skill.id),
+    // 导出：与会话发起同一条链（缺失文件检查 → 选目录 → 同名覆盖确认 → 写文件）
+    onExport: (skill) => openSkillConfirm(skill, "export"),
     // 安装：与设置页「+ 个人安装」共用弹窗，只是来源已定（关闭行为与线上一致，不做拦截）
     onInstallPersonal: (skill) => dialog.show(() => <InstallPersonalSkillDialog source={{ kind: "project", skill }} />),
     onEdit: (skill) => {
@@ -236,6 +241,7 @@ export function SkillDevPage() {
             <SkillCard
               key={skill.id}
               skill={skill}
+              showCode={sameName.has(skill.name)}
               selected={batchMode && selected.includes(skill.id)}
               // 批量模式下卡片点击是勾选，不打开详情
               onClick={() => (batchMode ? toggle(skill.id) : openDetail(skill))}

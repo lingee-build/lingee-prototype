@@ -10,6 +10,8 @@ import { ExecutionPlan } from "./ExecutionPlan"
 import { ToolPart } from "./ToolPart"
 import { UserMessage } from "./UserMessage"
 import { WorkflowChangeCard } from "@/features/workflow/proposals"
+import { DevActionCard } from "@/features/dev-action/DevActionCard"
+import type { DevActionCardPart } from "@/mock/types"
 
 /** 一轮对话 = 一条用户消息 + 其后的助手回复。结构对齐 kcode-ui 的 session-turn */
 /** 一段正文：普通文字走 Markdown，其中的 :::render:kind {...}::: 指令渲染成产物卡片 */
@@ -79,10 +81,11 @@ export function SessionTurn(props: { user: Message; assistants: Message[]; last?
                 <div data-component="assistant-parts" data-last-message={props.last && props.onEvaluate ? "true" : undefined}>
                   {process.length > 0 && <TurnProcessGroup messages={props.assistants} working={props.working}>
                     {groups.map((group, index) => <div data-component="assistant-part-group" key={group.key}>
-                      {group.type === "stage" ? <ToolStageGroup parts={group.parts} working={props.working} busy={props.working && index === groups.length - 1 && !final.length} hasFollowingText={groups.slice(index + 1).some(g => g.parts.some(p => p.type === 'text')) || final.length > 0}/> : group.type === "reasoning" ? <MergedReasoning parts={group.parts}/> : group.parts[0].type === "text" ? <TextPart text={group.parts[0].text} onCardClick={props.onCardClick}/> : group.parts[0].type === "tool" ? <div className="tool-single-step"><ToolPart part={group.parts[0]} compact working={props.working}/></div> : group.parts[0].type === "execution-plan" ? <ExecutionPlan part={group.parts[0]}/> : null}
+                      {/* 会话内确认卡 / 结果卡（PRD v0.8）：单个 part 一组，直接渲染卡片本身 */}
+                      {group.parts[0].type === 'dev-action-card' ? <DevActionCard part={group.parts[0] as DevActionCardPart}/> : group.type === "stage" ? <ToolStageGroup parts={group.parts} working={props.working} busy={props.working && index === groups.length - 1 && !final.length} hasFollowingText={groups.slice(index + 1).some(g => g.parts.some(p => p.type === 'text')) || final.length > 0}/> : group.type === "reasoning" ? <MergedReasoning parts={group.parts}/> : group.parts[0].type === "text" ? <TextPart text={group.parts[0].text} onCardClick={props.onCardClick}/> : group.parts[0].type === "tool" ? <div className="tool-single-step"><ToolPart part={group.parts[0]} compact working={props.working}/></div> : group.parts[0].type === "execution-plan" ? <ExecutionPlan part={group.parts[0]}/> : null}
                     </div>)}
                   </TurnProcessGroup>}
-                  {final.map((part, index) => part.type === "text" && <TextPart key={part.id} text={part.text} breaks={props.preserveLineBreaks}
+                  {final.map((part, index) => part.type === "dev-action-card" ? <DevActionCard key={part.id} part={part}/> : part.type === "text" && <TextPart key={part.id} text={part.text} breaks={props.preserveLineBreaks}
                     metadata={metadata || undefined} onCardClick={props.onCardClick}
                     evaluationBusy={props.evaluationBusy} onEvaluate={props.onEvaluate && !props.working && index === final.length - 1
                       ? () => props.onEvaluate?.(props.user.id) : undefined} />)}

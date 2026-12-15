@@ -2,16 +2,16 @@ import { currentDisplayName } from "@/stores/auth"
 import { pendingBundleOf } from "@/features/agent-bundle-submit/bundle"
 import { guardArtifactConfig } from "@/features/artifact-config/config-state"
 import { useState } from "react"
-import { ConfirmDialog, showToast, useDialog } from "@/ui"
+import { showToast } from "@/ui"
 import { useT } from "@/i18n"
 import type { McpApp } from "@/mock/fixtures/dev"
-import { sleep } from "@/mock/latency"
 import { mcpAppService } from "@/services"
 import { useEditSession } from "@/features/dev-page/use-edit-session"
 import { useStartSession } from "@/features/dev-page/use-start-session"
-import { missingRequired, submitConfirmKey } from "./status"
+import { devStore } from "@/mock/dev-store"
+import { openMcpAppConfirm, runMcpAppCloudTest, type FixEntry } from "@/services/dev-action-trigger"
 
-export type McpAppBusy = "preview" | "edit" | "package" | "test" | "localTest" | "submit"
+export type McpAppBusy = "preview" | "edit" | "package" | "test" | "localTest" | "submit" | "export"
 
 /**
  * 业务组件的各种操作：预览、编辑、构建打包、本地测试、测试（沙箱上传）、提交、删除。
@@ -19,7 +19,6 @@ export type McpAppBusy = "preview" | "edit" | "package" | "test" | "localTest" |
  */
 export function useMcpAppActions(onChanged: () => void) {
   const t = useT()
-  const dialog = useDialog()
   const startSession = useStartSession()
   const editSession = useEditSession()
   const [busy, setBusy] = useState<McpAppBusy>()
@@ -31,13 +30,22 @@ export function useMcpAppActions(onChanged: () => void) {
     setBusy(undefined)
   }
 
-  /** 上传前校验：没构建、必填缺失都拦下并提示 */
-  const ready = (app: McpApp, buildFirstKey: string) => {
-    if (app.buildStatus !== "success") return showToast({ variant: "warning", description: t(buildFirstKey) }), false
-    const missing = missingRequired(app)
-    if (missing.length === 0) return true
-    showToast({ variant: "warning", description: t("kcode.mcpApp.preview.toast.missingRequired", { count: missing.length, fields: missing.join(", ") }) })
-    return false
+  /**
+   * 「去修复」：从卡片菜单发起时不在会话页，没有可预填的输入框——
+   * 打开该组件的详情抽屉所在的编辑会话（与「产物待修复」同一种会话），把问题清单预填进去。
+   */
+  const goFix = (entries: FixEntry[]) => {
+    const entry = entries[0]
+    const app = entry ? devStore.mcpApps.find((x) => x.appCode === entry.id) : undefined
+    if (!entry || !app) return
+    const fields = entry.items.map((x) => x.checkId).join(", ")
+    void editSession({
+      title: `修复「${app.appName}」上传前校验`,
+      projectId: app.projectId,
+      target: { mcpapp: app.appCode },
+      requireProject: true,
+      draft: `/mcp-apps-builder ${t("kcode.mcpApp.action.fixMessage.missingRequired", { appCode: app.appCode, count: entry.items.length, fields })} 请补全后重新构建打包。`,
+    })
   }
 
   const actions = {
@@ -58,60 +66,38 @@ export function useMcpAppActions(onChanged: () => void) {
         onChanged()
       }),
 
+    /** 云端测试：不弹确认（与线上一致）。与会话发起走同一条链：未构建沿用现有提示，必填缺失弹「上传前校验未通过」（可「去修复」） */
     test: (app: McpApp) =>
       run("test", async () => {
-        if (!ready(app, "kcode.mcpApp.preview.toast.buildFirstTest")) return
-        await sleep(1400)
-        await mcpAppService.patch(app.appCode, { tested: true })
-        showToast({ variant: "success", description: t("kcode.mcpApp.action.testSandboxSuccess") })
-        onChanged()
+        await runMcpAppCloudTest(app, { onGoFix: goFix, onChanged })
       }),
 
-    /** 本地测试：创建一个「测试 · 组件名」会话并跳转。未构建不拦截——进会话后展示错误态卡片引导构建 */
+    /** 本地测试：创建一个「测试 · 组件名」会话并跳转。未构建时拦下并提示（PRD v0.4：与云端测试同一道前置，两个入口都拦） */
     localTest: (app: McpApp) =>
       run("localTest", async () => {
+        if (app.buildStatus !== "success") return showToast({ variant: "warning", description: t("kcode.mcpApp.preview.toast.buildFirstTest") })
         await startSession("", app.projectId, { objectId: `mcpapp:${app.appCode}`, name: app.appName })
       }),
 
+    /** 提交：现有「提交业务组件」确认框。与会话发起走同一条链（产物未修改 → 上传前校验 → 上传），卡片菜单原有的置忙与前置顺序不变 */
     submit(app: McpApp) {
       // 随智能体审核中：原提交人可以单独再次提交，覆盖审核中的这一项；其他人不能
       const bundle = pendingBundleOf(`component:${app.appCode}`)
       if (bundle && bundle.submitter !== currentDisplayName()) return void showToast({ variant: "error", title: `「${app.appName}」已随【${bundle.agentName}】智能体提交审核，不能单独提交` })
-      dialog.show(() => (
-        <ConfirmDialog
-          title={t("kcode.mcpApp.submit.confirmTitle")}
-          description={`${t(submitConfirmKey(app.mcpStatus))}\n${t("proto.releaseBackup.hint.mcpApp")}`}
-          cancelText={t("kcode.mcpApp.delete.cancel")}
-          confirmText={t("kcode.mcpApp.submit.confirmBtn")}
-          onConfirm={() =>
-            void run("submit", async () => {
-              if (!ready(app, "kcode.mcpApp.preview.toast.buildFirst")) return
-              await sleep(1400)
-              await mcpAppService.patch(app.appCode, { mcpStatus: "PENDING_REVIEW", reviewRemark: undefined })
-              showToast({ variant: "success", description: t("kcode.mcpApp.action.submitSuccess") })
-              onChanged()
-            })
-          }
-        />
-      ))
+      void run("submit", () => new Promise<void>((resolve) => openMcpAppConfirm(app, "submit", { onResult: () => resolve(), onGoFix: goFix, onChanged })))
     },
 
+    /** 导出：选目录 →（打包后代码有改动）旧产物提醒 →（同名）覆盖确认 → 写文件 */
+    export(app: McpApp) {
+      void run("export", () => new Promise<void>((resolve) => openMcpAppConfirm(app, "export", { onResult: () => resolve(), onChanged })))
+    },
+
+    /** 删除：现有「删除确认」（红色删除按钮）。不置忙，与改前一致；确认并删除成功后才刷新列表 */
     remove(app: McpApp) {
-      dialog.show(() => (
-        <ConfirmDialog
-          variant="danger"
-          title={t("kcode.mcpApp.delete.title")}
-          description={t("kcode.mcpApp.delete.confirm.uploaded")}
-          cancelText={t("kcode.mcpApp.delete.cancel")}
-          confirmText={t("kcode.mcpApp.action.delete")}
-          onConfirm={() => {
-            void mcpAppService.remove(app.appCode).then(onChanged)
-            showToast({ variant: "success", title: t("kcode.mcpApp.delete.success") })
-          }}
-        />
-      ))
+      openMcpAppConfirm(app, "delete", { onChanged })
     },
   }
+
   return { ...actions,
     preview: (app: McpApp) => { if (!guardArtifactConfig("mcpapp", app.appCode)) return actions.preview(app) },
     test: (app: McpApp) => { if (!guardArtifactConfig("mcpapp", app.appCode)) return actions.test(app) },

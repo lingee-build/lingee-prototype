@@ -49,6 +49,8 @@ export function SkillCard(props: {
   action: ReactNode
   onClick: () => void
   onContinueSubmit: (route: "personal" | "enterprise") => void
+  /** 当前列表里有同名技能时为真：副标题行补上编码，让同名的卡片分得清 */
+  showCode?: boolean
 }) {
   const t = useT()
   const { skill } = props
@@ -59,7 +61,12 @@ export function SkillCard(props: {
         name={skill.displayName}
         desc={skill.desc}
         className={cx("dev-page-tile tile-filled skill-dev-tile group cursor-pointer", props.selected && "skill-dev-tile-selected")}
-        subname={<CapsuleTag>{skill.category}</CapsuleTag>}
+        subname={
+          <>
+            <CapsuleTag>{skill.category}</CapsuleTag>
+            {props.showCode && <span className="truncate text-[12px] leading-[16px] text-text-weak">{skill.name}</span>}
+          </>
+        }
         icon={<DynamicSkillIcon name={skill.displayName} size={48} />}
         action={props.action}
         onClick={props.onClick}

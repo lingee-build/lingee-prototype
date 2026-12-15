@@ -1,23 +1,24 @@
 import { UpgradeCard } from "@/features/artifact-upgrade/UpgradeGate"
-import { BrandButton, CapsuleTag, Empty, Tile, Tooltip, useDialog } from "@/ui"
-import { cx } from "@/lib/cx"
+import { BrandButton, CapsuleTag, Empty, Tile, useDialog } from "@/ui"
 import { useT } from "@/i18n"
 import type { McpApp } from "@/mock/fixtures/dev"
 import { mcpAppService } from "@/services"
 import { DEV_GRID, DevPageLayout } from "@/features/dev-page/DevPageLayout"
 import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
 import { useDevList } from "@/features/dev-page/use-dev-list"
+import { useDuplicatedCodes } from "@/features/dev-page/duplicated-codes"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { McpAppDetailDialog } from "@/features/mcp-app-detail/McpAppDetailDialog"
 import { runModeLabel } from "@/features/mcp-app-detail/info"
-import { matchCategory, statusColor, statusKey } from "@/features/mcp-app-detail/status"
+import { actionRank, matchCategory } from "@/features/mcp-app-detail/status"
+import { StatusText } from "@/features/mcp-app-detail/McpAppStatusLine"
 import { McpAppCardActions } from "./McpAppCardActions"
 import { McpAppUploadDialog } from "./McpAppUploadDialog"
 import { ReleaseBackupCreateEntry } from "@/features/release-backup/ReleaseBackupDialog"
 
 /**
- * 业务组件开发页：卡片列表 + 状态页签（暂存 / 待审核 / 已发布 / 已驳回）+ 搜索。
- * 卡片左下是线上状态，右下是本地构建状态；点卡片看详情，「导入」上传 zip 包。
+ * 业务组件开发页：卡片列表 + 状态页签（待提交 / 审核中 / 已发布 / 需处理）+ 搜索。
+ * 卡片左下是审核状态、右下是本地构建状态；点卡片看详情，「导入」上传 zip 包。
  */
 export function McpAppDevPage() {
   const t = useT()
@@ -30,7 +31,12 @@ export function McpAppDevPage() {
     searchText: (app) => `${app.appName} ${app.appCode} ${app.appDescription}`,
   })
   const refresh = () => void data.refresh()
-  const list = [...data.list].sort((a, b) => a.appName.localeCompare(b.appName))
+  // 其余页签按名称排；「需处理」内已下架 > 发布后被驳回 > 首次驳回，最该先处理的排最前
+  const list = [...data.list].sort((a, b) =>
+    data.tab === "ACTION" ? actionRank(a) - actionRank(b) || a.appName.localeCompare(b.appName) : a.appName.localeCompare(b.appName),
+  )
+  // 同名业务组件（编码不同）的卡片补编码，否则列表里看着像重复数据
+  const sameName = useDuplicatedCodes(list, (app) => app.appName, (app) => app.appCode)
 
   return (
     <DevPageLayout
@@ -56,7 +62,7 @@ export function McpAppDevPage() {
         { value: "STAGED", label: t("kcode.mcpApp.filter.draft") },
         { value: "PENDING", label: t("kcode.mcpApp.filter.pendingReview") },
         { value: "PUBLISHED", label: t("kcode.mcpApp.filter.published") },
-        { value: "REJECTED", label: t("kcode.mcpApp.filter.rejected") },
+        { value: "ACTION", label: t("kcode.mcpApp.filter.action") },
       ]}
       tab={data.tab}
       onTabChange={data.setTab}
@@ -79,19 +85,18 @@ export function McpAppDevPage() {
               className="dev-page-tile tile-filled skill-dev-tile group cursor-pointer"
               name={app.appName}
               desc={app.appDescription}
-              subname={<CapsuleTag>{runModeLabel(app, t)}</CapsuleTag>}
+              subname={
+                <>
+                  <CapsuleTag>{runModeLabel(app, t)}</CapsuleTag>
+                  {sameName.has(app.appCode) && <span className="truncate text-[12px] leading-[16px] text-text-weak">{app.appCode}</span>}
+                </>
+              }
               icon={<DynamicSkillIcon name={app.appName || app.appCode} size={48} />}
               onClick={() => dialog.show(() => <McpAppDetailDialog app={app} onChanged={refresh} />)}
               footer={
                 <div className="flex w-full items-center gap-2">
-                  {/* 与详情头部一致：已驳回 hover 看原因 */}
-                  {app.mcpStatus === "REJECTED" && app.reviewRemark ? (
-                    <Tooltip value={t("proto.mcpApp.reviewRemark", { reason: app.reviewRemark })} placement="top" gutter={4}>
-                      <span className={cx("text-[12px] leading-[18px] whitespace-nowrap cursor-pointer", statusColor(app.mcpStatus))}>{t(statusKey(app.mcpStatus))}</span>
-                    </Tooltip>
-                  ) : (
-                    <span className={cx("text-[12px] leading-[18px] whitespace-nowrap", statusColor(app.mcpStatus))}>{t(statusKey(app.mcpStatus))}</span>
-                  )}
+                  {/* 与详情头部同一口径；已驳回 / 已下架 hover 看处理记录 */}
+                  <StatusText app={app} />
                   <span
                     className={`ml-auto text-[12px] leading-[18px] whitespace-nowrap ${app.buildStatus === "success" ? "text-[var(--success-600)]" : "text-text-base"}`}
                   >

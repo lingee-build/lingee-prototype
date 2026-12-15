@@ -90,10 +90,30 @@ export function PromptInput(props: PromptInputProps) {
   }, [attachments, props.viewDraft])
 
   // 外部来源写入的草稿：推荐卡片、技能入口发给新任务页；开发页的「编辑」发给刚建好的那个会话
+  const draftApplied = useRef(false)
   useEffect(() => {
     const text = takeDraft(props.sessionId)
+    draftApplied.current = text !== undefined
     if (text !== undefined) editor.current?.set(text)
   }, [draft.seq, props.sessionId])
+
+  // 正文跟着会话走：同一个输入框实例在会话之间复用，切到别的会话时正文不能跟过去——
+  // 在别的会话里预填的指令（如「去修复」预填的修复指令）留在这里的话，一回车就发到错的会话里。
+  // 离开时把没发出去的正文按会话暂存，切回来原样恢复（不丢用户打了一半的内容）
+  const textContext = useRef(props.sessionId)
+  const textBySession = useRef(new Map<string | undefined, string>())
+  useEffect(() => {
+    const previous = textContext.current
+    if (previous === props.sessionId) return
+    textContext.current = props.sessionId
+    // 上面的草稿 effect 先于本 effect 执行：这次切换正好有发给当前会话的草稿时已经灌进去了，不用恢复
+    if (draftApplied.current) return
+    const current = editor.current?.value() ?? ""
+    if (current) textBySession.current.set(previous, current)
+    const restore = textBySession.current.get(props.sessionId)
+    if (restore) editor.current?.set(restore)
+    else editor.current?.clear()
+  }, [props.sessionId])
 
   useEffect(() => {
     if (!props.initialText || initialTextApplied.current) return

@@ -2298,6 +2298,7 @@ export const dict = {
   "kcode.mcpApp.filter.pendingReview": "审核中",
   "kcode.mcpApp.filter.published": "已发布",
   "kcode.mcpApp.filter.rejected": "已驳回",
+  "kcode.mcpApp.filter.action": "需处理",
   "kcode.mcpApp.status.published": "已发布",
   "kcode.mcpApp.status.unpublished": "未发布",
   "kcode.mcpApp.status.notBuilt": "未构建",

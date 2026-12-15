@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { BrandButton, Dialog, Icon, useDialog } from "@/ui"
 import { defaultScopeOf, isFirstSubmission } from "@/features/skill-publish-scope/SkillPublishScopeDialog"
 import { cx } from "@/lib/cx"
@@ -21,6 +21,21 @@ export interface BatchDialogProps {
   onDeleted?: (skills: Skill[]) => void | Promise<void>
   /** 检查不通过时点「去修复」：带上每个技能的失败明细（checkId / 原因 / 修复指引），供分项目建修复会话拼分层指令 */
   onGoFix?: (entries: SkillFixEntry[]) => void
+  /**
+   * 检查结束的通知（会话方式发起检查时回传给会话用；卡片菜单路径不传）。
+   * 只读状态、不改界面：检查结束进入结果页时给通过 / 不通过数，点「关闭」时视为完成。
+   * 提交模式同样会在检查结束时通知：会话发起提交、检查不通过时，会话里要列出不通过项并提示可以点「去修复」（PRD AC-14）。
+   */
+  onCheckFinished?: (summary: { pass: number; fail: number; reasons: string[] }) => void
+  /**
+   * 用户点了「确认提交」/「确认删除」，开始上传 / 删除的通知（会话方式发起时回传给会话用；卡片菜单路径不传）。
+   * 从这一刻起是「执行中」：会话里不再显示成还在等用户确认，同一技能按进行中做互斥。
+   */
+  onExecuting?: () => void
+  /** 执行刚开始就被用户取消（上传中点「取消」）：此时没有任何技能被提交，通知调用方按「未执行」处理 */
+  onUploadAborted?: () => void
+  /** 打开即开始检查（跳过选择步的检查向导）。卡片菜单入口不传，保持原来的「开始检查」步 */
+  autoStart?: boolean
 }
 
 const PHASE_STEP: Record<Phase, number> = { select: 1, deleteConfirm: 1, checking: 2, decision: 3, uploading: 3, summary: 3 }
@@ -45,6 +60,25 @@ export function BatchDialog(props: BatchDialogProps) {
   // 范围选择并入第 1 步列表行内：单技能与批量同一形态（需求项 3；首提技能显示范围，已发布的只读展示 Console 当前值）
   const scopePicker = enterprise ? { scopeOf, onChange: setScopeOf } : undefined
   const busy = run.phase === "checking" || run.phase === "uploading"
+  // 检查结束：把结论（通过 / 不通过数与原因）交给调用方；向导关闭时调用方按「有结论＝完成、没结论＝取消」回传。
+  // 检查、提交两种模式都会走到决策步，都通知（调用方按自己的动作决定怎么回传）；删除模式没有检查，不通知
+  const checkFinished = useRef(false)
+  useEffect(() => {
+    if ((props.mode !== "check" && props.mode !== "submit") || run.phase !== "decision" || checkFinished.current) return
+    checkFinished.current = true
+    props.onCheckFinished?.({
+      pass: run.passItems.length,
+      fail: run.failItems.length,
+      reasons: run.failItems.flatMap((item) => item.reasons),
+    })
+  }, [props, run.phase, run.passItems, run.failItems])
+  // 打开即开始检查：只对检查模式、跳过选择步的入口生效（会话发起的检查，PRD AC-1）
+  const autoStarted = useRef(false)
+  useEffect(() => {
+    if (!props.autoStart || props.mode !== "check" || run.phase !== "select" || autoStarted.current) return
+    autoStarted.current = true
+    void run.runCheck()
+  }, [props.autoStart, props.mode, run])
 
   const title =
     props.mode === "submit"
@@ -62,7 +96,16 @@ export function BatchDialog(props: BatchDialogProps) {
   // 单技能入口没有「选择技能」这一步：第 1 屏不高亮任何步骤，其余步骤前移一位
   const current = single ? (run.phase === "select" ? 0 : PHASE_STEP[run.phase] - 1) : PHASE_STEP[run.phase]
 
-  const upload = () => void run.runUpload((skills) => props.onSubmitted?.(skills, route, enterprise ? firstScopes() : undefined))
+  // 上传中点「取消」：执行已经开始又被中止，向外部如实报告「没有提交任何技能」
+  const cancelRunning = () => {
+    const wasExecuting = run.phase === "uploading" && props.mode !== "delete"
+    run.cancel()
+    if (wasExecuting) props.onUploadAborted?.()
+  }
+  const upload = () => {
+    props.onExecuting?.()
+    void run.runUpload((skills) => props.onSubmitted?.(skills, route, enterprise ? firstScopes() : undefined))
+  }
   const cancelButton = (
     <BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>
       {t("kcode.skillDev.action.cancel")}
@@ -144,7 +187,10 @@ export function BatchDialog(props: BatchDialogProps) {
                 variant="primary"
                 size="normal"
                 className="!bg-[var(--danger-500)] hover:!bg-[var(--danger-600)] !border-[var(--danger-500)] hover:!border-[var(--danger-600)]"
-                onClick={() => void run.runDelete((skills) => props.onDeleted?.(skills))}
+                onClick={() => {
+                  props.onExecuting?.()
+                  void run.runDelete((skills) => props.onDeleted?.(skills))
+                }}
                 disabled={!run.items.some((x) => x.selected)}
               >
                 {t("kcode.skillDev.batch.dialog.confirmDelete")}
@@ -153,7 +199,7 @@ export function BatchDialog(props: BatchDialogProps) {
           )}
           {busy && (
             <>
-              <BrandButton variant="auxiliary" size="normal" onClick={run.cancel} disabled={props.mode === "delete"}>
+              <BrandButton variant="auxiliary" size="normal" onClick={cancelRunning} disabled={props.mode === "delete"}>
                 {t("kcode.skillDev.action.cancel")}
               </BrandButton>
               {props.mode !== "delete" && (

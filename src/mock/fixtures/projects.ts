@@ -12,6 +12,10 @@ export const projects: Project[] = [
   { id: "workspace", worktree: "/Users/liangpx/lingeebuild/workspace", name: "workspace", git: false },
   { id: "scm-skills", worktree: "/Users/liangpx/code/scm-skills", name: "供应链技能包", git: true, branch: "feature_dev" },
   { id: "hr-assistant", worktree: "/Users/liangpx/code/hr-assistant", name: "HR 智能助手", git: true, branch: "main" },
+  // 演示「工程里还没有业务组件」的口径（PRD 会话方式发起-业务组件 AC-40）：这个工程只有技能、没有任何业务组件
+  { id: "contract-mgmt", worktree: "/Users/liangpx/code/contract-mgmt", name: "合同管理", git: true, branch: "main" },
+  // 演示「工程里还没有技能」的口径（PRD 会话方式发起-技能 AC-34）：这个工程既没有技能、也没有业务组件
+  { id: "onboarding-demo", worktree: "/Users/liangpx/code/onboarding-demo", name: "新员工入职材料", git: true, branch: "main" },
 ]
 
 const session = (id: string, projectId: string, title: string, ago: number, extra?: Partial<Session>): Session => ({
