@@ -63,7 +63,7 @@ export function McpAppCardActions(props: { app: McpApp; onChanged: () => void })
           <Icon name="dot-grid" size="small" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content style={{ minWidth: 100 }}>
+          <DropdownMenu.Content className="skill-card-actions-menu" style={{ minWidth: 100 }}>
             {sourceOnly(item("play-triangle", t("kcode.mcpApp.action.preview"), () => actions.preview(app), undefined, dist), "kcode.mcpApp.action.previewTooltipDist")}
             {item("edit", t("kcode.mcpApp.action.edit"), () => actions.edit(app))}
             {sourceOnly(

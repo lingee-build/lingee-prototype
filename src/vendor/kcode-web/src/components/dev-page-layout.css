@@ -197,3 +197,11 @@
 .dev-page-search-expand [data-slot="form-search-wrapper"] {
   width: 100%;
 }
+/* 开发页卡片等高：同一网格内卡片高度一致，footer 贴底，有无标签时 footer 行高一致 */
+.dev-page-tile[data-component="tile"] {
+  height: 100%;
+}
+.dev-page-tile[data-component="tile"] [data-slot="tile-footer"] {
+  margin-top: auto;
+  min-height: 36px;
+}

@@ -6,10 +6,11 @@ import { useState } from "react"
 import { useNavigate } from "react-router"
 import { ConfirmDialog, showToast, useDialog } from "@/ui"
 import { useT } from "@/i18n"
-import { AgentSubmitCheckDialog } from "@/features/skill-publish-scope/SkillPublishScopeDialog"
-import type { Agent, Skill } from "@/mock/fixtures/dev"
+import { AgentBundleSubmitDialog } from "@/features/agent-bundle-submit/AgentBundleSubmitDialog"
+import type { Agent } from "@/mock/fixtures/dev"
 import { sleep } from "@/mock/latency"
-import { agentService, sessionService, skillService } from "@/services"
+import { agentService, mcpAppService, sessionService, skillService } from "@/services"
+import { resolveBundle, useBundles } from "@/features/agent-bundle-submit/bundle"
 import { useSync } from "@/stores/sync"
 import { useEditSession } from "@/features/dev-page/use-edit-session"
 import { AgentSubmitPathDialog } from "@/features/agent-install/AgentSubmitPathDialog"
@@ -93,42 +94,51 @@ export function useAgentActions(onChanged: () => void) {
 
     /** 提交：先选路径（参考技能提交）。企业分发走原 Console 审核流程；个人自用检测通过后直接进个人 Work */
     submit(agent: Agent) {
-      const reason = canSubmit(agent) ? undefined : agent.backendStatus === "submitted" ? "智能体正在审核中，暂不能再次提交企业分发" : "智能体已发布且没有新的修改，无需再次提交企业分发"
-      dialog.show(() => (
-        <AgentSubmitPathDialog
-          agent={agent}
-          enterpriseDisabledReason={reason}
-          onConfirm={(route) => (route === "personal" ? dialog.show(() => <InstallAgentToWorkDialog agent={agent} />, undefined, { closeOnOverlayClick: false }) : actions.submitEnterprise(agent))}
-        />
-      ))
+      // 智能体自身没改，但下级（技能 / 业务组件）有更新时，也允许提交企业分发
+      void Promise.all([skillService.list(), mcpAppService.list()]).then(([skills, apps]) => {
+        const depsChanged = resolveBundle(agent, skills, apps).some((x) => x.kind !== "agent" && x.role === "submit")
+        const reason = agent.backendStatus === "submitted"
+          ? "智能体正在审核中，暂不能再次提交企业分发"
+          : canSubmit(agent) || depsChanged ? undefined : "智能体及其技能、业务组件都没有新的修改，无需再次提交企业分发"
+        dialog.show(() => (
+          <AgentSubmitPathDialog
+            agent={agent}
+            enterpriseDisabledReason={reason}
+          precheck={async (route) => {
+            if (route !== "enterprise") return true
+            // 下级已随其他智能体提交、仍在审核中：直接报错，不打开向导
+            const [skills, apps] = await Promise.all([skillService.list(), mcpAppService.list()])
+            const taken = resolveBundle(agent, skills, apps).find((x) => x.owner)
+            if (taken) showToast({ variant: "error", title: taken.note })
+            return !taken
+          }}
+            onConfirm={(route) => (route === "personal" ? dialog.show(() => <InstallAgentToWorkDialog agent={agent} />, undefined, { closeOnOverlayClick: false }) : actions.submitEnterprise(agent))}
+          />
+        ))
+      })
     },
     submitEnterprise(agent: Agent) {
-      // 只提交智能体本身；引用的技能须全部已发布且无未提交修改
-      const submitAgent = () => void run("submit", async () => {
-        await agentService.submit(agent.id)
-        showToast({ variant: "success", title: t("kcode.agentConfig.submitReviewSuccess") })
-        onChanged()
-      })
-      const goSubmitSkill = (skill: Skill) => {
-        const draft = t("kcode.skillDev.edit.draft", { name: skill.displayName })
-        void editSession({ title: draft.replace(/[:：]\s*$/, ""), draft: `/kingdee-skill-creator ${draft}`, projectId: skill.projectId, target: { kdskill: skill.id } })
-      }
-      void Promise.all(agent.skills.map((item) => skillService.get(item.skillName))).then((found) => {
-        const linked = found.filter((skill): skill is NonNullable<typeof skill> => !!skill)
-        if (linked.length) dialog.show(() => <AgentSubmitCheckDialog agent={agent} skills={linked} onConfirm={submitAgent} onGoSubmit={goSubmitSkill} />)
-        else dialog.show(() => <ConfirmDialog tone="info" title={t("kcode.agentDev.submit.confirmTitle")} description={`${t("kcode.agentDev.submit.confirmContent")}\n${t("proto.releaseBackup.hint.agent")}`} cancelText={t("kcode.agentDev.delete.cancel")} confirmText={t("kcode.agentDev.submit.confirmBtn")} onConfirm={submitAgent} />)
-      })
+      // 一并提交：收集引用的技能与业务组件 → 检测 → 按 组件 → 技能 → 智能体 顺序逐条提交，Console 聚合审核
+      dialog.show(() => <AgentBundleSubmitDialog agent={agent} onSubmitted={onChanged} />, undefined, { closeOnOverlayClick: false })
     },
     withdraw(agent: Agent) {
+      // 一起提交的下级不能单独撤回：撤回智能体时一并撤回
+      const record = useBundles.getState().records.find((r) => r.status === "pending" && r.agentId === agent.id)
+      const members = record?.members ?? []
       dialog.show(() => (
         <ConfirmDialog
           variant="primary"
           title={t("kcode.agentConfig.withdraw.confirmTitle")}
-          description={t("kcode.agentConfig.withdraw.confirmContent", { name: agent.name })}
+          description={members.length ? `确定撤回「${agent.name}」吗？随它一起提交的 ${members.length} 个技能和业务组件将同时撤回。` : t("kcode.agentConfig.withdraw.confirmContent", { name: agent.name })}
           cancelText={t("kcode.agentDev.delete.cancel")}
           confirmText={t("kcode.agentConfig.withdraw.confirmBtn")}
           onConfirm={() =>
             void run("withdraw", async () => {
+              for (const m of members) {
+                if (m.kind === "skill") await skillService.patch(m.id, { enterpriseStatus: "withdrawn", entChanged: true })
+                else if (m.kind === "component") await mcpAppService.patch(m.id, { mcpStatus: "" })
+              }
+              if (record) useBundles.getState().update(record.id, { status: "withdrawn" })
               await agentService.withdraw(agent.id)
               showToast({ variant: "success", description: t("kcode.agentDev.withdraw.success") })
               onChanged()
@@ -137,7 +147,6 @@ export function useAgentActions(onChanged: () => void) {
         />
       ))
     },
-
     remove(agent: Agent) {
       // 本地改过但云端还有记录时，删除提示前先说明云端状态
       const tip = agent.isChanged && agent.backendStatus ? t(`kcode.agentDev.changedTip.${agent.backendStatus}`) : ""

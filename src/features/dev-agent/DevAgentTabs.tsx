@@ -163,13 +163,13 @@ export function DevOpsMenu(props: { agent: Agent; exclude?: Array<"edit" | "eval
         <span aria-hidden="true">•••</span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content style={{ minWidth: 120 }}>
-          {has("edit") && <DropdownMenu.Item className="flex items-center gap-2 cursor-pointer" onSelect={() => actions.edit(agent)}><Icon name="edit-doc-16" size="small" />编辑</DropdownMenu.Item>}
-          {has("eval") && <DropdownMenu.Item className="flex items-center gap-2 cursor-pointer" onSelect={() => actions.evaluate(agent)}><Icon name="checklist" size="small" />评测</DropdownMenu.Item>}
-          {has("submit") && <DropdownMenu.Item className="flex items-center gap-2 cursor-pointer" onSelect={() => void actions.publish(agent.id)}><Icon name="submit-upload" size="small" />提交</DropdownMenu.Item>}
-          <DropdownMenu.Item className="flex items-center gap-2 cursor-pointer" onSelect={() => actions.records(agent)}><Icon name="git-history" size="small" />发布记录</DropdownMenu.Item>
-          {has("export") && <DropdownMenu.Item className="flex items-center gap-2 cursor-pointer" onSelect={() => actions.exportPkg(agent)}><Icon name="export" size="small" />导出</DropdownMenu.Item>}
-          {has("uninstall") && <DropdownMenu.Item variant="destructive" className="flex items-center gap-2 cursor-pointer" onSelect={() => actions.uninstall(agent)}><Icon name="trash-16" size="small" />卸载</DropdownMenu.Item>}
+        <DropdownMenu.Content className="skill-card-actions-menu" style={{ minWidth: 100 }}>
+          {has("edit") && <DropdownMenu.Item className="flex items-center gap-1 cursor-pointer" onSelect={() => actions.edit(agent)}><Icon name="edit-doc-16" size="small" />编辑</DropdownMenu.Item>}
+          {has("eval") && <DropdownMenu.Item className="flex items-center gap-1 cursor-pointer" onSelect={() => actions.evaluate(agent)}><Icon name="checklist" size="small" />评测</DropdownMenu.Item>}
+          {has("submit") && <DropdownMenu.Item className="flex items-center gap-1 cursor-pointer" onSelect={() => void actions.publish(agent.id)}><Icon name="submit-upload" size="small" />提交</DropdownMenu.Item>}
+          <DropdownMenu.Item className="flex items-center gap-1 cursor-pointer" onSelect={() => actions.records(agent)}><Icon name="git-history" size="small" />发布记录</DropdownMenu.Item>
+          {has("export") && <DropdownMenu.Item className="flex items-center gap-1 cursor-pointer" onSelect={() => actions.exportPkg(agent)}><Icon name="export" size="small" />导出</DropdownMenu.Item>}
+          {has("uninstall") && <DropdownMenu.Item variant="destructive" className="flex items-center gap-1 cursor-pointer" onSelect={() => actions.uninstall(agent)}><Icon name="trash-16" size="small" />卸载</DropdownMenu.Item>}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu>

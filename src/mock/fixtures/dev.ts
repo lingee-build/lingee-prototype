@@ -236,6 +236,9 @@ const rawSkills: Skill[] = [
   { id: "sk_kiro_test", name: "test-generator", displayName: "测试用例生成", desc: "分析源码函数签名与业务逻辑，自动生成边界用例和异常用例的测试代码。", category: "通用", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved", location: "/Users/demo/projects/supply-chain/.kiro/skills/test-generator" },
   { id: "sk_cursor_refactor", name: "refactor-assist", displayName: "重构助手", desc: "识别代码中的坏味道（长函数、重复代码、过深嵌套），给出重构建议和步骤。", category: "通用", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved", location: "/Users/demo/projects/supply-chain/.cursor/skills/refactor-assist" },
   { id: "sk_qoder_db_query", name: "eb-db-query", displayName: "数据库查询助手", desc: "将自然语言转换为 SQL 查询，支持多表关联和聚合，执行后以表格形式返回结果。", category: "通用", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved", location: "/Users/demo/projects/supply-chain/.qoder/skills/eb-db-query" },
+  // ── 一并提交演示：「差旅报销助手」「考勤请假助手」引用的技能 ──
+  { id: "sk_trip_apply", name: "business-trip-apply", displayName: "出差申请", desc: "收集出差事由、行程与预算，生成出差申请单草稿并在确认后提交。", category: "人力资源", projectId: "workspace", personalInstalled: false, enterpriseStatus: "saved", inspect: "pass", componentRef: "kdcloud_hr_trip_form" },
+  { id: "sk_approval_track", name: "approval-progress-query", displayName: "审批进度查询", desc: "按单据编号查询审批进度，以时间线展示当前节点与处理人。", category: "通用", projectId: "workspace", personalInstalled: false, enterpriseStatus: "published", inspect: "pass", componentRef: "kdcloud_bpm_approval_flow" },
 ]
 /** 发布过 = 已发布，或者显式标记（发布后的修改正在审核） */
 export const skills: Skill[] = rawSkills.map((skill) => ({ ...skill, everPublished: skill.everPublished ?? skill.enterpriseStatus === "published" }))
@@ -398,7 +401,7 @@ const baseAgents: Agent[] = [
     id: "onboarding-guide", projectId: "hr-assistant", name: "新员工入职指引", desc: "按岗位生成入职待办清单，逐项引导完成账号开通、制度学习与设备领用。", avatar: "/avatar-agent-2.png",
     status: "saved", backendStatus: "published", isChanged: true, domain: "hr", createdAt: "2026-07-14T05:00:00Z",
     role: role("新员工入职指引", "陪伴新员工完成入职第一周的各项事务。", ["按岗位给出待办清单并跟进完成情况", "制度学习类内容给出原文链接", "遇到账号或设备问题引导联系 IT 服务台"]),
-    skills: [], knowledge: [catalog("kc_hr_onboard", "入职与转正", "人事制度/入职与转正")],
+    skills: [skillRef("sk_salary")], knowledge: [catalog("kc_hr_onboard", "入职与转正", "人事制度/入职与转正")],
     changelog: {
       pending: [
         { createdAt: "2026-10-08T02:15:00Z", operator: "梁平先", summary: "角色设定调整为「陪伴新员工完成入职第一周的各项事务。」" },
@@ -423,6 +426,9 @@ const baseAgents: Agent[] = [
       ],
     },
   },
+  // ── 一并提交演示 ──
+  { id: "travel-expense-assistant", projectId: "workspace", name: "差旅报销助手", desc: "帮员工发起出差申请、查询审批进度，并评估客户信用与采购价格。", avatar: "/avatar-agent-2.png", status: "saved", domain: "finance", createdAt: "2026-12-08T02:00:00Z", role: "协助员工完成出差申请与报销相关查询。", skills: [skillRef("sk_trip_apply"), skillRef("sk_approval_track"), skillRef("sk_credit"), skillRef("sk_price"), skillRef("sk_stock")], knowledge: [], changelog: { pending: [{ createdAt: "2026-12-08T02:00:00Z", operator: "刘顺", summary: "创建智能体" }], versions: [] } },
+  { id: "leave-attendance-assistant", projectId: "workspace", name: "考勤请假助手", desc: "办理请假申请，并识别报销发票。", avatar: "/avatar-agent-3.png", status: "saved", domain: "hr", createdAt: "2026-12-09T02:00:00Z", role: "协助员工办理请假与发票识别。", skills: [skillRef("sk_leave"), skillRef("sk_invoice")], knowledge: [], changelog: { pending: [{ createdAt: "2026-12-09T02:00:00Z", operator: "刘顺", summary: "创建智能体" }], versions: [] } },
 ]
 
 /** 业务智能体的展示信息 mock：适用人群、示例问法、业务场景 */
@@ -553,6 +559,12 @@ export const mcpApps: McpApp[] = [
       dependsOnApp: { appCode: "kdcloud_scm_stock_table", writeArtifactTool: "realtime_stock_export" },
       capabilityDescription: { support: "展示销售订单关键信息与交付进度、跳转单据详情", notSupport: "修改订单、创建发货通知" },
     }),
+  },
+  {
+    appCode: "kdcloud_hr_trip_form", appName: "出差申请表单", appDescription: "填写出差行程与预算的表单组件，提交前校验预算上限。", projectId: "workspace",
+    mcpStatus: "", buildStatus: "success", tested: true, packageKind: "source", version: "1.0.0",
+    artifacts: [{ version: "1.0.0", createdAt: "2026-12-08T05:00:00Z", changeDesc: "首次构建" }],
+    info: info("kdcloud_hr_trip_form", "出差申请表单", "出差申请表单", { domain: "hr", capabilityDescription: { support: "填写行程、预算并提交出差申请", notSupport: "改签、退票" } }),
   },
   // —— 本地测试错误态演示组件 ——
   {

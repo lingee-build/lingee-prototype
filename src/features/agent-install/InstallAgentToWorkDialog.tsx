@@ -14,12 +14,12 @@ import { useAuth } from "@/stores/auth"
 import { DEMO_TENANT, instanceKey, useWorkAgents } from "@/stores/work-agents"
 import { CATEGORY_LABEL, knowledgeRefsOf, mcpRefsOf, runInstallChecks, type CheckCategory, type CheckIssue } from "./install-package"
 
-type Phase = "confirm" | "checking" | "failed" | "submitting" | "success"
+type Phase = "confirm" | "checking" | "failed" | "passed" | "submitting" | "success"
 type ItemStatus = "pending" | "running" | "pass" | "fail"
 
 /** 步骤条：确认内容 → 检测 → 提交（检测失败停在第 2 步） */
 const STEPS = ["确认内容", "检测", "提交"]
-const PHASE_STEP: Record<Phase, number> = { confirm: 1, checking: 2, failed: 2, submitting: 3, success: 4 }
+const PHASE_STEP: Record<Phase, number> = { confirm: 1, checking: 2, failed: 2, passed: 2, submitting: 3, success: 4 }
 
 const ITEM_MS = 260
 const AGENT_ID = "__agent"
@@ -56,14 +56,19 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
   const install = useWorkAgents((s) => s.install)
   const markFixed = useWorkAgents((s) => s.markFixed)
 
-  const targets: Target[] = [
-    { id: AGENT_ID, name: agent.name, kind: "agent", cats: ["spec", "security"] },
+  const isMarket = (s: Agent["skills"][number]) => !!s.builtin || s.source === "marketplace"
+  /** 提交内容：智能体 + 全部关联技能（含市场技能），一起提交 */
+  const members: Target[] = [
+    { id: AGENT_ID, name: agent.name, kind: "agent", cats: [] },
     ...agent.skills.map((s) => ({ id: s.skillName, name: s.name, kind: "skill" as const, cats: ["spec", "security", "tool"] as CheckCategory[] })),
   ]
+  /** 检测对象：只检测 Build 技能；智能体配置、市场技能不检测 */
+  const targets: Target[] = members.filter((x) => x.kind === "skill" && !isMarket(agent.skills.find((s) => s.skillName === x.id)!))
   const pairs = targets.flatMap((target) => target.cats.map((cat) => ({ target, cat })))
 
   const [phase, setPhase] = useState<Phase>("confirm")
   const [overwrite, setOverwrite] = useState(false)
+  const [treeOpen, setTreeOpen] = useState(true)
   const [status, setStatus] = useState<Record<string, ItemStatus>>({})
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({})
@@ -101,8 +106,8 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
     setProgress(0)
     const tick = (i: number) => {
       setUploaded(i)
-      setProgress(Math.round((i / targets.length) * 100))
-      if (i < targets.length) {
+      setProgress(Math.round((i / members.length) * 100))
+      if (i < members.length) {
         timer.current = window.setTimeout(() => tick(i + 1), 320)
         return
       }
@@ -129,9 +134,9 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
     setPhase("checking")
     setStatus({})
     setProgress(0)
-    setExpanded({ [targets[0].id]: true })
+    setExpanded({})
     const skills = await skillService.list()
-    const found = runInstallChecks(agent, skills, fixed)
+    const found = runInstallChecks(agent, skills, fixed).filter((x) => targets.some((t) => t.name === x.skillName))
     setIssues(found)
     const failed = (target: Target, cat: CheckCategory) =>
       found.some((x) => (target.kind === "agent" ? !x.skillName || x.skillName === agent.name : x.skillName === target.name) && x.category === cat)
@@ -142,7 +147,7 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
       }
       setProgress(Math.round((i / pairs.length) * 100))
       if (i === pairs.length) {
-        timer.current = window.setTimeout(() => (found.length ? setPhase("failed") : submit()), 400)
+        timer.current = window.setTimeout(() => setPhase(found.length ? "failed" : "passed"), pairs.length ? 400 : 0)
         return
       }
       const next = pairs[i]
@@ -192,7 +197,7 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
   return (
     <Dialog
       fit
-      className="w-[560px] !self-center !rounded-[24px] overflow-hidden shadow-[0px_6px_16px_0px_rgba(0,0,0,0.12)]"
+      className="w-[600px] !self-center !rounded-[24px] overflow-hidden shadow-[0px_6px_16px_0px_rgba(0,0,0,0.12)]"
       onEscapeKeyDown={(e) => busy && e.preventDefault()}
     >
       <div className="relative flex flex-col w-full px-5 pt-5 pb-5">
@@ -233,41 +238,54 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
         <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
           {phase === "confirm" && (
             <div className="flex flex-col gap-4">
-              <div className="flex items-center gap-3 rounded-[16px] border border-[var(--border-weak-base)] px-4 py-3">
-                <img src={publicUrl(agent.avatar || pickAvatar(agent.id))} alt="" className="size-10 shrink-0" />
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className="truncate text-[14px] font-medium leading-[22px] text-text-strong">{agent.name}</span>
-                  <span className="line-clamp-2 text-[12px] leading-[18px] text-text-weak">{agent.desc}</span>
+              {/* 同企业分发的确认内容，只有 智能体 → 技能 两层，全部一起提交 */}
+              <div className="max-h-[360px] overflow-y-auto rounded-[12px] border border-[var(--border-weak-base)] p-2">
+                <div className="relative flex min-h-10 items-center pr-2">
+                  {agent.skills.length > 0 && treeOpen && <span className="absolute bottom-0 w-px" style={{ left: 12, top: "calc(50% + 12px)", background: LINE }} />}
+                  <img src={publicUrl(agent.avatar || pickAvatar(agent.id))} alt="" className="size-6 shrink-0" />
+                  <span className="ml-2 flex min-w-0 flex-1 items-center gap-1.5 py-2">
+                    <span className="truncate text-[14px] font-medium text-text-strong">{agent.name}</span>
+                    <TypeTag>智能体</TypeTag>
+                    {agent.skills.length > 0 && (
+                      <button type="button" aria-label={treeOpen ? "收起" : "展开"} onClick={() => setTreeOpen(!treeOpen)} className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded border-none bg-transparent p-0 hover:bg-[var(--surface-base)]">
+                        <Icon name="chevron-down" size="small" className="size-3 text-[#A0A4AE] transition-transform" style={{ transform: treeOpen ? "rotate(180deg)" : "none" }} />
+                      </button>
+                    )}
+                  </span>
+                  <WillSubmit />
                 </div>
+                {treeOpen && agent.skills.map((s, i) => {
+                  const last = i === agent.skills.length - 1
+                  return (
+                    <div key={s.id} className="relative flex min-h-10 items-center pr-2">
+                      <span className="relative shrink-0 self-stretch" style={{ width: 28 }}>
+                        {last ? (
+                          <span className="absolute top-0 h-1/2 rounded-bl-[6px] border-b border-l" style={{ left: 12, width: 14, borderColor: LINE }} />
+                        ) : (
+                          <>
+                            <span className="absolute top-0 bottom-0 w-px" style={{ left: 12, background: LINE }} />
+                            <span className="absolute top-1/2 h-px" style={{ left: 12, width: 14, background: LINE }} />
+                          </>
+                        )}
+                      </span>
+                      <DynamicSkillIcon name={s.name} size={24} />
+                      <span className="ml-2 flex min-w-0 flex-1 items-center gap-1.5 py-2">
+                        <span className="truncate text-[13px] text-text-strong">{s.name}</span>
+                        <TypeTag>技能</TypeTag>
+                        {isMarket(s) && <span className="shrink-0 rounded-[4px] bg-[var(--orange-50)] px-1 text-[10px] leading-4 text-[var(--orange-600)]">市场 · 取最新版本</span>}
+                      </span>
+                      <WillSubmit />
+                    </div>
+                  )
+                })}
               </div>
-
-              <div className="flex flex-col gap-2">
-                <div className="flex items-baseline gap-2">
-                  <span className="text-14-medium text-text-strong">关联技能（{agent.skills.length}）</span>
-                  <span className="text-12-regular text-text-weak">随智能体一起提交，不在 Work 生成独立技能</span>
-                </div>
-                {agent.skills.length === 0 ? (
-                  <span className="text-13-regular text-text-weak">未关联技能</span>
-                ) : (
-                  <div className={LIST_BOX}>
-                    {agent.skills.map((s) => (
-                      <div key={s.id} className="flex items-center gap-2.5 border-b border-[var(--border-weak-base)] px-3.5 py-2.5 last:border-b-0">
-                        <DynamicSkillIcon name={s.name} size={30} />
-                        <div className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate text-[13px] font-medium text-text-strong">{s.name}</span>
-                          <span className="truncate text-[11px] text-text-weak">{s.desc}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+              {agent.skills.length > 0 && <span className="text-[12px] text-text-weak">技能随智能体一起提交，不在 Work 生成独立技能</span>}
 
               {exists && (
                 <div className="flex items-start gap-2 rounded-[10px] border border-[var(--warning-300)] bg-[var(--warning-50)] px-3 py-2">
                   <Icon name="warning-circle" size="small" className="mt-0.5 shrink-0 text-[var(--warning-600)]" />
                   <div className="flex flex-col gap-1">
-                    <span className="text-13-medium text-[var(--warning-700)]">Work 中已有「{agent.name}」，再次提交将覆盖原有智能体及包内技能。</span>
+                    <span className="text-13-medium text-[var(--warning-700)]">Work 中已有「{agent.name}」，提交后将替换为当前版本。</span>
                     <label className="flex cursor-pointer items-center gap-1.5 text-13-regular text-text-base">
                       <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.currentTarget.checked)} />
                       我已了解，确认覆盖
@@ -279,113 +297,48 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
           )}
 
           {/* 检测中：同技能检测页——进度条 + 逐对象可展开，按类别列出检测项 */}
-          {phase === "checking" && (
-            <>
-              <ProgressHeader label={runningTarget ? `${runningTarget.name} · 检测中…` : "检测中…"} value={progress} />
-              <div className={cx(LIST_BOX, "max-h-[300px]")}>
-                {targets.map((target) => {
-                  const st = targetStatus(target)
-                  const summary =
-                    st === "running"
-                      ? { text: "检测中…", color: "text-[#495DFF]" }
-                      : st === "pass"
-                        ? { text: "检测通过", color: "text-[#16a34a]" }
-                        : st === "fail"
-                          ? { text: "检测不通过", color: "text-[#dc2626]" }
-                          : { text: "等待检测…", color: "text-text-weak" }
-                  const open = !!expanded[target.id]
-                  return (
-                    <div key={target.id} className="border-b border-[var(--border-weak-base)] last:border-b-0">
-                      <div
-                        className="flex items-center gap-2 px-3.5 py-2 cursor-pointer select-none bg-[color-mix(in_srgb,var(--primary-600)_10%,transparent)]"
-                        onClick={() => setExpanded((cur) => ({ ...cur, [target.id]: !open }))}
-                      >
-                        <Icon name="chevron-right" size="small" className="size-3 text-text-weak shrink-0 transition-transform" style={{ transform: open ? "rotate(90deg)" : "rotate(0deg)" }} />
-                        {iconOf(target, 22)}
-                        <span className="text-[12px] font-semibold text-text-strong truncate">{target.name}</span>
-                        {kindTag(target)}
-                        <span className={`text-[11px] ml-auto shrink-0 ${summary.color}`}>{summary.text}</span>
-                      </div>
-                      {open && (
-                        <div className="px-3.5 pb-2 pt-1">
-                          {target.cats.map((cat) => {
-                            const s = status[keyOf(target.id, cat)] ?? "pending"
-                            const reasons = s === "fail" ? issuesOf(target, cat) : []
-                            return (
-                              <div className="mb-1.5" key={cat}>
-                                <div className="text-[11px] font-semibold text-[#6366f1] tracking-wide py-0.5">{CATEGORY_LABEL[cat]}</div>
-                                <div className="flex items-start gap-2 pl-3 py-[3px]">
-                                  <span className="size-[18px] flex items-center justify-center shrink-0 mt-[1px]">
-                                    {s === "pending" && <span className="text-[11px] text-text-weak">○</span>}
-                                    {s === "running" && <Icon name="loading" size="small" className="size-3 animate-spin text-[#495DFF]" />}
-                                    {s === "pass" && <span className="text-[11px] text-[#16a34a]">✓</span>}
-                                    {s === "fail" && <span className="text-[11px] text-[#dc2626]">✕</span>}
-                                  </span>
-                                  <div className="min-w-0 flex-1">
-                                    <div className="text-[12px] text-[var(--neutral-600)]">{ITEM_LABEL(target, cat)}</div>
-                                    {reasons.map((x, i) => (
-                                      <div key={i} className="text-[11px] mt-0.5 leading-snug break-all text-[#dc2626]">{x.problem}</div>
-                                    ))}
-                                  </div>
-                                </div>
-                              </div>
-                            )
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            </>
-          )}
-
-          {/* 检测不通过：同技能检查结果页——汇总句 + 分组（不通过 → 通过），失败原因按类别分行 + 修复指引 */}
-          {phase === "failed" && (
-            <div className="flex flex-col gap-2 flex-1 min-h-0">
-              <span className="text-[13px] text-text-base shrink-0">
-                共检测 {targets.length} 项，{passTargets.length} 项通过，{failTargets.length} 项不通过
-              </span>
-              <span className="text-[12px] text-text-weak shrink-0">
-                智能体及关联技能需全部检测通过才能提交到 Work，请修复后重新提交。
-                {wasInstalled.current && "Work 中原有的智能体未被覆盖，可继续使用。"}
-              </span>
-              <div className={cx(LIST_BOX, "max-h-[300px]")}>
-                <GroupBlock title="检测不通过，无法提交" tone="fail" count={`${failTargets.length} 个`} closed={!!closedGroups.fail} onToggle={() => setClosedGroups((c) => ({ ...c, fail: !c.fail }))}>
-                  {failTargets.map((target) => {
-                    const list = issuesOf(target)
-                    const byCat = target.cats.map((cat) => ({ cat, list: list.filter((x) => x.category === cat) })).filter((x) => x.list.length > 0)
+          {/* 检测：与企业分发一致——进度条 / 汇总句 + 逐技能一行，未通过可展开原因 */}
+          {(phase === "checking" || phase === "failed" || phase === "passed") && (
+            <div className="flex flex-col gap-3">
+              {phase === "checking" ? (
+                <ProgressHeader label="检测中…" value={progress} />
+              ) : (
+                <span className={cx("text-[13px]", phase === "failed" ? "text-[#D93036]" : "text-text-base")}>
+                  {phase === "failed"
+                    ? `${failTargets.length} 个技能未通过，修复后重新提交${wasInstalled.current ? "，Work 中原有的智能体未被覆盖，可继续使用" : ""}`
+                    : targets.length ? `${targets.length} 个技能全部通过` : "本次没有需要检测的技能"}
+                </span>
+              )}
+              {targets.length > 0 && (
+                <div className="max-h-[360px] overflow-y-auto rounded-[12px] border border-[var(--border-weak-base)] p-2">
+                  {targets.map((target) => {
+                    const st = targetStatus(target)
+                    const reasons = st === "fail" ? issuesOf(target) : []
+                    const open = expanded[target.id] ?? true
                     return (
-                      <div key={target.id} className="px-3.5 pb-2.5">
-                        <div className="flex items-center gap-2.5">
-                          {iconOf(target, 30, true)}
-                          <span className="text-[13px] font-medium text-text-strong truncate">{target.name}</span>
-                          {kindTag(target)}
+                      <div key={target.id}>
+                        <div className={cx("flex h-10 items-center gap-2 px-1.5", reasons.length && "cursor-pointer")} onClick={() => reasons.length && setExpanded((c) => ({ ...c, [target.id]: !open }))}>
+                          {iconOf(target, 24)}
+                          <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                            <span className="truncate text-[13px] text-text-strong">{target.name}</span>
+                            <TypeTag>技能</TypeTag>
+                            {reasons.length > 0 && <Icon name="chevron-down" size="small" className="size-3 shrink-0 text-[#A0A4AE] transition-transform" style={{ transform: open ? "rotate(180deg)" : "none" }} />}
+                          </span>
+                          <span className="flex w-[60px] shrink-0 items-center justify-end gap-1.5 text-[12px]" style={{ color: st === "fail" ? "#D93036" : st === "pass" ? "#16a34a" : "#80848F" }}>
+                            {st === "running" ? <Icon name="loading" size="small" className="size-3 animate-spin text-[#495DFF]" /> : <span className="size-1.5 rounded-full" style={{ background: st === "fail" ? "#E5484D" : st === "pass" ? "#22c55e" : "#B4B8C2" }} />}
+                            {{ running: "检测中", pass: "通过", fail: "未通过", pending: "等待" }[st]}
+                          </span>
                         </div>
-                        <div className="pl-[40px] flex flex-col gap-0.5">
-                          {byCat.map(({ cat, list }) => (
-                            <span key={cat} className="text-[11px] text-[#dc2626] leading-snug">
-                              {CATEGORY_LABEL[cat]}：{list.map((x) => x.problem).join("；")}
-                            </span>
-                          ))}
-                          <span className="text-[11px] text-text-weak leading-snug">修复指引：{list.map((x) => x.suggestion).join("；")}</span>
-                        </div>
+                        {open && reasons.length > 0 && (
+                          <div className="mb-1 ml-[38px] mr-1.5 flex flex-col gap-1 rounded-[8px] bg-[var(--surface-base)] px-3 py-2">
+                            {reasons.map((x, i) => <span key={i} className="text-[12px] leading-[18px] text-text-base">{CATEGORY_LABEL[x.category]}：{x.problem}</span>)}
+                          </div>
+                        )}
                       </div>
                     )
                   })}
-                </GroupBlock>
-                {passTargets.length > 0 && (
-                  <GroupBlock title="检测通过" tone="neutral" count={`${passTargets.length} 个`} closed={!!closedGroups.pass} onToggle={() => setClosedGroups((c) => ({ ...c, pass: !c.pass }))}>
-                    {passTargets.map((target) => (
-                      <div key={target.id} className="flex items-center gap-2.5 px-3.5 py-2.5">
-                        {iconOf(target, 30)}
-                        <span className="text-[13px] font-medium text-text-strong truncate">{target.name}</span>
-                        {kindTag(target)}
-                      </div>
-                    ))}
-                  </GroupBlock>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -394,7 +347,7 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
             <>
               <ProgressHeader label={`正在提交：${agent.name}`} value={progress} />
               <div className="flex flex-col gap-2">
-                {targets.map((target, i) => (
+                {members.map((target, i) => (
                   <Row key={target.id}>
                     {i < uploaded ? (
                       <Icon name="circle-check" size="small" className="size-4 text-[var(--success-500)] shrink-0" />
@@ -442,6 +395,12 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
               </BrandButton>
             </>
           )}
+          {phase === "passed" && (
+            <>
+              {cancelButton}
+              <BrandButton variant="primary" size="normal" onClick={submit}>提交</BrandButton>
+            </>
+          )}
           {phase === "failed" && (
             <>
               {cancelButton}
@@ -470,6 +429,20 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
         </div>
       </div>
     </Dialog>
+  )
+}
+
+const LINE = "#E4E6EC"
+
+function TypeTag(props: { children: ReactNode }) {
+  return <span className="shrink-0 rounded-[4px] border border-[#E4E6EC] px-1 text-[10px] leading-4 text-[#80848F]">{props.children}</span>
+}
+
+function WillSubmit() {
+  return (
+    <span className="flex w-[60px] shrink-0 items-center justify-end gap-1.5 text-[12px] text-[#495DFF]">
+      <span className="size-1.5 rounded-full bg-[#495DFF]" />将提交
+    </span>
   )
 }
 

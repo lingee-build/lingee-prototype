@@ -1,3 +1,4 @@
+import { pendingBundleOf } from "@/features/agent-bundle-submit/bundle"
 import { guardArtifactConfig } from "@/features/artifact-config/config-state"
 import { useState } from "react"
 import { ConfirmDialog, showToast, useDialog } from "@/ui"
@@ -72,6 +73,8 @@ export function useMcpAppActions(onChanged: () => void) {
       }),
 
     submit(app: McpApp) {
+      const bundle = pendingBundleOf(`component:${app.appCode}`)
+      if (bundle) return void showToast({ variant: "error", title: `「${app.appName}」已随【${bundle.agentName}】智能体提交审核，不能单独提交` })
       dialog.show(() => (
         <ConfirmDialog
           title={t("kcode.mcpApp.submit.confirmTitle")}

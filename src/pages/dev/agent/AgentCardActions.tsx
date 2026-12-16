@@ -64,7 +64,7 @@ export function AgentCardActions(props: { agent: Agent; onChanged: () => void })
           <Icon name="dot-grid" size="small" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content style={{ minWidth: 100 }}>
+          <DropdownMenu.Content className="skill-card-actions-menu" style={{ minWidth: 100 }}>
             {item("edit-doc-16", t("kcode.agentDev.menu.edit"), () => (isDev ? dev.edit(agent) : actions.edit(agent)))}
             {isDev ? (
               <>

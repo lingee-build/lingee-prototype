@@ -25,14 +25,14 @@ const CSS = `
 @keyframes lg-guide-shadow { 0%,100% { transform: scale(1); opacity: .35 } 50% { transform: scale(.8); opacity: .2 } }
 `
 const S: Record<string, CSSProperties> = {
-  wrap: { position: "fixed", zIndex: 50, width: 480, animation: "lg-guide-in .3s ease-out" },
+  wrap: { position: "fixed", zIndex: 50, width: 384, animation: "lg-guide-in .3s ease-out" },
   mascot: { position: "absolute", zIndex: 2, left: 0, top: 0, width: 82, pointerEvents: "none", animation: "lg-guide-fly 2.2s ease-in-out infinite", filter: "drop-shadow(0 8px 10px rgba(73,93,255,0.22))" },
-  card: { position: "relative", borderRadius: 16, border: `1px solid ${BORDER}`, padding: "14px 16px", boxSizing: "border-box", textAlign: "left",
+  card: { position: "relative", borderRadius: 16, border: `1px solid ${BORDER}`, padding: "14px 16px", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: 0, textAlign: "left",
     background: "radial-gradient(120% 90% at 50% 100%, #EEF0FF 0%, rgba(255,255,255,0) 60%), #FBFBFF", boxShadow: "0 8px 24px rgba(73,93,255,0.12)" },
   arrow: { position: "absolute", top: -7, width: 12, height: 12, transform: "translateX(-50%) rotate(45deg)", background: "#FBFBFF", borderLeft: `1px solid ${BORDER}`, borderTop: `1px solid ${BORDER}`, borderTopLeftRadius: 3 },
   title: { fontSize: 16, fontWeight: 600, lineHeight: "24px", color: "var(--text-strong, #1D2129)" },
   desc: { marginTop: 4, fontSize: 13, lineHeight: "21px", color: "#4E5969" },
-  btn: { position: "absolute", right: 16, bottom: 14, padding: "4px 14px", border: "none", borderRadius: 6, background: "#495DFF", color: "#fff", fontSize: 12, cursor: "pointer" },
+  btn: { alignSelf: "flex-end", marginTop: "auto", padding: "4px 14px", border: "none", borderRadius: 6, background: "#495DFF", color: "#fff", fontSize: 12, cursor: "pointer" },
 }
 
 /** 仅灰度租户：首次打开「开发资产 → 智能体」时，在三个类型页签下方弹一次灵基引导气泡（不遮挡页签），点「知道了」后不再出现 */
@@ -51,7 +51,7 @@ export function AgentGuideBubble() {
       // 气泡底边落在第一行卡片与第二行之间的空隙里，避免切到卡片内容
       const tile = document.querySelector(".dev-page-layout .dev-page-tile")?.getBoundingClientRect()
       const top = r.bottom + 10
-      setPos({ left: r.left, top, arrow: r.width / 2, mascot: r.width - 8, minHeight: tile ? tile.bottom + 8 - top : undefined })
+      setPos({ left: r.left, top, arrow: r.width / 2, mascot: r.width + 2, minHeight: tile ? tile.bottom + 8 - top : undefined })
     }
     place()
     // 卡片列表异步加载：出现后再量一次高度
@@ -70,7 +70,7 @@ export function AgentGuideBubble() {
         <span style={{ ...S.arrow, left: pos.arrow }} />
         <div style={S.title}>智能体管理都在这里啦</div>
         <div style={S.desc}>开发智能体和团队已从「协作开发」移到这里</div>
-        <ul style={{ ...S.desc, marginTop: 6, marginBottom: 0, paddingLeft: 18, listStyle: "disc" }}>
+        <ul style={{ ...S.desc, marginTop: 6, marginBottom: 10, paddingLeft: 18, listStyle: "disc" }}>
           {TIPS.map((t) => <li key={t.key} style={{ listStyle: "disc" }}>{t.text}</li>)}
         </ul>
         <button type="button" onClick={close} style={S.btn}>知道了</button>

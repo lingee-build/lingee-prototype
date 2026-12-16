@@ -118,6 +118,6 @@ export function DevPageLayout(props: DevPageLayoutProps) {
   )
 }
 
-export const DEV_GRID = "grid grid-cols-1 gap-4 pb-6 md:grid-cols-2 [@media(min-width:1100px)]:grid-cols-3"
+export const DEV_GRID = "grid auto-rows-fr grid-cols-1 gap-4 pb-6 md:grid-cols-2 [@media(min-width:1100px)]:grid-cols-3"
 export const DOT_BUTTON =
   "flex size-[28px] cursor-pointer items-center justify-center rounded-[8px] bg-transparent border-none transition-colors hover:bg-[var(--surface-base)] [--icon-base:var(--icon-strong-base)]"

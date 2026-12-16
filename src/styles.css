@@ -203,3 +203,12 @@ details[open] > .changelog-version-heading .changelog-chevron { transform: rotat
 .artifact-tab.is-before::before, .artifact-tab.is-after::after { content: ""; position: absolute; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--brand-button-secondary-text); }
 .artifact-tab.is-before::before { left: -13px; }
 .artifact-tab.is-after::after { right: -13px; }
+
+/*
+ * 源码快照里的 tooltip.css 用 --tooltip-bg / --tooltip-fg，原型主题没定义这两个变量，
+ * 提示背景会变成透明、文字和下方卡片叠在一起。这里补上，与 kcode-ui 的深色浮层一致。
+ */
+:root {
+  --tooltip-bg: var(--surface-float-base, #161616);
+  --tooltip-fg: var(--text-invert-strong, #fff);
+}

@@ -17,10 +17,11 @@ const DESC: Record<AgentSubmitRoute, string> = {
  * 提交智能体第 1 步：选择路径（企业分发 / 个人自用）。卡片结构与样式照抄技能的 SkillSubmitPathDialog。
  * 企业分发不可用时（审核中 / 已发布且无修改）置灰并说明原因，个人自用始终可选。
  */
-export function AgentSubmitPathDialog(props: { agent: Agent; enterpriseDisabledReason?: string; onConfirm: (route: AgentSubmitRoute) => void }) {
+export function AgentSubmitPathDialog(props: { agent: Agent; enterpriseDisabledReason?: string; onConfirm: (route: AgentSubmitRoute) => void; /** 确认前的校验（耗时）：返回 false 则不继续 */ precheck?: (route: AgentSubmitRoute) => Promise<boolean> }) {
   const t = useT()
   const dialog = useDialog()
   const disabledEnt = !!props.enterpriseDisabledReason
+  const [checking, setChecking] = useState(false)
   const [route, setRoute] = useState<AgentSubmitRoute>(disabledEnt ? "personal" : "enterprise")
   const option = (value: AgentSubmitRoute, icon: "building" | "user", iconClass: string, disabled?: boolean) => (
     <button
@@ -48,7 +49,23 @@ export function AgentSubmitPathDialog(props: { agent: Agent; enterpriseDisabledR
         {option("personal", "user", "bg-[var(--orange-50)] text-[var(--orange-600)]")}
         <div className="flex justify-end gap-3 pt-6">
           <BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>{t("kcode.skillSubmit.pathSelect.cancel")}</BrandButton>
-          <BrandButton variant="primary" size="normal" onClick={() => { dialog.close(); props.onConfirm(route) }}>{t("kcode.skillSubmit.pathSelect.submit")}</BrandButton>
+          <BrandButton
+            variant="primary"
+            size="normal"
+            disabled={checking}
+            onClick={async () => {
+              if (props.precheck) {
+                setChecking(true)
+                const ok = await props.precheck(route)
+                setChecking(false)
+                if (!ok) return
+              }
+              dialog.close()
+              props.onConfirm(route)
+            }}
+          >
+            <span className="flex items-center">{checking && <Icon name="loading" size="small" className="mr-1 size-3.5 animate-spin" />}{t("kcode.skillSubmit.pathSelect.submit")}</span>
+          </BrandButton>
         </div>
       </div>
     </Dialog>
