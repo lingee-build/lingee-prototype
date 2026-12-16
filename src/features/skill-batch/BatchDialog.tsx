@@ -4,7 +4,6 @@ import { defaultScopeOf, isFirstSubmission } from "@/features/skill-publish-scop
 import { cx } from "@/lib/cx"
 import { useT } from "@/i18n"
 import type { Skill, SkillScope } from "@/mock/fixtures/dev"
-import { SUBMIT_ORDER } from "@/mock/fixtures/skill-check"
 import { type SkillFixEntry } from "./fix-prompt"
 import { CheckingStep, DecisionStep, DeleteConfirmStep, SelectStep, SummaryStep, UploadingStep } from "./steps"
 import { BATCH_MAX, useBatchRun, type BatchMode, type BatchRoute, type Phase } from "./use-batch-run"
@@ -115,10 +114,11 @@ export function BatchDialog(props: BatchDialogProps) {
     // 带上失败明细与提示项（warn 不阻断提交但一并带给修复会话，指令里单独标注）供拼分层指令；资源缺失（N3）由会话里的澄清卡处理
     const entries: SkillFixEntry[] = run.failItems.map((item) => ({
       skill: item.skill,
-      items: SUBMIT_ORDER.filter((key) => item.checkItems[key].status === "fail" || item.checkItems[key].status === "warn").map((key) => ({
-        checkId: key,
-        ...item.checkItems[key],
-        status: item.checkItems[key].status === "warn" ? ("warn" as const) : ("fail" as const),
+      items: item.failed.map((x) => ({
+        checkId: x.id,
+        status: x.level === "block" ? ("fail" as const) : ("warn" as const),
+        reason: x.msg ? `${x.name}：${x.msg}` : x.name,
+        detail: x.fix,
       })),
     }))
     props.onGoFix?.(entries)

@@ -187,7 +187,7 @@ export interface ParsedDevAction {
 const stripSkill = (prompt: string) => prompt.replace(/^\/\S+\s*/, "").trim()
 
 /** 动作词与指代词：把一句话切成若干段，对象名只可能在这些段里（「沙箱」不作分隔词：有组件以它开头） */
-const ACTION_SPLIT = /本地|云端|远程|远端|线上|测试|测一下|测一测|提交|撤回|删除|删掉|删了|导出|检查|安装|上传|打包|一下|这个|那个|它/
+const ACTION_SPLIT = /本地|云端|远程|远端|线上|测试|测一下|测一测|提交|撤回|删除|删掉|删了|导出|检测|检查|安装|上传|打包|一下|这个|那个|它/
 /** 抽对象名时要去掉的口语成分：对象类型词、条件与连接词、语气词、标点 */
 const FILLER =
   /(这个|那个|该|当前|这些|那些)?(业务组件|卡片组件|组件|技能)|这些|那些|该|当前|没问题|可以|通过|成功|的话|如果|然后|之后|以后|ok|okay|好的|好|嗯|[，。,.！!？?、；;：:\s]+/gi
@@ -302,7 +302,7 @@ export function parseDevAction(prompt: string, projectId?: string): ParsedDevAct
   const withdraw = has(/撤回|撤了|撤销提交|撤回提交|撤回一下/)
   // 「撤回提交 / 撤销提交」连在一起说时，「提交」是撤回的宾语，不算另一个动作；「提交，然后撤回」「撤回后重新提交」里两个都算
   const submit = has(/提交|提审|送审|弄到企业|发到企业|发布到企业/) && !has(/(撤回|撤销|撤了)(一下)?提交/)
-  const check = has(/检查|检一下|扫一下|体检/) && !has(/环境|预检/)
+  const check = has(/检测|检查|检一下|扫一下|体检/) && !has(/环境|预检/)
   const install = has(/安装|装到我的|装到个人|装进个人/)
   const exp = has(/导出|导一下|拿出文件|打包拿走/)
   const remove = has(/删除|删掉|删了|删一下|扔掉|移除|清理掉/) && !has(/评测数据/)
@@ -327,7 +327,7 @@ export function parseDevAction(prompt: string, projectId?: string): ParsedDevAct
     test: firstIndex(/测(一下|试|一测|个试|测)?/),
     upload: firstIndex(/上传|传上去|传一下|推上去/),
     submit: firstIndex(/提交|提审|送审|弄到企业|发到企业|发布到企业/),
-    check: firstIndex(/检查|检一下|扫一下|体检/),
+    check: firstIndex(/检测|检查|检一下|扫一下|体检/),
     install: firstIndex(/安装|装到我的|装到个人|装进个人/),
     export: firstIndex(/导出|导一下|拿出文件|打包拿走/),
     withdraw: firstIndex(/撤回|撤了|撤销提交|撤回提交|撤回一下/),
@@ -364,7 +364,7 @@ export const ACTION_LABEL: Record<DevActionKind | "test" | "upload", string> = {
   localTest: "本地测试",
   cloudTest: "云端测试",
   test: "测试",
-  check: "检查",
+  check: "检测",
   install: "安装",
   submit: "提交",
   upload: "上传",

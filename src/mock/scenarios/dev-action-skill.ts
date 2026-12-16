@@ -27,7 +27,7 @@ import type { DevActionResult } from "../dev-action"
 /** 一句话里出现技能动作词就进这套剧本（由 pickScenario 调用；业务组件的判断在 dev-action-mcpapp.ts） */
 export function isDevActionPrompt(prompt: string, projectId?: string): boolean {
   const body = prompt.replace(/^\/\S+\s*/, "")
-  // 对象名里的动作词不算动作（「检查一下费用报销提交技能」）：先按已知对象名遮罩再判
+  // 对象名里的动作词不算动作（「检测一下费用报销提交技能」）：先按已知对象名遮罩再判
   const masked = maskDevObjectNames(body, projectId)
   return Object.values(ACTION_TEST).some((re) => re.test(masked))
 }
@@ -35,7 +35,7 @@ const ACTION_TEST = {
   test: /测(一下|试|一测|个试|测)/,
   upload: /上传|传上去|传一下|推上去/,
   submit: /提交|提审|送审|弄到企业|发到企业|发布到企业/,
-  check: /检查|检一下|扫一下|体检/,
+  check: /检测|检查|检一下|扫一下|体检/,
   install: /安装|装到我的|装到个人|装进个人/,
   export: /导出|导一下|拿出文件|打包拿走/,
   withdraw: /撤回|撤了|撤销提交|撤回提交|撤回一下/,
@@ -66,12 +66,12 @@ const list = (items: DevCandidate[], max = 8) =>
 const OPENING: Record<DevActionKind, (skill: Skill) => string> = {
   localTest: (skill) => `好的，本地测试「${skill.displayName}」。这一步不弹确认（与卡片菜单一致），直接打开测试会话。`,
   cloudTest: (skill) => `好的，云端测试「${skill.displayName}」。这一步不弹确认（与卡片菜单一致），已开始上传到测试环境。`,
-  check: (skill) => `好的，检查「${skill.displayName}」。这一步不弹确认（与卡片菜单一致），已开始检查，结果马上在会话里显示。`,
+  check: (skill) => `好的，检测「${skill.displayName}」。这一步不弹确认（与卡片菜单一致），已开始检测，结果马上在会话里显示。`,
   install: (skill) => `好的，把「${skill.displayName}」安装到个人技能库。已在会话里发出确认卡，你在卡上确认后开始安装。`,
-  submit: (skill) => `好的，提交「${skill.displayName}」。已在会话里发出确认卡，通道和发布范围由你在卡上选，检查通过后确认提交。`,
+  submit: (skill) => `好的，提交「${skill.displayName}」。已在会话里发出确认卡，通道和发布范围由你在卡上选，检测通过后确认提交。`,
   // 导出先查缺失文件：缺配置时程序打开的是现有「产物待修复」界面（与卡片菜单同一行为），这时不能说「已发出确认卡」
   export: (skill) => artifactMissing("skill", skill.id)
-    ? `好的，导出「${skill.displayName}」。先检查缺失文件，缺的文件要先补上才能导出。`
+    ? `好的，导出「${skill.displayName}」。先检测缺失文件，缺的文件要先补上才能导出。`
     : `好的，导出「${skill.displayName}」。已在会话里发出确认卡，选好导出目录后开始导出。`,
   withdraw: (skill) => `好的，撤回「${skill.displayName}」的提交。已在会话里发出确认卡。`,
   delete: (skill) => `好的，删除「${skill.displayName}」。已在会话里发出确认卡，请勾选确认后删除。`,
@@ -87,13 +87,13 @@ function replyOf(action: DevActionKind, skill: Skill, result?: DevActionResult):
       if (r.status === "transfer") return { text: "已转到修复会话，修完再回来重新发起。" }
       if (r.status === "failed") {
         const d = r.detail ?? {}
-        // 提交 / 检查在检查步被拦下：结论与不通过项都在会话里的卡上，提示可以在结果卡上点「去修复」（PRD AC-14）
+        // 提交 / 检测在检测步被拦下：结论与不通过项都在会话里的卡上，提示可以在结果卡上点「去修复」（PRD AC-14）
         const blocked = (action === "submit" || action === "check") && typeof d.fail === "number" && d.fail > 0
         return { text: `${r.reason ?? "操作未完成"}。${blocked ? "不通过项可以在会话里的结果卡上点「去修复」。" : ""}` }
       }
       const d = r.detail ?? {}
       switch (action) {
-        case "check": return { text: `检查完成：${d.pass} 项通过，${d.fail} 项不通过。${d.fail ? "不通过项可以在会话里的结果卡上点「去修复」。" : ""}` }
+        case "check": return { text: `检测完成：${d.pass} 项通过，${d.fail} 项不通过。${d.fail ? "不通过项可以在会话里的结果卡上点「去修复」。" : ""}` }
         case "install": return { text: `已把「${skill.displayName}」安装到个人技能库。` }
         case "submit": return { text: d.route === "personal" ? `「${skill.displayName}」已提交到个人自用，即时生效。` : `「${skill.displayName}」已提交到企业分发，等待管理员审核。` }
         case "export": return { text: `已导出 ${d.files} 个文件到 ${d.dir}${d.packed ? `（压缩包内含 ${d.packed} 个文件）` : ""}。` }
@@ -162,7 +162,7 @@ export function devActionSkillScenario(ctx: ScenarioContext): Scenario {
       todo: 2,
       text: parsed.unsupported === "package"
         ? "技能没有独立的「构建打包」动作，打包随提交自动完成。可以直接说「提交」。"
-        : `没听出你要对技能做什么。可以试试：本地测试、云端测试、检查、安装、提交、导出、撤回、删除。`,
+        : `没听出你要对技能做什么。可以试试：本地测试、云端测试、检测、安装、提交、导出、撤回、删除。`,
       stop: true,
     })
     return { todos, steps }
@@ -173,7 +173,7 @@ export function devActionSkillScenario(ctx: ScenarioContext): Scenario {
 }
 
 /**
- * 多步请求里后一步的发起前检查：上一步（云端 / 本地测试）会把用户带进测试会话，原会话的页面随之卸载，
+ * 多步请求里后一步的发起前检测：上一步（云端 / 本地测试）会把用户带进测试会话，原会话的页面随之卸载，
  * 这时原会话里没有确认界面的承接方——确认窗口弹不出来。那就不能说「已为你打开」，如实说明并停在这里：
  * 云端测试已成功，提交要用户回到原会话再说一句才发起（不替用户决定、不悄悄补发）。
  */

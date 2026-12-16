@@ -83,7 +83,7 @@ const OPENING: Partial<Record<DevActionKind, (app: McpApp) => string>> = {
 
 /** 业务组件没有的动作 → 说明与替代做法（PRD 澄清规则最后一行） */
 const UNSUPPORTED: Record<NonNullable<ParsedDevAction["unsupported"]>, string> = {
-  check: "业务组件没有独立的「检查」动作，上传前校验会随提交 / 云端测试执行。可以直接说「提交」或「云端测一下」。",
+  check: "业务组件没有独立的「检测」动作，上传前校验会随提交 / 云端测试执行。可以直接说「提交」或「云端测一下」。",
   install: "业务组件没有「安装」动作，不安装到个人技能库。上传到测试环境（云端测试）后，制作技能时就可以使用它。",
   withdraw: "业务组件暂不支持撤回，提交后由 Console 管理员管理版本。",
   package: "会话里暂不支持构建打包，请在业务组件开发页点「构建打包」，打包后再回来发起测试或提交。",

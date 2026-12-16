@@ -8,7 +8,7 @@ import { n3KindOf, n3NameOf, type SkillFixEntry } from "@/features/skill-batch/f
  * 组件未发布：去发布 / 移除。移除动作统一叫「移除引用」（删的是技能里的引用，不是工具/组件本身）；
  * 三档统一「先补齐依赖、后改技能」：提交校验是保障技能可用，缺依赖先修环境，
  * 移除是破坏性变更、仅在用户明确不再需要时兜底；暂不处理用「跳过」，不设「保留」选项；
- * 选「补齐依赖 / 去发布组件」要等依赖真补齐后重检才通过，暂不改写检查结论。
+ * 选「补齐依赖 / 去发布组件」要等依赖真补齐后重检才通过，暂不改写检测结论。
  */
 export function skillFixScenario(entries: SkillFixEntry[]): Scenario {
   const fixGroups = entries
@@ -30,7 +30,7 @@ export function skillFixScenario(entries: SkillFixEntry[]): Scenario {
   const resolveResource = (answers: string[][]) => {
     n3Items.forEach((entry, index) => {
       // 用户已确认改技能的（更换/移除引用）不再算不通过；
-      // 补齐依赖 / 去发布组件是环境侧动作，依赖补齐前重检仍应拦截，暂不改写检查结论
+      // 补齐依赖 / 去发布组件是环境侧动作，依赖补齐前重检仍应拦截，暂不改写检测结论
       const choice = answers[index]?.[0]
       if (!["移除引用", "更换工具"].includes(choice ?? "")) return
       devStore.skills = devStore.skills.map((s) =>
@@ -85,7 +85,7 @@ export function skillFixScenario(entries: SkillFixEntry[]): Scenario {
     const warnList = warnGroups.map((g) => `${g.name}\n${g.items.map((item) => `• [${item.checkId}] ${item.reason}`).join("\n")}`).join("\n")
     steps.push({
       todo: 0,
-      reasoning: "逐项核对检查报告，定位每个失败项对应的 SKILL.md 段落与脚本",
+      reasoning: "逐项核对检测报告，定位每个失败项对应的 SKILL.md 段落与脚本",
       text:
         fixGroups.length > 0
           ? `收到，开始修复 ${fixN} 个规范/安全问题：\n${list}`
@@ -112,7 +112,7 @@ export function skillFixScenario(entries: SkillFixEntry[]): Scenario {
   if (n3Items.length > 0) {
     steps.push({
       todo: fixGroups.length > 0 ? 1 : 0,
-      text: fixGroups.length > 0 ? "规范/安全类问题已修复。检查中遇到资源问题，需要你确认处理方式——" : "检查中遇到资源问题，需要你确认处理方式——",
+      text: fixGroups.length > 0 ? "规范/安全类问题已修复。检测中遇到资源问题，需要你确认处理方式——" : "检测中遇到资源问题，需要你确认处理方式——",
       question: n3Items.map((x) =>
         n3KindOf(x.item) === "unpublished"
           ? {
@@ -150,7 +150,7 @@ export function skillFixScenario(entries: SkillFixEntry[]): Scenario {
 
   return {
     todos: [
-      ...(fixGroups.length > 0 ? ["修复规范/安全检查问题"] : warnGroups.length > 0 ? ["处理提示项（不阻断提交）"] : []),
+      ...(fixGroups.length > 0 ? ["修复规范/安全检测问题"] : warnGroups.length > 0 ? ["处理提示项（不阻断提交）"] : []),
       ...(n3Items.length > 0 ? ["确认资源处理方式"] : []),
       "引导重新提交",
     ],

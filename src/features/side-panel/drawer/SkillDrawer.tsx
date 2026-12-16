@@ -6,7 +6,7 @@ import { EvaluationTabLabel } from "@/features/evaluation/EvaluationTabLabel"
 import { ObjectEvaluationReport } from "@/features/evaluation/ObjectEvaluationReport"
 import { useEffect, useMemo, useState, type CSSProperties } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { BrandButton, ConfirmDialog, DropdownMenu, Empty, Icon, IconButton, Markdown, SegmentedControl, showToast, useDialog } from "@/ui"
+import { BrandButton, ConfirmDialog, DropdownMenu, Icon, IconButton, Markdown, SegmentedControl, showToast, useDialog } from "@/ui"
 import { useLocaleStore, useT } from "@/i18n"
 import { useSync } from "@/stores/sync"
 import type { Skill } from "@/mock/fixtures/dev"
@@ -15,13 +15,15 @@ import { sleep } from "@/mock/latency"
 import { consoleScopeService, skillService } from "@/services"
 import { isFirstSubmission } from "@/features/skill-publish-scope/SkillPublishScopeDialog"
 import { testBlockOf, useEnvScenario } from "@/features/env-source/env-scenario"
-import { SkillHeader, securityOf } from "@/features/skill-detail/SkillHeader"
+import { SkillHeader, securityFromRisk } from "@/features/skill-detail/SkillHeader"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { BatchDialog } from "@/features/skill-batch/BatchDialog"
-import { ValidationReport } from "@/features/skill-detail/CheckGroup"
+import { CheckTab } from "@/features/skill-detail/CheckTab"
 import { OverviewTab } from "@/features/skill-detail/OverviewTab"
 import { RelatedToolsTab } from "@/features/skill-detail/RelatedToolsTab"
-import { validationOf } from "@/features/skill-detail/validation"
+import { useStartFixSessions } from "@/features/dev-page/use-fix-sessions"
+import { fixItemOf } from "@/features/skill-batch/fix-prompt"
+import { conclusionOf } from "@/mock/fixtures/inspection-report"
 
 type Tab = "overview" | "preview" | "tools" | "check" | "evaluation"
 
@@ -33,8 +35,8 @@ const Spinner = () => (
 /**
  * 技能产物抽屉：点会话里的技能卡片、或从技能开发页点「编辑」时打开。头部与技能详情弹窗共用 SkillHeader：
  * - 标题行：「技能产物」；右侧「撤回」（审核中才有）/「测试 ▾」（本地测试、云端测试）/「提交」
- * - 技能头部：图标 + 名称 + 企业状态标签 + 云标记 + 副标题，下方四格元数据卡（开发者 / 安全检测 / 更新时间 / 版本）
- * - 页签：概述 / 预览（SKILL.md）/ 关联工具 / 检查（校验报告，6 组检查项）/ 评测
+ * - 技能头部：图标 + 名称 + 企业状态标签 + 云标记 + 副标题，下方四格元数据卡（开发者 / 检测结论 / 更新时间 / 版本）
+ * - 页签：概述 / 预览（SKILL.md）/ 关联工具 / 检测（与技能详情弹窗同一份：结论 + 得分 + 未通过项 + 报告原文）/ 评测
  * working：会话里模型还在输出时按钮不可用。
  */
 export function SkillDrawer(props: { id: string; working: boolean }) {
@@ -54,7 +56,11 @@ export function SkillDrawer(props: { id: string; working: boolean }) {
   const skill = query.data
   const detail = useMemo(() => (skill ? skillDetailOf(skill) : undefined), [skill])
   const projectName = useSync((s) => s.projects.find((x) => x.id === skill?.projectId)?.name)
-  const report = useMemo(() => (skill ? validationOf(skill, locale) : []), [skill, locale])
+  const conclusion = useMemo(() => (skill ? conclusionOf(skill, locale) : null), [skill, locale])
+  const startFixSessions = useStartFixSessions()
+  // 未检测过时是空态，点过「开始检测」后按已检测展示；其余情况与技能详情弹窗同源（conclusionOf）
+  const [rechecked, setRechecked] = useState(false)
+  const checked = rechecked || (conclusion?.state ?? "none") !== "none"
   if (!skill || !detail) return null
   const locked = props.working || !!busy
 
@@ -155,7 +161,7 @@ export function SkillDrawer(props: { id: string; working: boolean }) {
         </div>
       </div>
 
-      <SkillHeader skill={skill} detail={detail} security={securityOf(!!skill.inspect, report, t)} className="px-6 pb-4" />
+      <SkillHeader skill={skill} detail={detail} security={securityFromRisk(conclusion?.state ?? "none", t)} className="px-6 pb-4" />
 
       <div
         className="light-segmented flex items-center px-6 h-10 shrink-0"
@@ -183,14 +189,16 @@ export function SkillDrawer(props: { id: string; working: boolean }) {
           </div>
         )}
         {tab === "tools" && <RelatedToolsTab tools={detail.tools} projectName={projectName} />}
-        {tab === "check" &&
-          (report.length === 0 ? (
-            <Empty description={t("kcode.skillPreview.check.empty")} />
-          ) : (
-            <div className="px-6">
-              <ValidationReport groups={report} />
-            </div>
-          ))}
+        {tab === "check" && conclusion && (
+          <CheckTab
+            view={conclusion.view}
+            state={conclusion.state}
+            checked={checked}
+            onChecked={() => setRechecked(true)}
+            onFixPrompt={(brief) => void startFixSessions([{ skill, items: [fixItemOf(brief)] }])}
+            onFixAll={(items) => void startFixSessions([{ skill, items }])}
+          />
+        )}
       </div>
     </div>
   )

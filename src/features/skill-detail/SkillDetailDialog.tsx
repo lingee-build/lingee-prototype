@@ -9,19 +9,20 @@ import { useSync } from "@/stores/sync"
 import type { Skill } from "@/mock/fixtures/dev"
 import { skillDetailOf } from "@/mock/fixtures/skill-detail"
 import { CheckTab } from "./CheckTab"
-import { SkillHeader, securityOf } from "./SkillHeader"
-import { validationOf, type ValidationRule } from "./validation"
+import { SkillHeader, securityFromRisk } from "./SkillHeader"
+import { conclusionOf, type FixBrief } from "@/mock/fixtures/inspection-report"
+import type { SkillFixItem } from "@/features/skill-batch/fix-prompt"
 import { OverviewTab } from "./OverviewTab"
 import { RelatedToolsTab } from "./RelatedToolsTab"
 
 type DetailTab = "overview" | "preview" | "tools" | "check" | "evaluation"
 
 /**
- * 技能详情弹窗：标题栏 + 技能头部（SkillHeader：名称 / 状态 / 元数据卡，右侧「编辑」）+ 页签（概述 / 预览 / 检查）。
- * 检查页签里点某条规则的「去修复」，会关掉弹窗并进修复会话（与提交向导的去修复同机制，见 SkillDevPage）。
+ * 技能详情弹窗：标题栏 + 技能头部（SkillHeader：名称 / 状态 / 元数据卡，右侧「编辑」）+ 页签（概述 / 预览 / 检测）。
+ * 检测页签里点某条规则的「去修复」，会关掉弹窗并进修复会话（与提交向导的去修复同机制，见 SkillDevPage）。
  * 结构对齐原工程 pages/host-modal/skill-detail.tsx。
  */
-export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab; onEdit: () => void; onSubmit?: () => void; onFix: (ruleId: string, message: string, severity?: ValidationRule["severity"]) => void; /** 检查不通过时工具栏整单「去修复」：带全部失败明细与提示项（fix-prompt 按 status 分层） */ onFixAll?: (items: Array<{ checkId: string; reason: string; status: "fail" | "warn" }>) => void }) {
+export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab; onEdit: () => void; onSubmit?: () => void; onFix: (brief: FixBrief) => void; /** 检查不通过时工具栏整单「去修复」：带全部失败明细与提示项（fix-prompt 按 status 分层） */ onFixAll?: (items: SkillFixItem[]) => void }) {
   const t = useT()
   const dialog = useDialog()
   const navigate = useNavigate()
@@ -29,10 +30,10 @@ export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab;
   const detail = useMemo(() => skillDetailOf(skill), [skill])
   const projectName = useSync((s) => s.projects.find((x) => x.id === skill.projectId)?.name)
   const [tab, setTab] = useState<DetailTab>(props.initialTab ?? "overview")
-  // 检查过的技能带着上一次的报告，没检查过的显示「未检测」
+  // 检测过的技能带着上一次的报告（平台报告 × Build 本地判定的合成视图），没检测过的显示「未检测」
   const locale = useLocaleStore((s) => s.locale)
-  const groups = useMemo(() => validationOf(skill, locale), [skill, locale])
-  const [checked, setChecked] = useState(!!skill.inspect)
+  const conclusion = useMemo(() => conclusionOf(skill, locale), [skill, locale])
+  const [checked, setChecked] = useState(() => conclusion.state !== "none")
   const submitted = skill.enterpriseStatus !== "saved"
   const rejectionReason = skill.reason ? t("ui.tile.rejectionReason", { reason: skill.reason }) : ""
 
@@ -64,7 +65,7 @@ export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab;
           <SkillHeader
             skill={skill}
             detail={detail}
-            security={securityOf(checked, groups, t)}
+            security={securityFromRisk(checked ? conclusion.state : "none", t)}
             className="px-6 pb-4"
             actions={
               <>
@@ -122,12 +123,13 @@ export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab;
             {tab === "tools" && <RelatedToolsTab tools={detail.tools} projectName={projectName} />}
             {tab === "check" && (
               <CheckTab
-                groups={groups}
+                view={conclusion.view}
+                state={conclusion.state}
                 checked={checked}
                 onChecked={() => setChecked(true)}
-                onFixPrompt={(ruleId, message, severity) => {
+                onFixPrompt={(brief) => {
                   dialog.close()
-                  props.onFix(ruleId, message, severity)
+                  props.onFix(brief)
                 }}
                 onFixAll={(items) => {
                   dialog.close()

@@ -19,7 +19,7 @@ export function DevActionCard(props: { part: DevActionCardPart }) {
   const t = useT()
   const { part } = props
   return (
-    <div data-component="dev-action-card" className="my-2 flex w-full max-w-[560px] flex-col gap-3 rounded-[16px] border border-[var(--border-weak-base)] bg-[var(--surface-raised-base,#fff)] p-4">
+    <div data-component="dev-action-card" className="my-2 flex w-full flex-col gap-3 rounded-[16px] border border-[var(--border-weak-base)] bg-[var(--surface-raised-base,#fff)] p-4">
       <div className="flex items-start justify-between gap-2">
         <span className="text-[14px] font-semibold leading-[22px] text-text-strong">
           {t(`proto.devCard.title.${part.action}`, { name: part.name })}

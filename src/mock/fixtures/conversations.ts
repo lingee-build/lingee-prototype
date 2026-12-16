@@ -242,7 +242,7 @@ export const conversations: Record<string, Message[]> = {
 
 ## 待完善
 
-校验报告里有 3 项未通过：正文引用的 \`references/leave-policy.md\` 还没创建、缺少跨年假期的处理说明、description 超长。点卡片在「检查」页签可以看到明细。`,
+校验报告里有 3 项未通过：正文引用的 \`references/leave-policy.md\` 还没创建、缺少跨年假期的处理说明、description 超长。点卡片在「检测」页签可以看到明细。`,
       card: skillCard("leave-request", "办理请假申请"),
     },
   ]),

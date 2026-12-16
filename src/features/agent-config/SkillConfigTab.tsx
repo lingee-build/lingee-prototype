@@ -64,7 +64,7 @@ export function SkillConfigTab(props: TabProps & { projectId: string }) {
       const draft = t("kcode.skillDev.edit.draft", { name: skill.displayName })
       void editSession({ title: draft.replace(/[:：]\s*$/, ""), draft: `/kingdee-skill-creator ${draft}${extra}`, projectId: skill.projectId, target: { kdskill: skill.id } })
     }
-    dialog.show(() => <SkillDetailDialog skill={skill} onEdit={() => editDraft()} onFix={(prompt) => editDraft(prompt)} />)
+    dialog.show(() => <SkillDetailDialog skill={skill} onEdit={() => editDraft()} onFix={(brief) => editDraft(` 检测未通过：${brief.name}（${brief.origin}）${brief.suggestion ? `。建议：${brief.suggestion}` : ""}`)} />)
   }
 
   return (

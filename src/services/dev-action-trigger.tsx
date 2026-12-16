@@ -24,8 +24,8 @@ import { mcpAppService, skillService } from "@/services/dev"
 import { sleep } from "@/mock/latency"
 import { patchDevActionCard, pushDevActionCard } from "@/mock/stream-engine"
 import type { DevActionCardData, DevActionCardPart, DevCardAction, DevCardState } from "@/mock/types"
-import { CHECK_ORDER, SUBMIT_ORDER, emptyCheckItems, presetCheckResults, type CheckItemKey, type CheckResult } from "@/mock/fixtures/skill-check"
-import { n3KindOf } from "@/features/skill-batch/fix-prompt"
+import { verdictOf } from "@/mock/fixtures/inspection-report"
+import { useLocaleStore } from "@/i18n"
 import type { McpApp, Skill, SkillScope } from "@/mock/fixtures/dev"
 import type { DevActionResult } from "@/mock/dev-action"
 import { CONFIRM_ACTIONS } from "@/mock/dev-action"
@@ -35,7 +35,7 @@ export type SkillConfirmAction = "check" | "install" | "submit" | "export" | "wi
 /** 业务组件里需要确认界面的动作（PRD《会话方式发起-业务组件》§3） */
 export type McpAppConfirmAction = "submit" | "export" | "delete"
 
-/** 「去修复」带出的明细：技能是检查项；业务组件是上传前校验的未通过项 */
+/** 「去修复」带出的明细：技能是检测项；业务组件是上传前校验的未通过项 */
 export interface FixEntry {
   kind: "skill" | "mcpapp"
   id: string
@@ -113,7 +113,7 @@ function newChain(options: TriggerOptions): Chain {
 /**
  * 结算：只回传一次。
  * 结算时本链的界面还开着 → 顺手关窗。ConfirmDialog 的取消会自己关，但选目录等自定义界面的取消只回调不关窗；
- * 不在这里关，就会出现「会话里已说已取消、窗口还留着」。执行中的链不关（检查结果页、删除向导汇总页要留给用户看）。
+ * 不在这里关，就会出现「会话里已说已取消、窗口还留着」。执行中的链不关（检测结果页、删除向导汇总页要留给用户看）。
  */
 function settle(chain: Chain, result: DevActionResult, options: { keepLayer?: boolean } = {}) {
   if (chain.settled) return
@@ -122,11 +122,11 @@ function settle(chain: Chain, result: DevActionResult, options: { keepLayer?: bo
   const ownLayer = chain.layer
   chain.layer = undefined
   chain.pendingLayer = undefined
-  // keepLayer：结论已回传，但界面要留给用户看（如检查结果页），由用户自己关；关窗回调里看到链已结算，不会再回传。
+  // keepLayer：结论已回传，但界面要留给用户看（如检测结果页），由用户自己关；关窗回调里看到链已结算，不会再回传。
   // 这种界面在用户眼里仍是「还没处理完的窗口」：不清 current，期间再发起动作会被 devConfirmPending() 如实拦下，
   // 不顶掉它（PRD：界面一直开着、不重复弹；上一个确认界面关闭后才处理下一个）。关窗时由 layerClosed 清掉。
   if (current === chain && !options.keepLayer) current = undefined
-  // keepLayer：结论已回传，但界面要留给用户看（如检查结果页），由用户自己关；关窗回调里看到链已结算，不会再回传
+  // keepLayer：结论已回传，但界面要留给用户看（如检测结果页），由用户自己关；关窗回调里看到链已结算，不会再回传
   const closeOwnLayer = !options.keepLayer && !chain.hasTask && ownLayer !== undefined && shownLayer === ownLayer
   chain.options.onResult?.(result)
   if (result.status === "success") chain.options.onChanged?.()
@@ -193,7 +193,7 @@ function layerClosed(chain: Chain, layer: Layer) {
 const busyMap = new Map<string, string>()
 
 /** 「进行中」的互斥口径：与 McpAppBusy 的置灰规则一致——上传 / 测试 / 提交 / 导出进行中时，其它动作都不能再发起 */
-const BUSY_LABEL: Record<string, string> = { test: "上传", localTest: "本地测试", submit: "提交", export: "导出", check: "检查", install: "安装", withdraw: "撤回", delete: "删除" }
+const BUSY_LABEL: Record<string, string> = { test: "上传", localTest: "本地测试", submit: "提交", export: "导出", check: "检测", install: "安装", withdraw: "撤回", delete: "删除" }
 
 function busyKey(kind: string, id: string) {
   return `${kind}:${id}`
@@ -216,12 +216,12 @@ function releaseBusy(chain: Chain) {
  * 如实告知先处理它（PRD：界面一直开着、不重复弹；多步请求「上一个确认界面关闭后才处理下一个」）。
  */
 export function devConfirmPending(): boolean {
-  // 留给用户看的界面（检查结果页等）结算后 current 仍保留到关窗：这类界面也算「还没处理」
+  // 留给用户看的界面（检测结果页等）结算后 current 仍保留到关窗：这类界面也算「还没处理」
   return current !== undefined
 }
 
 /**
- * 该对象此刻是否有动作正在进行中；有则返回原因（给会话的前置检查用）。
+ * 该对象此刻是否有动作正在进行中；有则返回原因（给会话的前置检测用）。
  * 进行中的动作自己不算（如云端测试 → 提交的多步请求里，上一步已结算，不会自挡）。
  */
 export function devObjectBusyReason(kind: "skill" | "mcpapp", id: string): string | undefined {
@@ -365,7 +365,7 @@ export function openSkillConfirm(skill: Skill, action: SkillConfirmAction, optio
   }
 }
 
-/** 检查：「检查技能」向导，打开即开始检查（跳过选择步）。进入结果页即回传结论；不通过可点「去修复」 */
+/** 检测：「检测技能」向导，打开即开始检测（跳过选择步）。进入结果页即回传结论；不通过可点「去修复」 */
 function checkFlow(chain: Chain, skill: Skill) {
   let reported = false
   show(() => (
@@ -439,12 +439,12 @@ function skillSubmitWizard(chain: Chain, skill: Skill, route: "enterprise" | "pe
         endExecuting(chain)
         settle(chain, { status: "cancelled" })
       }}
-      // 检查不通过、没有任何可提交的：提交不会发起。结论先带回会话（列出不通过项），结果页留给用户看、可点「去修复」
+      // 检测不通过、没有任何可提交的：提交不会发起。结论先带回会话（列出不通过项），结果页留给用户看、可点「去修复」
       onCheckFinished={(summary) => {
         if (blockedReported || chain.settled || summary.fail === 0) return
         blockedReported = true
         const reasons = summary.reasons.filter(Boolean)
-        settle(chain, { status: "failed", reason: `检查未通过，本次没有提交。${reasons.join("；")}`, detail: { pass: summary.pass, fail: summary.fail } }, { keepLayer: true })
+        settle(chain, { status: "failed", reason: `检测未通过，本次没有提交。${reasons.join("；")}`, detail: { pass: summary.pass, fail: summary.fail } }, { keepLayer: true })
       }}
       onSubmitted={(skills, submittedRoute, scopes) => {
         if (chain.settled || !skills.some((x) => x.id === skill.id)) return
@@ -456,7 +456,7 @@ function skillSubmitWizard(chain: Chain, skill: Skill, route: "enterprise" | "pe
       }}
       onGoFix={(entries) => {
         const go = () => chain.options.onGoFix?.(toFixEntries(entries))
-        // 检查不通过的结论已经回传过：这里只负责转去修复会话
+        // 检测不通过的结论已经回传过：这里只负责转去修复会话
         if (chain.settled) return go()
         settle(chain, { status: "transfer" })
         go()
@@ -522,7 +522,7 @@ function deleteFlow(chain: Chain, skill: Skill) {
 
 /* ───────────────────────── 会话内确认卡（PRD v0.8 §5） ─────────────────────────
  * 从会话发起的技能动作不再弹开发页确认界面：程序按票据在发起动作的那一轮消息里推一张卡——
- * 检查不确认、直接执行（结果卡）；其余五个动作先在卡上确认再执行（确认卡）。
+ * 检测不确认、直接执行（结果卡）；其余五个动作先在卡上确认再执行（确认卡）。
  * 卡片状态都落在卡 part 的 data 里（纯 JSON），由这里的流程增量更新；卡上的按钮 / 勾选
  * 经 devCardAction 按 partId 分发回对应流程。流程结算后卡定格：只有「去修复」还能点。
  */
@@ -546,7 +546,7 @@ function freezeCard(partId: string, onGoFix?: () => void) {
   cardFlows.set(partId, { onAction: (kind) => { if (kind === "goFix") onGoFix?.() } })
 }
 
-/** 检查结论：与批量向导同口径——reasons 只收 fail（拦截提交），「去修复」条目含 warn */
+/** 检测结论：与批量向导同口径——reasons 只收 fail（拦截提交），「去修复」条目含 warn */
 interface CardCheckSummary {
   pass: number
   fail: number
@@ -554,32 +554,24 @@ interface CardCheckSummary {
   fixEntries: FixEntry["items"]
 }
 
-/** 检查执行器（卡流用，非 React）：逐项推进并回报进度；提交模式含 Console 实时资源检查（个人通道放行个人源工具） */
+/** 检测执行器（卡流用，非 React）：逐项推进并回报进度；提交模式含 Console 实时资源检测（个人通道放行个人源工具） */
 async function runCardCheck(skill: Skill, mode: "check" | "submit", route: "enterprise" | "personal", onProgress?: (progress: number) => void): Promise<CardCheckSummary> {
-  const PASS = { status: "pass" as const }
-  const items = emptyCheckItems()
-  const total = CHECK_ORDER.length + (mode === "submit" ? 1 : 0)
+  // 判定与检测页签、卡片检测、提交弹窗同一份：不在卡流里另算一套
+  const verdict = verdictOf(skill, useLocaleStore.getState().locale, { personalRoute: route === "personal" || !!skill.n3Resolved })
+  const total = verdict.groups.length
   let done = 0
-  for (const key of CHECK_ORDER) {
+  for (let i = 0; i < total; i++) {
     await sleep(90 + Math.random() * 120)
-    items[key] = presetCheckResults[skill.id]?.[key] ?? PASS
     onProgress?.(Math.round((++done / total) * 100))
   }
   await sleep(300)
-  if (mode === "submit") {
-    const result = skill.n3Resolved ? PASS : presetCheckResults[skill.id]?.N3 ?? PASS
-    // 个人自用通道的目标环境含个人源：个人源工具直接可用，不报不通过（与批量向导同一口径）
-    if (!(route === "personal" && result.status === "fail" && n3KindOf(result) === "personal")) items.N3 = result
-    onProgress?.(100)
-  }
-  const reasons: string[] = []
-  const fixEntries: FixEntry["items"] = []
-  for (const key of SUBMIT_ORDER) {
-    const result = items[key]
-    if (!result || (result.status !== "fail" && result.status !== "warn")) continue
-    if (result.status === "fail") reasons.push(result.reason ?? key)
-    fixEntries.push({ checkId: key, reason: result.reason, detail: result.detail, status: result.status })
-  }
+  const reasons = verdict.failed.filter((x) => x.level === "block").map((x) => (x.msg ? `${x.name}：${x.msg}` : x.name))
+  const fixEntries: FixEntry["items"] = verdict.failed.map((x) => ({
+    checkId: x.id,
+    reason: x.msg ? `${x.name}：${x.msg}` : x.name,
+    detail: x.fix,
+    status: x.level === "block" ? ("fail" as const) : ("warn" as const),
+  }))
   return { pass: reasons.length > 0 ? 0 : 1, fail: reasons.length > 0 ? 1 : 0, reasons, fixEntries }
 }
 
@@ -603,7 +595,7 @@ function skillCardFlow(chain: Chain, skill: Skill, action: SkillConfirmAction, t
   }
 }
 
-/** 检查（会话卡）：不确认、直接执行；进度与结论写在结果卡上，不通过时卡上可点「去修复」 */
+/** 检测（会话卡）：不确认、直接执行；进度与结论写在结果卡上，不通过时卡上可点「去修复」 */
 function checkCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPush) {
   const partId = push({ action: "check", state: "executing", name: skill.displayName, code: skill.name, data: { progress: 0 } })
   if (!partId) return
@@ -654,7 +646,7 @@ function installCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardP
   })
 }
 
-/** 提交（会话卡）：选路径 →（企业且首次提交）选发布范围 → 检查 → 确认 → 提交 */
+/** 提交（会话卡）：选路径 →（企业且首次提交）选发布范围 → 检测 → 确认 → 提交 */
 function submitCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPush) {
   const first = isFirstSubmission(skill)
   const partId = push({ action: "submit", state: "pending", name: skill.displayName, code: skill.name, data: { step: "route", first, scope: { mall: true, build: false } } })
@@ -677,14 +669,14 @@ function submitCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPu
       checked = summary
       const data: DevActionCardData = { step: "confirm", pass: summary.pass, fail: summary.fail, reasons: summary.reasons, fixEntries: summary.fixEntries }
       if (summary.fail > 0) {
-        // 检查不通过：结论带回会话（列出不通过项），卡留在原地、可点「去修复」（与旧向导结果页同一口径）
+        // 检测不通过：结论带回会话（列出不通过项），卡留在原地、可点「去修复」（与旧向导结果页同一口径）
         patchDevActionCard(ticket, partId, { state: "failed", data })
         freezeCard(partId, goFix)
         endExecuting(chain)
-        settle(chain, { status: "failed", reason: `检查未通过，本次没有提交。${summary.reasons.join("；")}`, detail: { pass: summary.pass, fail: summary.fail } })
+        settle(chain, { status: "failed", reason: `检测未通过，本次没有提交。${summary.reasons.join("；")}`, detail: { pass: summary.pass, fail: summary.fail } })
         return
       }
-      // 检查通过：回到确认步等用户点「提交」——等待标记如实改回「等待确认」
+      // 检测通过：回到确认步等用户点「提交」——等待标记如实改回「等待确认」
       endExecuting(chain)
       chain.options.onLayerShown?.()
       patchDevActionCard(ticket, partId, { state: "pending", data })
@@ -695,7 +687,7 @@ function submitCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPu
       if (chain.settled) return
       if (kind === "cancel") return cancel()
       if (kind === "goFix") {
-        // 检查不通过时可能已结算过（failed）：settle 只回传一次，这里只负责转去修复
+        // 检测不通过时可能已结算过（failed）：settle 只回传一次，这里只负责转去修复
         settle(chain, { status: "transfer" })
         patchDevActionCard(ticket, partId, { state: "done", data: { note: t("proto.devCard.transferred") } })
         freezeCard(partId)
@@ -709,7 +701,7 @@ function submitCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPu
       }
       if (kind === "next") {
         if (!route) return
-        // 企业通道且首次提交：先选发布范围；个人自用 / 非首次提交直接开始检查
+        // 企业通道且首次提交：先选发布范围；个人自用 / 非首次提交直接开始检测
         if (route === "enterprise" && first) patchDevActionCard(ticket, partId, { data: { step: "scope" } })
         else startCheck()
         return

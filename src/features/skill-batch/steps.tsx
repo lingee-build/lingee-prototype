@@ -4,15 +4,33 @@ import type { Skill, SkillScope } from "@/mock/fixtures/dev"
 import { CurrentScope, SCOPE_HINT_FIRST, ScopeChecks, isFirstSubmission } from "@/features/skill-publish-scope/SkillPublishScopeDialog"
 import { channelStatusOf, submitKindOf, type SubmitKind } from "@/features/skill-publish-scope/channel-status"
 import { cx } from "@/lib/cx"
-import { useT } from "@/i18n"
-import { CHECK_CATEGORIES, SUBMIT_CATEGORIES } from "@/mock/fixtures/skill-check"
+import { useLocaleStore, useT } from "@/i18n"
 import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
 import { skillDetailOf } from "@/mock/fixtures/skill-detail"
 import { ReleaseBackupHint } from "@/features/release-backup/ReleaseBackupDialog"
+import { conclusionOf, type InspectionScenario } from "@/mock/fixtures/inspection-report"
 import { BATCH_MAX, type BatchItem, type BatchMode, type BatchRoute, type BatchRun } from "./use-batch-run"
 
 export const LIST_BOX = "max-h-[220px] min-h-0 overflow-y-auto rounded-[10px] border border-[var(--border-weak-base)]"
-const hasWarn = (item: BatchItem) => Object.values(item.checkItems).some((x) => x.status === "warn")
+const hasWarn = (item: BatchItem) => item.failed.some((x) => x.level === "warn")
+
+/** 选择步行内副标题：检测结论的文案与颜色（与技能头部、检测页签同一套结论） */
+const CONCLUSION_LABEL: Record<InspectionScenario, string> = {
+  fail: "kcode.skillDev.inspect.fail",
+  incomplete: "kcode.skillDev.inspect.incomplete",
+  none: "kcode.skillDev.batch.dialog.inspectNone",
+  passWarn: "kcode.skillDev.inspect.passWarn",
+  pass: "kcode.skillDev.inspect.pass",
+}
+const CONCLUSION_TONE: Record<InspectionScenario, string> = {
+  fail: "text-[#dc2626]",
+  incomplete: "text-[var(--neutral-500)]",
+  none: "text-text-weak",
+  passWarn: "text-[#a16207]",
+  pass: "text-[#16a34a]",
+}
+/** 检模式的排序：不通过 → 未完成 / 未检测 → 通过 */
+const CONCLUSION_RANK: Record<InspectionScenario, number> = { fail: 0, incomplete: 1, none: 1, passWarn: 2, pass: 2 }
 
 interface StepProps {
   run: BatchRun
@@ -21,12 +39,12 @@ interface StepProps {
 }
 
 /** 进度条头部：左边是当前在做什么，右边是百分比 */
-export function ProgressHeader(props: { label: string; value: number }) {
+export function ProgressHeader(props: { label: string; value: number; right?: string }) {
   return (
     <div className="mb-3 shrink-0">
       <div className="flex items-center justify-between text-[13px] mb-1">
         <span className="text-text-base">{props.label}</span>
-        <span className="text-[var(--neutral-500)]">{props.value}%</span>
+        <span className="text-[var(--neutral-500)]">{props.right ?? `${props.value}%`}</span>
       </div>
       <div className="h-1.5 rounded-full bg-[var(--neutral-130)] overflow-hidden">
         <div className="h-full bg-[var(--primary-500)] transition-all" style={{ width: `${props.value}%` }} />
@@ -84,6 +102,7 @@ export interface ScopePicker {
 
 export function SelectStep({ run, mode, route, scopePicker }: StepProps & { scopePicker?: ScopePicker }) {
   const t = useT()
+  const locale = useLocaleStore((s) => s.locale)
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const groupItems = (kind: SubmitKind) => run.items.filter((x) => submitKindOf(x.skill, route) === kind).sort(byChannelStatus(route))
   const toggleClosed = (key: string) => setClosed((cur) => ({ ...cur, [key]: !cur[key] }))
@@ -91,6 +110,7 @@ export function SelectStep({ run, mode, route, scopePicker }: StepProps & { scop
   /** 单行：勾选框 + 图标 + 名称 + 所选通道的状态行（版本状态 + 比对结论）；首提组不显示状态行——组头「首次提交」已说明 */
   const rowOf = (item: BatchItem) => {
     const status = channelStatusOf(item.skill, route)
+    const state = conclusionOf(item.skill, locale).state
     return (
       <label
         className="flex items-center gap-2.5 px-3.5 py-[9px] transition-colors cursor-pointer hover:bg-[color-mix(in_srgb,var(--primary-600)_10%,transparent)]"
@@ -112,14 +132,7 @@ export function SelectStep({ run, mode, route, scopePicker }: StepProps & { scop
             </span>
           )}
           {mode === "check" && (
-            <span
-              className={cx(
-                "text-[11px] leading-[16px] truncate",
-                item.skill.inspect === "pass" ? "text-[#16a34a]" : item.skill.inspect === "fail" ? "text-[#dc2626]" : "text-text-weak",
-              )}
-            >
-              {item.skill.inspect ? t(`kcode.skillDev.inspect.${item.skill.inspect}`) : t("kcode.skillDev.batch.dialog.inspectNone")}
-            </span>
+            <span className={cx("text-[11px] leading-[16px] truncate", CONCLUSION_TONE[state])}>{t(CONCLUSION_LABEL[state])}</span>
           )}
         </div>
         {scopePicker && (
@@ -166,9 +179,9 @@ export function SelectStep({ run, mode, route, scopePicker }: StepProps & { scop
               )
             })
         ) : (
-          // 检模式不分组：按上次检查状态排序（不通过 → 未检查 → 通过），状态由行内副标题着色说明——组头对检查场景没有提交组头那样的去向信息，纯排序更紧凑
+          // 检模式不分组：按上次检测状态排序（不通过 → 未检测 → 通过），状态由行内副标题着色说明——组头对检测场景没有提交组头那样的去向信息，纯排序更紧凑
           run.items
-            .map((item) => ({ item, rank: item.skill.inspect === "fail" ? 0 : item.skill.inspect === "pass" ? 2 : 1 }))
+            .map((item) => ({ item, rank: CONCLUSION_RANK[conclusionOf(item.skill, locale).state] }))
             .sort((a, b) => a.rank - b.rank)
             .map(({ item }) => (
               <div key={item.skill.id} className="border-b border-[var(--border-weak-base)] last:border-b-0">
@@ -278,71 +291,39 @@ export function DeleteConfirmStep({ run }: StepProps) {
   )
 }
 
-/** 第 2 步：检查中。按技能分组、可折叠，检查项逐条出结果——提交模式含资源存在性（Console 开放接口（Mcphub）实时），独立检查只跑规范/安全 */
-export function CheckingStep({ run, mode }: StepProps) {
+/** 第 2 步：检测中。一行一个技能，状态只有 待检测 / 检测中 / 检测通过 / 检测不通过——分组是分类，不做逐项打勾 */
+export function CheckingStep({ run }: StepProps) {
   const t = useT()
-  const label = run.running ? `${run.running.skill.displayName} · ${t("kcode.skillDev.batch.dialog.checkRunning")}` : t("kcode.skillDev.batch.dialog.checking")
-  const summaryOf = (item: BatchItem) => {
-    if (item.status === "running") return { text: t("kcode.skillDev.batch.dialog.checkRunning"), color: "text-[#495DFF]" }
+  const total = run.scoped.length
+  const done = run.scoped.filter((x) => x.status === "pass" || x.status === "fail").length
+  const statusOf = (item: BatchItem) => {
+    if (item.status === "running") return { text: t("kcode.skillDev.batch.dialog.checkRunning"), color: "text-[#495DFF]", loading: true }
     if (item.status === "pass")
       return hasWarn(item)
-        ? { text: t("kcode.skillDev.batch.dialog.checkPassedWithWarn"), color: "text-[#a16207]" }
-        : { text: t("kcode.skillDev.batch.dialog.checkPassed"), color: "text-[#16a34a]" }
-    if (item.status === "fail") return { text: t("kcode.skillDev.batch.dialog.checkFailed"), color: "text-[#dc2626]" }
-    return { text: t("kcode.skillDev.batch.dialog.checkWaiting"), color: "text-text-weak" }
+        ? { text: t("kcode.skillDev.batch.dialog.checkPassedWithWarn"), color: "text-[#a16207]", loading: false }
+        : { text: t("kcode.skillDev.batch.dialog.checkPassed"), color: "text-[#16a34a]", loading: false }
+    if (item.status === "fail") return { text: t("kcode.skillDev.batch.dialog.checkFailed"), color: "text-[#dc2626]", loading: false }
+    return { text: t("kcode.skillDev.batch.dialog.checkWaiting"), color: "text-text-weak", loading: false }
   }
 
   return (
     <>
-      <ProgressHeader label={label} value={run.progress} />
+      <ProgressHeader
+        label={t("kcode.skillDev.batch.dialog.checkHead")}
+        value={run.progress}
+        right={t("kcode.skillDev.batch.dialog.checkProgress", { done, total })}
+      />
       <div className={LIST_BOX}>
         {run.scoped.map((item) => {
-          const summary = summaryOf(item)
+          const status = statusOf(item)
           return (
-            <div key={item.skill.id} className="border-b border-[var(--border-weak-base)] last:border-b-0">
-              <div className="flex items-center gap-2 px-3.5 py-2 cursor-pointer select-none bg-[color-mix(in_srgb,var(--primary-600)_10%,transparent)]" onClick={() => run.toggleExpanded(item.skill.id)}>
-                <Icon
-                  name="chevron-right"
-                  size="small"
-                  className="size-3 text-text-weak shrink-0 transition-transform"
-                  style={{ transform: item.expanded ? "rotate(90deg)" : "rotate(0deg)" }}
-                />
-                <DynamicSkillIcon name={item.skill.displayName} size={22} />
-                <span className="text-[12px] font-semibold text-text-strong truncate">{item.skill.displayName}</span>
-                <span className={`text-[11px] ml-auto shrink-0 ${summary.color}`}>{summary.text}</span>
-              </div>
-              {item.expanded && (
-                <div className="px-3.5 pb-2 pt-1">
-                  {(mode === "submit" ? SUBMIT_CATEGORIES : CHECK_CATEGORIES).map((category) => (
-                    <div className="mb-1.5" key={category.key}>
-                      <div className="text-[11px] font-semibold text-[#6366f1] tracking-wide py-0.5">{t(`kcode.skillDev.batch.dialog.cat.${category.key}`)}</div>
-                      {category.items.map((key) => {
-                        const result = item.checkItems[key]
-                        const soft = result.status === "warn"
-                        return (
-                          <div className="flex items-start gap-2 pl-3 py-[3px]" key={key}>
-                            <span className="size-[18px] flex items-center justify-center shrink-0 mt-[1px]">
-                              {result.status === "pending" && <span className="text-[11px] text-text-weak">○</span>}
-                              {result.status === "running" && <Icon name="loading" size="small" className="size-3 animate-spin text-[#495DFF]" />}
-                              {result.status === "pass" && <span className="text-[11px] text-[#16a34a]">✓</span>}
-                              {result.status === "fail" && <span className={cx("text-[11px]", soft ? "text-[#a16207]" : "text-[#dc2626]")}>✕</span>}
-                              {result.status === "warn" && <span className="text-[11px] text-[#a16207]">!</span>}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <div className="text-[12px] text-[var(--neutral-600)]">{t(`kcode.skillDev.batch.dialog.chk.${key}`)}</div>
-                              {(result.status === "fail" || result.status === "warn") && result.reason && (
-                                <div className={cx("text-[11px] mt-0.5 leading-snug break-all", result.status === "warn" ? "text-[#a16207]" : "text-[#dc2626]")}>
-                                  {result.reason}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  ))}
-                </div>
-              )}
+            <div key={item.skill.id} className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-[var(--border-weak-base)] last:border-b-0">
+              <DynamicSkillIcon name={item.skill.displayName} size={22} />
+              <span className="text-[12px] font-semibold text-text-strong truncate">{item.skill.displayName}</span>
+              <span className={cx("text-[11px] ml-auto shrink-0 flex items-center gap-1", status.color)}>
+                {status.loading && <Icon name="loading" size="small" className="size-3 animate-spin" />}
+                {status.text}
+              </span>
             </div>
           )
         })}
@@ -363,11 +344,17 @@ export function DecisionStep({ run, mode, route }: StepProps) {
 
   /** 不通过行（检查结果页与提交确认页共用）：置灰图标 + 名称，行下失败原因按类别分行 + 修复指引——检查模式只出规范/安全类（N3 恒 pending） */
   const failRow = (item: BatchItem) => {
-    const failed = SUBMIT_CATEGORIES.map((category) => ({
-      label: t(`kcode.skillDev.batch.dialog.cat.${category.key}`),
-      reasons: category.items.filter((key) => item.checkItems[key].status === "fail").map((key) => item.checkItems[key].reason ?? key),
-      details: category.items.filter((key) => item.checkItems[key].detail).map((key) => item.checkItems[key].detail ?? ""),
-    })).filter((x) => x.reasons.length > 0)
+    // 明细直接取判定结果（与检测页签同一份），不再从阶段状态反推
+    const failed = Array.from(new Set(item.failed.map((x) => x.groupLabel)))
+      .map((label) => {
+        const rows = item.failed.filter((x) => x.groupLabel === label)
+        return {
+          label,
+          reasons: rows.map((x) => (x.msg ? `${x.name}：${x.msg}` : x.name)),
+          details: rows.map((x) => x.fix).filter(Boolean),
+        }
+      })
+      .filter((x) => x.reasons.length > 0)
     const guides = failed.flatMap((x) => x.details).filter(Boolean)
     return (
       <div className="px-3.5 pb-2.5">
@@ -434,11 +421,11 @@ export function DecisionStep({ run, mode, route }: StepProps) {
                     </span>
                   </div>
                   <div className="pl-[54px] flex flex-col gap-0.5">
-                    {Object.values(item.checkItems)
-                      .filter((x) => x.status === "warn" && x.reason)
+                    {item.failed
+                      .filter((x) => x.level === "warn")
                       .map((x, i) => (
-                        <span key={`${i}-${x.reason}`} className="text-[11px] text-[#a16207] leading-snug">
-                          {x.reason}
+                        <span key={`${i}-${x.id}`} className="text-[11px] text-[#a16207] leading-snug">
+                          {x.msg ? `${x.name}：${x.msg}` : x.name}
                         </span>
                       ))}
                   </div>
@@ -485,13 +472,13 @@ export function DecisionStep({ run, mode, route }: StepProps) {
           {item.skill.displayName}
         </span>
       </label>
-      {item.checkItems && Object.values(item.checkItems).some((x) => x.status === "warn" && x.reason) && (
+      {item.failed.some((x) => x.level === "warn") && (
         <div className="pl-[54px] pr-3.5 pb-2.5 flex flex-col gap-0.5">
-          {Object.values(item.checkItems)
-            .filter((x) => x.status === "warn" && x.reason)
+          {item.failed
+            .filter((x) => x.level === "warn")
             .map((x, i) => (
-              <span key={`${i}-${x.reason}`} className="text-[11px] text-[#a16207] leading-snug" title={x.reason}>
-                {x.reason}
+              <span key={`${i}-${x.id}`} className="text-[11px] text-[#a16207] leading-snug" title={x.msg ?? x.name}>
+                {x.msg ? `${x.name}：${x.msg}` : x.name}
               </span>
             ))}
         </div>

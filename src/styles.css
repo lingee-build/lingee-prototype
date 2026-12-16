@@ -212,3 +212,10 @@ details[open] > .changelog-version-heading .changelog-chevron { transform: rotat
   --tooltip-bg: var(--surface-float-base, #161616);
   --tooltip-fg: var(--text-invert-strong, #fff);
 }
+
+/* Tag 基础组件只定义了 normal/primary/warning/error/disable，success 落回默认 teal；按设计系统补成功绿（与检测结论文案 --success-600 一致） */
+[data-component="tag"][data-type="success"] {
+  background: var(--success-100);
+  color: var(--success-600);
+  border: 1px solid var(--success-100);
+}

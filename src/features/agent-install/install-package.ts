@@ -1,11 +1,12 @@
 import type { Agent, Skill } from "@/mock/fixtures/dev"
+import { conclusionOf } from "@/mock/fixtures/inspection-report"
 
 /**
  * 智能体个人自用到 Work：安装包组成与安装前检测（原型模拟）。
  * - 安装包 = 智能体配置 + 关联技能文件 + 工具依赖声明
  * - MCP 连接器、知识库只保留引用；不打包连接器密钥、授权凭据、调试数据
  * - 检测只看 Build 侧：规范扫描、安全扫描、关联技能声明的工具在当前 Build 开发环境是否存在
- *   （不检查 Work 侧工具、ERP 连接器授权、知识库访问权限）
+ *   （不检测 Work 侧工具、ERP 连接器授权、知识库访问权限）
  */
 
 export type CheckCategory = "spec" | "security" | "tool"
@@ -82,12 +83,12 @@ export function runInstallChecks(agent: Agent, skills: Skill[], fixed: boolean):
 
   for (const ref of agent.skills) {
     const skill = skills.find((s) => s.name === ref.skillName)
-    if (skill?.inspect === "fail") {
+    if (skill && conclusionOf(skill, "zh").state === "fail") {
       issues.push({
         category: "spec",
         skillName: ref.name,
-        problem: "技能检查未通过：存在不符合技能规范的必修项。",
-        suggestion: "在技能开发页对该技能执行「检查」，按提示修复后重新提交。",
+        problem: "技能检测未通过：存在不符合技能规范的必修项。",
+        suggestion: "在技能开发页对该技能执行「检测」，按提示修复后重新提交。",
       })
     }
     for (const tool of toolsOf(ref.skillName)) {

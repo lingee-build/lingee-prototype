@@ -187,34 +187,7 @@ await Promise.all(
   ].map(([from, to]) => Bun.write(to, Bun.file(from))),
 )
 
-// 5c. 技能检查项：规则清单来自技能校验脚本 validate_skill.py（分组、规则名、级别、说明，含中文对照）
-const validator = await Bun.file(
-  path.join(source, "opencode", "builtin-skills", "kingdee-skill-creator", ".locales", "zh", "scripts", "validate_skill.py"),
-).text()
-const zhTable = Object.fromEntries(
-  [...validator.slice(validator.indexOf("_ZH"), validator.indexOf("_TRANSLATIONS")).matchAll(/^\s*"((?:[^"\\]|\\.)+)":\s*"((?:[^"\\]|\\.)*)",?\s*$/gm)].map((m) => [m[1], m[2]]),
-)
-const groupDefs = [...validator.matchAll(/\("(\w+)",\s*"([^"]+)",\s*check_(\w+)\(/g)].map((m) => ({ id: m[1], label: m[2], fn: m[3] }))
-const validationGroups = groupDefs.map((group) => {
-  const start = validator.indexOf(`def check_${group.fn}(`)
-  const next = validator.indexOf("\ndef ", start + 1)
-  const body = validator.slice(start, next === -1 ? undefined : next)
-  return {
-    id: group.id,
-    label: { en: group.label, zh: zhTable[group.label] ?? group.label },
-    rules: [...body.matchAll(/Rule\("([^"]+)",\s*"(block|warn)",\s*"((?:[^"\\]|\\.)*)"\)/g)].map((m) => ({
-      name: { en: m[1], zh: zhTable[m[1]] ?? m[1] },
-      severity: m[2],
-      desc: { en: m[3], zh: zhTable[m[3]] ?? m[3] },
-    })),
-  }
-})
-await Bun.write(
-  path.join(root, "src", "mock", "fixtures", "skill-validation.gen.ts"),
-  `// 由 scripts/sync-from-lingee.ts 生成，请勿手改\nexport const VALIDATION_GROUPS = ${JSON.stringify(validationGroups, null, 2)} as const\n`,
-)
-
-// 5d. 检查页签用到的几枚彩色图标（kcode-web 的 components/icon.tsx 里是独立的 SVG 组件）
+// 5c. 检查页签用到的几枚彩色图标（kcode-web 的 components/icon.tsx 里是独立的 SVG 组件）
 const webIcons = await Bun.file(path.join(web, "src", "components", "icon.tsx")).text()
 const checkIcons = Object.fromEntries(
   ["CheckItemIcon", "PassIcon", "UnpassIcon", "CheckSuccessIcon", "CheckWarningIcon", "ErrorIcon"].map((name) => {
