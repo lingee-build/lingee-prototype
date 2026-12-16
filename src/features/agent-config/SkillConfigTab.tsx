@@ -44,11 +44,15 @@ export function SkillTags(props: { source?: AgentSkill["source"]; status?: Agent
     </>
   )
 }
+/** 技能数量超过该值时提示合并同类技能 */
+const SKILL_WARN_LIMIT = 15
 /** 「技能」页签：已挂的技能列表，悬停出现移除按钮；「添加」打开技能选择弹窗 */
 export function SkillConfigTab(props: TabProps & { projectId: string }) {
   const t = useT()
   const dialog = useDialog()
   const { form, set, readonly } = props
+  const overLimit = form.skills.length > SKILL_WARN_LIMIT
+  const warnText = `技能超过 ${SKILL_WARN_LIMIT} 个，智能体容易选错，建议合并相关的技能。`
   // 商城技能需校验是否有改动，用实时技能数据计算状态
   const all = useQuery({ queryKey: ["skills"], queryFn: skillService.list, staleTime: 0 })
   const localOf = (name: string) => all.data?.find((x) => x.name === name)
@@ -65,8 +69,9 @@ export function SkillConfigTab(props: TabProps & { projectId: string }) {
 
   return (
     <div className="flex flex-col gap-3 h-full min-h-0">
-      {!readonly && (
-        <div className="shrink-0 flex justify-start">
+      {(!readonly || overLimit) && (
+        <div className="shrink-0 flex items-center gap-3 min-w-0">
+          {!readonly && (
           <BrandButton
             variant="auxiliary"
             size="normal"
@@ -76,6 +81,13 @@ export function SkillConfigTab(props: TabProps & { projectId: string }) {
           >
             {t("kcode.agentConfig.skills.addBtn")}
           </BrandButton>
+          )}
+          {overLimit && (
+            <div role="status" className="flex flex-1 min-w-0 items-center gap-1.5 h-8 px-3 rounded-[8px] bg-[var(--orange-50)] text-[12px] leading-[18px] text-[var(--orange-600)]" title={warnText}>
+              <Icon name="warning-circle" size="small" className="size-4 shrink-0 text-[var(--orange-600)]" />
+              <span className="truncate">{warnText}</span>
+            </div>
+          )}
         </div>
       )}
       {form.skills.length === 0 ? (

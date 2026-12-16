@@ -371,7 +371,7 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
                 <Icon name="circle-check" size="medium" className="size-6 text-[var(--success-500)]" />
               </div>
               <span className="text-[16px] font-medium text-text-strong">{wasInstalled.current ? "覆盖提交成功" : "提交成功"}</span>
-              <span className="text-[13px] text-[var(--neutral-500)]">「{agent.name}」及 {agent.skills.length} 个关联技能已提交到 Work，可在「智能体 - 我开发的」中使用。</span>
+              <span className="text-[13px] text-[var(--neutral-500)]">「{agent.name}」{agent.skills.length > 0 && `及 ${agent.skills.length} 个关联技能`}已提交到 Work，可在「智能体 - 我开发的」中使用。</span>
             </div>
           )}
         </div>

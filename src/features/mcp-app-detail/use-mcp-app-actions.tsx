@@ -1,3 +1,4 @@
+import { currentDisplayName } from "@/stores/auth"
 import { pendingBundleOf } from "@/features/agent-bundle-submit/bundle"
 import { guardArtifactConfig } from "@/features/artifact-config/config-state"
 import { useState } from "react"
@@ -73,8 +74,9 @@ export function useMcpAppActions(onChanged: () => void) {
       }),
 
     submit(app: McpApp) {
+      // 随智能体审核中：原提交人可以单独再次提交，覆盖审核中的这一项；其他人不能
       const bundle = pendingBundleOf(`component:${app.appCode}`)
-      if (bundle) return void showToast({ variant: "error", title: `「${app.appName}」已随【${bundle.agentName}】智能体提交审核，不能单独提交` })
+      if (bundle && bundle.submitter !== currentDisplayName()) return void showToast({ variant: "error", title: `「${app.appName}」已随【${bundle.agentName}】智能体提交审核，不能单独提交` })
       dialog.show(() => (
         <ConfirmDialog
           title={t("kcode.mcpApp.submit.confirmTitle")}

@@ -1,3 +1,4 @@
+import { currentDisplayName } from "@/stores/auth"
 import { exportArtifactPackage } from "@/features/artifact-config/package-export"
 import { guardArtifactConfig } from "@/features/artifact-config/config-state"
 import { evaluationDeletionNotice } from "@/services/evaluation-deletion"
@@ -97,8 +98,10 @@ export function useAgentActions(onChanged: () => void) {
       // 智能体自身没改，但下级（技能 / 业务组件）有更新时，也允许提交企业分发
       void Promise.all([skillService.list(), mcpAppService.list()]).then(([skills, apps]) => {
         const depsChanged = resolveBundle(agent, skills, apps).some((x) => x.kind !== "agent" && x.role === "submit")
+        // 整单审核中：原提交人可以再次整单提交，覆盖原审核单；其他人不能
+        const pending = useBundles.getState().records.find((r) => r.status === "pending" && r.agentId === agent.id)
         const reason = agent.backendStatus === "submitted"
-          ? "智能体正在审核中，暂不能再次提交企业分发"
+          ? pending?.submitter === currentDisplayName() ? undefined : "智能体正在审核中，暂不能再次提交企业分发"
           : canSubmit(agent) || depsChanged ? undefined : "智能体及其技能、业务组件都没有新的修改，无需再次提交企业分发"
         dialog.show(() => (
           <AgentSubmitPathDialog

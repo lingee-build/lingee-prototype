@@ -1,3 +1,4 @@
+import { currentDisplayName } from "@/stores/auth"
 import { pendingBundleOf } from "@/features/agent-bundle-submit/bundle"
 import { exportArtifactPackage } from "@/features/artifact-config/package-export"
 import { guardArtifactConfig } from "@/features/artifact-config/config-state"
@@ -115,13 +116,14 @@ export function SkillDevPage() {
     onCloudTest: (skill) => showToast({ variant: "success", title: `${skill.displayName}：${t("kcode.skillPreview.action.test")}` }),
     onCheck: (skill) => openBatch({ mode: "check", skills: [skill], skipSelect: true }),
     onSubmit: (skill) => {
+      // 随智能体审核中：原提交人可以单独再次提交，覆盖审核中的这一项；其他人不能
       const bundle = pendingBundleOf(`skill:${skill.name}`)
-      if (bundle) return void showToast({ variant: "error", title: `「${skill.displayName}」已随【${bundle.agentName}】智能体提交审核，不能单独提交` })
+      if (bundle && bundle.submitter !== currentDisplayName()) return void showToast({ variant: "error", title: `「${skill.displayName}」已随【${bundle.agentName}】智能体提交审核，不能单独提交` })
       dialog.show(() => <SkillSubmitPathDialog skill={skill} onConfirm={(route) => openBatch({ mode: "submit", route, skills: [skill], skipSelect: true })} />)
     },
     onWithdraw: (skill) => {
       const bundle = pendingBundleOf(`skill:${skill.name}`)
-      if (bundle) return void showToast({ variant: "error", title: `「${skill.displayName}」随【${bundle.agentName}】智能体一起审核中，不能单独撤回，请撤回智能体` })
+      if (bundle) return void showToast({ variant: "error", title: `「${skill.displayName}」随【${bundle.agentName}】智能体一起审核中，需要整单撤回` })
       dialog.show(() => (
         <ConfirmDialog
           title={t("kcode.skillPreview.withdraw.confirmTitle")}
