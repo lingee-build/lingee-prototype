@@ -13,7 +13,7 @@ import { runModeLabel } from "@/features/mcp-app-detail/info"
 import { matchCategory, statusColor, statusKey } from "@/features/mcp-app-detail/status"
 import { McpAppCardActions } from "./McpAppCardActions"
 import { McpAppUploadDialog } from "./McpAppUploadDialog"
-import { ReleaseBackupEntry } from "@/features/release-backup/ReleaseBackupDialog"
+import { ReleaseBackupCreateEntry } from "@/features/release-backup/ReleaseBackupDialog"
 
 /**
  * 业务组件开发页：卡片列表 + 状态页签（暂存 / 待审核 / 已发布 / 已驳回）+ 搜索。
@@ -36,11 +36,8 @@ export function McpAppDevPage() {
     <DevPageLayout
       title={t("kcode.mcpApp.title")}
       searchWrapperStyle={{ background: "color-mix(in srgb, var(--surface-raised-stronger-non-alpha) 64%, transparent)" }}
-      addLabel={t("kcode.mcpApp.add")}
-      onAdd={() => startSession("/mcp-apps-builder ")}
       addBeforeAction={
         <>
-          <ReleaseBackupEntry type="mcpApp" />
           <BrandButton
             variant="secondary"
             size="normal"
@@ -51,6 +48,7 @@ export function McpAppDevPage() {
           >
             {t("kcode.mcpApp.upload.button")}
           </BrandButton>
+          <ReleaseBackupCreateEntry createLabel={t("kcode.mcpApp.add")} type="mcpApp" onCreate={() => startSession("/mcp-apps-builder ")} />
         </>
       }
       tabs={[

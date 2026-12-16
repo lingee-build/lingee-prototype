@@ -20,7 +20,7 @@ import { UploadDialog } from "./UploadDialog"
 import { BatchDialog, type BatchDialogProps } from "@/features/skill-batch/BatchDialog"
 import { SkillDetailDialog } from "@/features/skill-detail/SkillDetailDialog"
 import { InstallPersonalSkillDialog } from "@/features/skill-install/InstallPersonalSkillDialog"
-import { ReleaseBackupEntry } from "@/features/release-backup/ReleaseBackupDialog"
+import { ReleaseBackupCreateEntry } from "@/features/release-backup/ReleaseBackupDialog"
 
 // 页签 → 企业通道状态
 const TAB_STATUS: Record<string, Skill["enterpriseStatus"]> = {
@@ -158,11 +158,8 @@ export function SkillDevPage() {
     <DevPageLayout
       title={t("kcode.skillDev.pageTitle")}
       searchWrapperStyle={{ background: "color-mix(in srgb, var(--surface-raised-stronger-non-alpha) 64%, transparent)", width: 220 }}
-      addLabel={t("kcode.skillDev.action.new")}
-      onAdd={() => startSession("/kingdee-skill-creator ")}
       addBeforeAction={
         <>
-          <ReleaseBackupEntry type="skill" />
           <BrandButton
             variant="auxiliary"
             size="normal"
@@ -192,6 +189,7 @@ export function SkillDevPage() {
           >
             {t("kcode.skillDev.action.upload")}
           </BrandButton>
+          <ReleaseBackupCreateEntry createLabel={t("kcode.skillDev.action.new")} type="skill" onCreate={() => startSession("/kingdee-skill-creator ")} />
         </>
       }
       tabs={["all", "unsubmitted", "pending", "published", "rejected"].map((value) => ({ value, label: t(`kcode.skillDev.filter.${value}`) }))}

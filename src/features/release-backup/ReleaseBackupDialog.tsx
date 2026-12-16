@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { BrandButton, Dialog, Icon, showToast, useDialog } from "@/ui"
+import { BrandButton, Dialog, DropdownMenu, Icon, showToast, useDialog } from "@/ui"
 import { useT } from "@/i18n"
 import { cx } from "@/lib/cx"
 import { useSync } from "@/stores/sync"
@@ -13,7 +13,6 @@ import {
 } from "./release-backup-data"
 import { useReleaseBackupStore } from "./release-backup-store"
 
-const HEADER_ICON = "[&_[data-component=icon]]:!w-[14px] [&_[data-component=icon]]:!h-[14px]"
 const nextAssociationType: Record<ReleaseArtifactType, ReleaseArtifactType | null> = {
   agent: "skill",
   skill: "mcpApp",
@@ -35,20 +34,40 @@ function isAssociationDownloadable(association: BackupAssociation, agentPurpose:
   return agentPurpose === "business" ? association.source === "local" : association.backupStatus === "backed"
 }
 
-export function ReleaseBackupEntry(props: { type: ReleaseArtifactType; agentPurpose?: ReleaseAgentPurpose }) {
+export function ReleaseBackupCreateEntry(props: { createLabel: string; onCreate: () => void; type: ReleaseArtifactType; agentPurpose?: ReleaseAgentPurpose }) {
   const t = useT()
   const dialog = useDialog()
   return (
-    <BrandButton
-      variant="auxiliary"
-      size="normal"
-      icon="archive"
-      iconSize="xs"
-      className={HEADER_ICON}
-      onClick={() => dialog.show(() => <ReleaseBackupDialog artifactType={props.type} agentPurpose={props.agentPurpose} />, undefined, { closeOnOverlayClick: false })}
-    >
-      {t("proto.releaseBackup.entry")}
-    </BrandButton>
+    <div className="flex items-stretch">
+      <BrandButton variant="primary" size="normal" icon="plus-fill" iconSize="xs" className="!rounded-r-none" onClick={props.onCreate}>
+        {props.createLabel}
+      </BrandButton>
+      <DropdownMenu placement="bottom-end" gutter={4}>
+        <DropdownMenu.Trigger asChild>
+          <BrandButton
+            variant="primary"
+            size="normal"
+            className="-ml-px !rounded-l-none !px-2"
+            aria-label={t("proto.releaseBackup.createMenu")}
+            data-testid="release-archive-menu-trigger"
+          >
+            <span aria-hidden="true" className="mr-1 h-4 w-px bg-current opacity-30" />
+            <Icon name="chevron-down-16" size="small" />
+          </BrandButton>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content className="w-[208px] p-1" style={{ zIndex: 1000 }}>
+            <DropdownMenu.Item
+              className="flex cursor-pointer items-center gap-2 rounded-[8px] px-3 py-2"
+              onSelect={() => dialog.show(() => <ReleaseBackupDialog artifactType={props.type} agentPurpose={props.agentPurpose} />, undefined, { closeOnOverlayClick: false })}
+            >
+              <Icon name="archive" size="small" className="size-4 shrink-0 text-text-weak" />
+              <DropdownMenu.ItemLabel className="text-[13px] font-medium leading-5 text-text-strong">{t("proto.releaseBackup.entry")}</DropdownMenu.ItemLabel>
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu>
+    </div>
   )
 }
 

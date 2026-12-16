@@ -26,7 +26,7 @@ import { useDevList } from "@/features/dev-page/use-dev-list"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { AgentCardActions } from "./AgentCardActions"
 import { AgentMigrationImportDialog } from "@/features/agent-migration/MigrationDialog"
-import { ReleaseBackupEntry } from "@/features/release-backup/ReleaseBackupDialog"
+import { ReleaseBackupCreateEntry } from "@/features/release-backup/ReleaseBackupDialog"
 
 const TABS = ["all", "saved", "submitted", "published", "rejected"]
 /** 开发智能体 / 团队的状态筛选：未提交 / 审核中 / 空间发布 / 租户发布 / 已驳回 */
@@ -67,13 +67,6 @@ export function AgentDevPage() {
     <DevPageLayout
       title={t("kcode.agentDev.pageTitle")}
       searchWrapperStyle={{ background: "color-mix(in srgb, var(--surface-raised-stronger-non-alpha) 64%, transparent)" }}
-      addLabel={t("kcode.agentDev.add")}
-      // 新建统一进入新会话，并默认选中对应的创建助手
-      onAdd={() => {
-        // 业务智能体与开发智能体（含团队）分别使用各自的创建助手
-        useDevAgents.getState().pick({ agentId: purpose === "business" ? "sys:biz-creator" : "sys:dev-creator", source: "system" })
-        void startSession("/ai-partner-creator ")
-      }}
       tabs={agentTabs()}
       filter={<FilterSelect ariaLabel="状态筛选" value={data.tab} onChange={data.setTab}
         options={purpose === "business" ? TABS.map((value) => ({ value, label: value === "all" ? "全部状态" : t(`kcode.agentDev.tab.${value}`) })) : DEV_FILTERS} />}
@@ -84,8 +77,17 @@ export function AgentDevPage() {
       onRefresh={data.refresh}
       searchPlaceholder={t("kcode.agentDev.search")}
       addBeforeAction={<>
-        <ReleaseBackupEntry type="agent" agentPurpose={purpose} />
         {purpose === "business" ? <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <AgentMigrationImportDialog onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton> : <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <DevImportDialog kind={purpose} onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton>}
+        <ReleaseBackupCreateEntry
+          createLabel={t("kcode.agentDev.add")}
+          type="agent"
+          agentPurpose={purpose}
+          // 新建统一进入新会话，并默认选中对应的创建助手
+          onCreate={() => {
+            useDevAgents.getState().pick({ agentId: purpose === "business" ? "sys:biz-creator" : "sys:dev-creator", source: "system" })
+            void startSession("/ai-partner-creator ")
+          }}
+        />
       </>}
     >
       <AgentGuideBubble />
