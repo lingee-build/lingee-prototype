@@ -24,12 +24,12 @@ const CONCLUSION_LABEL: Record<InspectionScenario, string> = {
 }
 const CONCLUSION_TONE: Record<InspectionScenario, string> = {
   fail: "text-[#dc2626]",
-  incomplete: "text-[var(--neutral-500)]",
+  incomplete: "text-text-weak",
   none: "text-text-weak",
   passWarn: "text-[#a16207]",
   pass: "text-[#16a34a]",
 }
-/** 检模式的排序：不通过 → 未完成 / 未检测 → 通过 */
+/** 检模式的排序：不通过 → 未检测（含检测失败）→ 通过 */
 const CONCLUSION_RANK: Record<InspectionScenario, number> = { fail: 0, incomplete: 1, none: 1, passWarn: 2, pass: 2 }
 
 interface StepProps {
@@ -110,7 +110,7 @@ export function SelectStep({ run, mode, route, scopePicker }: StepProps & { scop
   /** 单行：勾选框 + 图标 + 名称 + 所选通道的状态行（版本状态 + 比对结论）；首提组不显示状态行——组头「首次提交」已说明 */
   const rowOf = (item: BatchItem) => {
     const status = channelStatusOf(item.skill, route)
-    const state = conclusionOf(item.skill, locale).state
+    const state = conclusionOf(item.skill, locale, { scope: mode === "check" ? "check" : "submit" }).state
     return (
       <label
         className="flex items-center gap-2.5 px-3.5 py-[9px] transition-colors cursor-pointer hover:bg-[color-mix(in_srgb,var(--primary-600)_10%,transparent)]"
@@ -181,7 +181,7 @@ export function SelectStep({ run, mode, route, scopePicker }: StepProps & { scop
         ) : (
           // 检模式不分组：按上次检测状态排序（不通过 → 未检测 → 通过），状态由行内副标题着色说明——组头对检测场景没有提交组头那样的去向信息，纯排序更紧凑
           run.items
-            .map((item) => ({ item, rank: CONCLUSION_RANK[conclusionOf(item.skill, locale).state] }))
+            .map((item) => ({ item, rank: CONCLUSION_RANK[conclusionOf(item.skill, locale, { scope: mode === "check" ? "check" : "submit" }).state] }))
             .sort((a, b) => a.rank - b.rank)
             .map(({ item }) => (
               <div key={item.skill.id} className="border-b border-[var(--border-weak-base)] last:border-b-0">
@@ -295,7 +295,7 @@ export function DeleteConfirmStep({ run }: StepProps) {
 export function CheckingStep({ run }: StepProps) {
   const t = useT()
   const total = run.scoped.length
-  const done = run.scoped.filter((x) => x.status === "pass" || x.status === "fail").length
+  const done = run.scoped.filter((x) => x.status === "pass" || x.status === "fail" || x.status === "incomplete").length
   const statusOf = (item: BatchItem) => {
     if (item.status === "running") return { text: t("kcode.skillDev.batch.dialog.checkRunning"), color: "text-[#495DFF]", loading: true }
     if (item.status === "pass")
@@ -303,6 +303,7 @@ export function CheckingStep({ run }: StepProps) {
         ? { text: t("kcode.skillDev.batch.dialog.checkPassedWithWarn"), color: "text-[#a16207]", loading: false }
         : { text: t("kcode.skillDev.batch.dialog.checkPassed"), color: "text-[#16a34a]", loading: false }
     if (item.status === "fail") return { text: t("kcode.skillDev.batch.dialog.checkFailed"), color: "text-[#dc2626]", loading: false }
+    if (item.status === "incomplete") return { text: t("kcode.skillDev.inspect.incomplete"), color: "text-text-weak", loading: false }
     return { text: t("kcode.skillDev.batch.dialog.checkWaiting"), color: "text-text-weak", loading: false }
   }
 
@@ -338,9 +339,9 @@ export function DecisionStep({ run, mode, route }: StepProps) {
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const toggleClosed = (key: string) => setClosed((cur) => ({ ...cur, [key]: !cur[key] }))
 
-  /** 检查结果页的三态成分：有警告（通过但存在 warn 项）与纯通过（不通过＝run.failItems） */
-  const warnItems = () => run.scoped.filter((x) => x.reasons.length === 0 && hasWarn(x))
-  const passItems = () => run.scoped.filter((x) => x.reasons.length === 0 && !hasWarn(x))
+  /** 检查结果页的构成：不通过＝run.failedItems，未检测单列（不算不通过）；有提示与纯通过只从通过项里分 */
+  const warnItems = () => run.scoped.filter((x) => x.status !== "incomplete" && x.reasons.length === 0 && hasWarn(x))
+  const passItems = () => run.scoped.filter((x) => x.status === "pass" && x.reasons.length === 0 && !hasWarn(x))
 
   /** 不通过行（检查结果页与提交确认页共用）：置灰图标 + 名称，行下失败原因按类别分行 + 修复指引——检查模式只出规范/安全类（N3 恒 pending） */
   const failRow = (item: BatchItem) => {
@@ -365,6 +366,9 @@ export function DecisionStep({ run, mode, route }: StepProps) {
           <span className="text-[13px] font-medium text-text-strong truncate">{item.skill.displayName}</span>
         </div>
         <div className="pl-[54px] flex flex-col gap-0.5">
+          {item.status === "incomplete" && (
+            <span className="text-[11px] text-text-weak leading-snug">{t("kcode.skillPreview.check.insp.incomplete")}</span>
+          )}
           {failed.map((x) => (
             <span key={x.label} className="text-[11px] text-[#dc2626] leading-snug" title={`${x.label}：${x.reasons.join("；")}`}>
               {x.label}：{x.reasons.join("；")}
@@ -380,26 +384,46 @@ export function DecisionStep({ run, mode, route }: StepProps) {
     )
   }
 
+  /** 统计行：未检测单独计数，不并入不通过（PRD：检测失败按未检测显示，批量结果里也一样） */
+  const summary = () => {
+    const total = run.scoped.length
+    const pass = run.passItems.length
+    const fail = run.failedItems.length
+    const unchecked = run.uncheckedItems.length
+    if (fail + unchecked === 0) return t("kcode.skillDev.batch.dialog.checkResultAllPass", { count: pass })
+    if (unchecked === 0) return t("kcode.skillDev.batch.dialog.checkResultSummary", { total, pass, fail })
+    return t("kcode.skillDev.batch.dialog.checkResultSummaryUnchecked", { total, pass, fail, unchecked })
+  }
+
   if (mode === "check")
     return (
       <div className="flex flex-col gap-2 flex-1 min-h-0">
-        <span className="text-[13px] text-text-base">
-          {run.failItems.length === 0
-            ? t("kcode.skillDev.batch.dialog.checkResultAllPass", { count: run.passItems.length })
-            : t("kcode.skillDev.batch.dialog.checkResultSummary", { total: run.scoped.length, pass: run.passItems.length, fail: run.failItems.length })}
-        </span>
+        <span className="text-[13px] text-text-base">{summary()}</span>
         <div className={LIST_BOX}>
-          {/* 与提交确认页共用分组形态（GroupBlock 折叠 + failRow 类别行/修复指引）；组顺序＝需处理程度降序：不通过 → 有警告 → 通过 */}
-          {run.failItems.length > 0 && (
+          {/* 与提交确认页共用分组形态（GroupBlock 折叠 + failRow 类别行/修复指引）；组顺序＝需处理程度降序：不通过 → 未检测 → 有提示 → 通过 */}
+          {run.failedItems.length > 0 && (
             <GroupBlock
               title={t("kcode.skillDev.batch.dialog.resultGroupFail")}
               tone="fail"
-              count={`${run.failItems.length} 个`}
+              count={`${run.failedItems.length} 个`}
               closed={!!closed.fail}
               onToggle={() => toggleClosed("fail")}
             >
               {/* 不通过组内按通道状态排序（需求项 3：审核中 → 已驳回 → 已发布；个人通道保持原序） */}
-              {[...run.failItems].sort(byChannelStatus(route)).map((item) => (
+              {[...run.failedItems].sort(byChannelStatus(route)).map((item) => (
+                <div key={item.skill.id}>{failRow(item)}</div>
+              ))}
+            </GroupBlock>
+          )}
+          {run.uncheckedItems.length > 0 && (
+            <GroupBlock
+              title={t("kcode.skillDev.batch.dialog.resultGroupUnchecked")}
+              tone="neutral"
+              count={`${run.uncheckedItems.length} 个`}
+              closed={!!closed.unchecked}
+              onToggle={() => toggleClosed("unchecked")}
+            >
+              {run.uncheckedItems.map((item) => (
                 <div key={item.skill.id}>{failRow(item)}</div>
               ))}
             </GroupBlock>
@@ -490,13 +514,9 @@ export function DecisionStep({ run, mode, route }: StepProps) {
     .map((kind) => ({ kind, list: run.passItems.filter((x) => submitKindOf(x.skill, route) === kind).sort(byChannelStatus(route)) }))
     .filter(({ list }) => list.length > 0)
 
-  return (
+    return (
     <div className="flex flex-col gap-2 flex-1 min-h-0">
-      <span className="text-[13px] text-text-base shrink-0">
-        {run.failItems.length === 0
-          ? t("kcode.skillDev.batch.dialog.checkResultAllPass", { count: run.passItems.length })
-          : t("kcode.skillDev.batch.dialog.checkResultSummary", { total: run.scoped.length, pass: run.passItems.length, fail: run.failItems.length })}
-      </span>
+      <span className="text-[13px] text-text-base shrink-0">{summary()}</span>
       <span className="text-[12px] text-text-weak shrink-0">
         {/* 去向说明的 N 取勾选数，与主按钮同源；统计行的通过/不通过数按检查结论固定（PRD 需求项 4） */}
         {t(isPer ? "kcode.skillDev.batch.dialog.aboutPersonal" : "kcode.skillDev.batch.dialog.aboutEnterprise", { count: run.confirmCount })}
@@ -519,16 +539,29 @@ export function DecisionStep({ run, mode, route }: StepProps) {
             </GroupBlock>
           )
         })}
-        {run.failItems.length > 0 && (
+        {run.failedItems.length > 0 && (
           <GroupBlock
             title={t(isPer ? "kcode.skillDev.batch.dialog.confirmFailInstall" : "kcode.skillDev.batch.dialog.confirmFailSubmit")}
             tone="fail"
-            count={`${run.failItems.length} 个`}
+            count={`${run.failedItems.length} 个`}
             closed={!!closed.fail}
             onToggle={() => toggleClosed("fail")}
           >
             {/* 不通过组内按通道状态排序（需求项 3：审核中 → 已驳回 → 已发布；个人通道保持原序） */}
-            {[...run.failItems].sort(byChannelStatus(route)).map((item) => (
+            {[...run.failedItems].sort(byChannelStatus(route)).map((item) => (
+              <div key={item.skill.id}>{failRow(item)}</div>
+            ))}
+          </GroupBlock>
+        )}
+        {run.uncheckedItems.length > 0 && (
+          <GroupBlock
+            title={t("kcode.skillDev.batch.dialog.confirmUnchecked")}
+            tone="neutral"
+            count={`${run.uncheckedItems.length} 个`}
+            closed={!!closed.unchecked}
+            onToggle={() => toggleClosed("unchecked")}
+          >
+            {run.uncheckedItems.map((item) => (
               <div key={item.skill.id}>{failRow(item)}</div>
             ))}
           </GroupBlock>

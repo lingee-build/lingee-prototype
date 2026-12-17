@@ -112,7 +112,8 @@ export function BatchDialog(props: BatchDialogProps) {
   )
   const goFix = () => {
     // 带上失败明细与提示项（warn 不阻断提交但一并带给修复会话，指令里单独标注）供拼分层指令；资源缺失（N3）由会话里的澄清卡处理
-    const entries: SkillFixEntry[] = run.failItems.map((item) => ({
+    // 未检测的项不给去修复（PRD：检测失败只给重试，不提供去修复），只带真正不通过的项
+    const entries: SkillFixEntry[] = run.failedItems.map((item) => ({
       skill: item.skill,
       items: item.failed.map((x) => ({
         checkId: x.id,
@@ -211,7 +212,7 @@ export function BatchDialog(props: BatchDialogProps) {
           )}
           {run.phase === "decision" && props.mode === "check" && (
             <>
-              {run.failItems.length > 0 ? (
+              {run.failedItems.length > 0 ? (
                 <>
                   {cancelButton}
                   <BrandButton variant="auxiliary" size="normal" onClick={goFix} className="!border-[#fca5a5] !text-[#dc2626]">
@@ -228,7 +229,7 @@ export function BatchDialog(props: BatchDialogProps) {
           {run.phase === "decision" && props.mode === "submit" && (
             <>
               {cancelButton}
-              {run.failItems.length > 0 && (
+              {run.failedItems.length > 0 && (
                 <BrandButton variant="auxiliary" size="normal" onClick={goFix} className="!border-[#fca5a5] !text-[#dc2626]">
                   {t("kcode.skillDev.batch.dialog.goFix")}
                 </BrandButton>

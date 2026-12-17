@@ -1,8 +1,7 @@
 import type { Locale } from "@/i18n"
 import type { Skill } from "@/mock/fixtures/dev"
 import { skills } from "@/mock/fixtures/dev"
-import type { CatalogItem, ItemLevel, ItemStatus, Side } from "./inspection-catalog"
-import { INSPECTION_CATALOG } from "./inspection-catalog"
+import { BUILD_RULES, DIMENSION_ORDER, dimensionLabelOf } from "./build-rules"
 
 /**
  * 平台检测报告 mock（US-2026-106532 附录 10 report.json 结构，一份完整样例）
@@ -20,7 +19,7 @@ export interface PlatformIssue {
   suggestion: string
   specRef: string
   sourceFile: string
-  sourceSnippet: string
+  sourceSnippet: string | null
   source: string
 }
 
@@ -84,7 +83,7 @@ export const MOCK_REPORT: PlatformReport = {
       issues: [
         {
           ruleId: "SKL-NAME-LENGTH",
-          ruleName: "技能名称长度",
+          ruleName: "技能名长度",
           severity: "P0",
           dimension: "METADATA",
           message: "name 长度为 65，不能超过 64 个字符。",
@@ -118,7 +117,7 @@ export const MOCK_REPORT: PlatformReport = {
           suggestion: "请删除硬编码凭据，改为从环境变量读取。",
           specRef: "phase=regex,confidence=warning",
           sourceFile: "scripts/api_client.py",
-          sourceSnippet: 'PASSWORD = "Admin@2026!root"',
+          sourceSnippet: 'PASSWORD = "<示例密码>"',
           source: "AIG_SCAN",
         },
         {
@@ -332,32 +331,86 @@ const SCENARIO_REPORTS: Record<NonNullable<ScenarioDef["report"]>, PlatformRepor
   incomplete: INCOMPLETE_REPORT,
 }
 
-/** 报告只由场景决定；未检测的技能也给全通过样例（界面靠 scenarioOf 判「未检测」，不展示报告） */
-export function reportFor(skill: Skill): PlatformReport {
-  const def = INSPECTION_SCENARIOS[skill.id]
-  if (!def) return PASS_REPORT
-  const report = SCENARIO_REPORTS[def.report ?? def.state]
-  if (report === INCOMPLETE_REPORT) return report
+/**
+ * Build 未通过项按平台 issue 结构追加进报告（10：结构相同、source 记 build 以区分）。
+ * 资源存在性只在提交动作产出，检测动作的报告不含该组。
+ */
+function buildIssuesOf(skill: Skill, locale: Locale, scope: InspectionScope): PlatformIssue[] {
+  const outcomes = presetBuildOutcomes[skill.id] ?? {}
+  // 资源存在性只在提交动作产出，检测动作的报告不含该组
+  const rules = BUILD_RULES.filter((rule) => scope === "submit" || rule.dimension !== "RESOURCE")
+  const issues: PlatformIssue[] = []
+  for (const rule of rules) {
+    const outcome = outcomes[rule.id]
+    if (!outcome) continue
+    issues.push({
+      ruleId: rule.id,
+      ruleName: rule.name[locale],
+      // Build 项只有两级：本地规则定为阻断的记 P0，提示的记 P1
+      severity: rule.level === "block" ? "P0" : "P1",
+      dimension: rule.dimension,
+      message: outcome.msg ?? rule.failMsg[locale],
+      location: "",
+      suggestion: outcome.fix ?? rule.fix[locale],
+      specRef: "phase=build",
+      sourceFile: "",
+      sourceSnippet: null,
+      source: "build",
+    })
+  }
+  return issues
+}
+
+/** 平台报告 ＋ Build 项合成：任一阻断项即不通过，verdict 按 issues 重算（R1、10.1） */
+function withBuildIssues(report: PlatformReport, skill: Skill, locale: Locale, scope: InspectionScope): PlatformReport {
+  const issues = [...report.data.report.issues, ...buildIssuesOf(skill, locale, scope)]
+  const count = (severity: string) => issues.filter((issue) => issue.severity === severity).length
+  const p0Count = count("P0")
   return {
     ...report,
-    data: { ...report.data, report: { ...report.data.report, artifactName: skill.name, reportId: `rpt-20261215-${skill.id.slice(3, 9)}` } },
+    data: {
+      ...report.data,
+      passed: p0Count === 0,
+      report: {
+        ...report.data.report,
+        issues,
+        p0Count,
+        p1Count: count("P1"),
+        p2Count: count("P2"),
+        verdict: p0Count > 0 ? "BLOCK" : "PASS",
+      },
+    },
   }
 }
 
-/** Build 本地判定 mock：技能 id → 检测项 id → 结果。没列出的 Build 项一律通过 */
+/** 报告只由场景决定；未检测的技能也给全通过样例（界面靠 scenarioOf 判「未检测」，不展示报告） */
+export function reportFor(skill: Skill, locale: Locale = "zh", scope: InspectionScope = "submit"): PlatformReport {
+  const def = INSPECTION_SCENARIOS[skill.id]
+  const base = def ? SCENARIO_REPORTS[def.report ?? def.state] : PASS_REPORT
+  if (base === INCOMPLETE_REPORT) return base
+  return withBuildIssues(
+    {
+      ...base,
+      data: { ...base.data, report: { ...base.data.report, artifactName: skill.name, reportId: `rpt-20261215-${skill.id.slice(3, 9)}` } },
+    },
+    skill,
+    locale,
+    scope,
+  )
+}
+
+/** Build 本地判定 mock：技能 id → 本地规则 id → 结果。没列出的规则一律通过 */
 export interface BuildOutcome {
-  status: "fail" | "warn" | "na"
+  status: "fail" | "warn"
   /** 不通过现象（R4 展示） */
   msg?: string
   /** 修复做法（Build 补充的做法，R5） */
   fix?: string
-  /** 不适用原因 */
-  naReason?: string
 }
 
 export const presetBuildOutcomes: Record<string, Record<string, BuildOutcome>> = {
   // 采购订单下推入库：正文超行（阻断）＋脚本交互式输入（提示），平台侧另报出 3 条阻断
-  // 引用深度不配结果：正文引用均为一级目录路径，符合要求 → 判定通过，不出现在列表（na 只用于「没有可查对象」，如正文没有任何引用）
+  // 引用深度不配结果：正文引用均为一级目录路径，符合要求 → 判定通过，不出现在列表（没列出的规则即通过）
   sk_purchase: {
     "Body line count limit": {
       status: "fail",
@@ -388,19 +441,19 @@ export const presetBuildOutcomes: Record<string, Record<string, BuildOutcome>> =
   },
 }
 
-/** 展示用条目：目录项 × 本次结果 */
-export interface InspectionItem extends Omit<CatalogItem, "name" | "desc" | "failMsg" | "fix"> {
+/** 展示用条目：全部取自报告 issue（平台项与 Build 追加项同一结构），界面不再查本地清单 */
+export interface InspectionItem {
+  /** 报告 ruleId，内部定位用（界面不展示） */
+  id: string
+  /** 检测项名称：报告 ruleName */
   name: string
-  desc: string
-  /** 不通过描述（目录原文） */
-  failMsg: string
-  status: ItemStatus
-  /** 未通过现象 / 不适用原因 */
+  /** 必检（报告 P0 或本地阻断规则）/ 提示（P1、P2），界面只有这两级 */
+  level: "block" | "warn"
+  status: "fail" | "warn"
+  /** 未通过现象：报告 message */
   msg?: string
-  /** 平台命中信息（展开详情用） */
+  /** 报告命中信息：位置、代码片段、建议都从这里取 */
   issue?: PlatformIssue
-  /** 修复做法：Build 本次的具体做法优先，缺省用目录的修复建议 */
-  fix?: string
 }
 
 export interface InspectionGroup {
@@ -423,75 +476,50 @@ export interface InspectionView {
   incomplete?: boolean
 }
 
-const statusOfIssue = (severity: PlatformIssue["severity"]): ItemStatus => (severity === "P0" ? "fail" : severity === "P1" ? "warn" : "warn")
-
-/** 用户只感知挡不挡提交：目录定死的按目录，bySeverity 的按本次 severity（P0 挡，其余不挡） */
+/** 用户只感知挡不挡提交：报告 severity P0 即必检，P1、P2 为提示 */
 export function itemLevelOf(item: InspectionItem): "block" | "warn" {
-  if (item.level === "block") return "block"
-  if (item.level === "bySeverity") return item.issue?.severity === "P0" ? "block" : "warn"
-  return "warn"
+  return item.level
 }
 
-/** 生成某技能的检测页签视图：目录全集 × 平台报告 issues ＋ Build 本地判定 */
-export function inspectionOf(skill: Skill, locale: Locale, report: PlatformReport = MOCK_REPORT): InspectionView {
-  const issues = new Map(report.data.report.issues.map((issue) => [issue.ruleId, issue]))
-  const build = presetBuildOutcomes[skill.id] ?? {}
-  const groups: InspectionGroup[] = INSPECTION_CATALOG.map((group) => ({
-    id: group.id,
-    code: group.code,
-    label: group.label[locale],
-    items: group.items.map((item): InspectionItem => {
-      const base = {
-        id: item.id,
-        level: item.level,
-        side: item.side,
-        name: item.name[locale],
-        desc: item.desc[locale],
-        failMsg: item.failMsg[locale],
-        fix: item.fix[locale],
-      }
-      if (item.side === "platform") {
-        const issue = issues.get(item.id)
-        // R4：平台项＝报告未报出即通过（报告是唯一结论来源）
-        return issue ? { ...base, status: statusOfIssue(issue.severity), msg: issue.message, issue } : { ...base, status: "ok" }
-      }
-      const outcome = build[item.id]
-      if (!outcome) return { ...base, status: "ok" }
-      if (outcome.status === "na") return { ...base, status: "na", msg: outcome.naReason }
-      // 没有本次的具体现象时用目录的不通过描述兜底，做法同理用目录的修复建议
-      return { ...base, status: outcome.status, msg: outcome.msg ?? base.failMsg, fix: outcome.fix ?? base.fix }
-    }),
-  }))
-  // R7 兜底：报告里有、目录没收录的规则标识仍要展示成行。平台只回未通过项，漏挂一行就等于把问题算成通过
-  const catalogIds = new Set(INSPECTION_CATALOG.flatMap((group) => group.items.map((item) => item.id)))
-  const unmapped: InspectionItem[] = []
-  for (const issue of report.data.report.issues) {
-    if (catalogIds.has(issue.ruleId)) continue
-    const item: InspectionItem = {
-      id: issue.ruleId,
-      level: issue.severity === "P0" ? "block" : "warn",
-      side: "platform",
-      name: issue.ruleName,
-      desc: locale === "zh" ? "目录未收录，待补映射" : "Not in the catalog yet",
-      failMsg: locale === "zh" ? "该项检测未通过" : "This check failed",
-      status: statusOfIssue(issue.severity),
-      msg: issue.message,
-      issue,
-    }
-    // 分类与 issue.dimension 一致；dimension 也对不上时集中成一组，不丢弃
-    const group = groups.find((g) => g.code === issue.dimension)
-    if (group) group.items.push(item)
-    else unmapped.push(item)
-  }
-  if (unmapped.length) {
-    groups.push({ id: "unmapped", code: "—", label: locale === "zh" ? "未收录检测项" : "Unmapped checks", items: unmapped })
-  }
+/** check＝检测类入口（平台 scan ＋ Build scan）；submit＝提交入口（另加工具资源存在性，见 10 报告按动作组装） */
+export type InspectionScope = "check" | "submit"
+
+/** 生成检测页签视图：报告 issues 是唯一来源，按 dimension 分组，同一维度同一条规则只算一次 */
+export function inspectionOf(report: PlatformReport, locale: Locale): InspectionView {
+  const seen = new Set<string>()
+  const issues = report.data.report.issues.filter((issue) => {
+    const key = `${issue.dimension}:${issue.ruleId}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  // 没见过的维度排在十维之后，不因为清单缺一项就丢掉报告里的问题
+  const codes = [...DIMENSION_ORDER]
+  for (const issue of issues) if (!codes.includes(issue.dimension)) codes.push(issue.dimension)
+  const groups: InspectionGroup[] = codes
+    .map((code) => ({
+      id: code,
+      code,
+      label: dimensionLabelOf(code, locale),
+      items: issues
+        .filter((issue) => issue.dimension === code)
+        .map(
+          (issue): InspectionItem => ({
+            id: issue.ruleId,
+            name: issue.ruleName,
+            level: issue.severity === "P0" ? "block" : "warn",
+            status: issue.severity === "P0" ? "fail" : "warn",
+            msg: issue.message,
+            issue,
+          }),
+        ),
+    }))
+    .filter((group) => group.items.length > 0)
   const items = groups.flatMap((g) => g.items)
-  const failed = items.filter((x) => x.status === "fail" || x.status === "warn")
   const counts = {
     fail: items.filter((x) => x.status === "fail").length,
     warn: items.filter((x) => x.status === "warn").length,
-    blockFail: failed.filter((x) => itemLevelOf(x) === "block").length,
+    blockFail: items.filter((x) => x.level === "block").length,
   }
   // R2：status ≠ done 视为未完成（检测服务不可用），界面只给提示与重试，不展示报告
   return { report, groups, counts, incomplete: report.data.status !== "done" }
@@ -530,12 +558,11 @@ export interface InspectionVerdict {
  * 判定只在这里做一次：检测页签、卡片「检测」、提交（个人／企业）都读它，不各自判。
  * 阻断＝必检项未通过（P0 或目录 block），有阻断就不能提交。
  */
-export function verdictOf(skill: Skill, locale: Locale, opts: { personalRoute?: boolean } = {}): InspectionVerdict {
-  const view = inspectionOf(skill, locale, reportFor(skill))
+export function verdictOf(skill: Skill, locale: Locale, opts: { scope?: InspectionScope } = {}): InspectionVerdict {
+  const view = inspectionOf(reportFor(skill, locale, opts.scope), locale)
   const failed: VerdictItem[] = []
   const groups: VerdictGroup[] = view.groups.map((g) => {
-    // 个人自用通道的目标环境含个人源：个人源工具直接可用，资源存在性整组不查（需求项 5）
-    const scoped: typeof g.items = opts.personalRoute && g.id === "resource" ? [] : g.items.filter((it) => it.status === "fail" || it.status === "warn")
+    const scoped: typeof g.items = g.items.filter((it) => it.status === "fail" || it.status === "warn")
     const items = scoped
       .map(
         (it): VerdictItem => ({
@@ -546,7 +573,7 @@ export function verdictOf(skill: Skill, locale: Locale, opts: { personalRoute?: 
           level: itemLevelOf(it),
           status: it.status as "fail" | "warn",
           msg: it.msg,
-          fix: it.fix ?? it.failMsg,
+          fix: it.issue?.suggestion ?? "",
         }),
       )
     failed.push(...items)
@@ -568,9 +595,9 @@ export interface Conclusion extends InspectionVerdict {
   state: InspectionScenario
 }
 
-export function conclusionOf(skill: Skill, locale: Locale, opts: { personalRoute?: boolean } = {}): Conclusion {
+export function conclusionOf(skill: Skill, locale: Locale, opts: { scope?: InspectionScope } = {}): Conclusion {
   if (scenarioOf(skill) === "none") {
-    return { state: "none", blockFail: 0, warnFail: 0, failed: [], groups: [], incomplete: false, view: inspectionOf(skill, locale, reportFor(skill)) }
+    return { state: "none", blockFail: 0, warnFail: 0, failed: [], groups: [], incomplete: false, view: inspectionOf(reportFor(skill, locale, opts.scope), locale) }
   }
   const verdict = verdictOf(skill, locale, opts)
   const state: InspectionScenario = verdict.incomplete
@@ -600,8 +627,7 @@ if (import.meta.env.DEV) {
 
 /**
  * 去修复条目（R5）：定位与做法分开给，平台项与本地项同一套结构——
- * 平台项（含 AIG 扫描）取报告里的 message / suggestion / location / sourceSnippet，没给建议时用目录 fix 兜底；
- * 本地项取本地判定出的现象与目录 fix（本次判定的具体做法）。
+ * 全部取报告 issue：message / suggestion / location / sourceSnippet，报告没给就不给，不从本地清单补。
  */
 export interface FixBrief {
   /** 检测项 id（平台 ruleId 或本地规则名），内部定位用，不进提示词正文 */
@@ -614,7 +640,7 @@ export interface FixBrief {
   level: "block" | "warn"
   /** 问题本身，不带位置与建议 */
   problem: string
-  /** 修复做法：平台建议优先，缺失时用目录 fix 或本地判定给出的具体做法 */
+  /** 修复做法：报告建议，缺失时不给 */
   suggestion?: string
   /** 文件与行号（平台给） */
   location?: string
@@ -623,18 +649,17 @@ export interface FixBrief {
 }
 
 export function fixBriefOf(item: InspectionItem): FixBrief {
-  const level: "block" | "warn" = item.status === "fail" && item.level !== "warn" ? "block" : "warn"
-  if (item.issue) {
-    return {
-      ruleId: item.id,
-      name: item.name,
-      origin: item.issue.source === "AIG_SCAN" ? "AIG 安全扫描" : "平台检测",
-      level,
-      problem: item.issue.message,
-      suggestion: item.issue.suggestion || item.fix,
-      location: item.issue.location,
-      snippet: item.issue.sourceSnippet,
-    }
+  const level = itemLevelOf(item)
+  const issue = item.issue
+  if (!issue) return { ruleId: item.id, name: item.name, origin: "本地判定", level, problem: item.msg ?? "" }
+  return {
+    ruleId: item.id,
+    name: item.name,
+    origin: issue.source === "build" ? "本地判定" : issue.source === "AIG_SCAN" ? "AIG 安全扫描" : "平台检测",
+    level,
+    problem: issue.message,
+    suggestion: issue.suggestion || undefined,
+    location: issue.location || undefined,
+    snippet: issue.sourceSnippet ?? undefined,
   }
-  return { ruleId: item.id, name: item.name, origin: "本地判定", level, problem: item.msg || item.failMsg, suggestion: item.fix }
 }

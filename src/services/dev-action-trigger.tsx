@@ -554,10 +554,10 @@ interface CardCheckSummary {
   fixEntries: FixEntry["items"]
 }
 
-/** 检测执行器（卡流用，非 React）：逐项推进并回报进度；提交模式含 Console 实时资源检测（个人通道放行个人源工具） */
-async function runCardCheck(skill: Skill, mode: "check" | "submit", route: "enterprise" | "personal", onProgress?: (progress: number) => void): Promise<CardCheckSummary> {
+/** 检测执行器（卡流用，非 React）：逐项推进并回报进度；提交模式含 Console 实时资源检测，个人自用与企业分发都查 */
+async function runCardCheck(skill: Skill, mode: "check" | "submit", onProgress?: (progress: number) => void): Promise<CardCheckSummary> {
   // 判定与检测页签、卡片检测、提交弹窗同一份：不在卡流里另算一套
-  const verdict = verdictOf(skill, useLocaleStore.getState().locale, { personalRoute: route === "personal" || !!skill.n3Resolved })
+  const verdict = verdictOf(skill, useLocaleStore.getState().locale)
   const total = verdict.groups.length
   let done = 0
   for (let i = 0; i < total; i++) {
@@ -601,7 +601,7 @@ function checkCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPus
   if (!partId) return
   beginExecuting(chain)
   void (async () => {
-    const summary = await runCardCheck(skill, "check", "enterprise", (progress) => patchDevActionCard(ticket, partId, { data: { progress } }))
+      const summary = await runCardCheck(skill, "check", (progress) => patchDevActionCard(ticket, partId, { data: { progress } }))
     patchDevActionCard(ticket, partId, { state: "done", data: { progress: 100, pass: summary.pass, fail: summary.fail, reasons: summary.reasons, fixEntries: summary.fixEntries } })
     freezeCard(partId, () => chain.options.onGoFix?.([{ kind: "skill", id: skill.id, items: summary.fixEntries }]))
     finishExecuting(chain, ok({ pass: summary.pass, fail: summary.fail, ...(summary.reasons.length ? { reasons: summary.reasons.join("；") } : {}) }))
@@ -665,7 +665,7 @@ function submitCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPu
     patchDevActionCard(ticket, partId, { state: "executing", data: { step: "checking", progress: 0 } })
     beginExecuting(chain)
     void (async () => {
-      const summary = await runCardCheck(skill, "submit", route!, (progress) => patchDevActionCard(ticket, partId, { data: { progress } }))
+      const summary = await runCardCheck(skill, "submit", (progress) => patchDevActionCard(ticket, partId, { data: { progress } }))
       checked = summary
       const data: DevActionCardData = { step: "confirm", pass: summary.pass, fail: summary.fail, reasons: summary.reasons, fixEntries: summary.fixEntries }
       if (summary.fail > 0) {

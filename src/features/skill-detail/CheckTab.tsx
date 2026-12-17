@@ -14,7 +14,7 @@ const stamp = (date: Date) =>
 /**
  * 详情弹窗里的「检测」页签（US-2026-106532）：平台 Foundation 报告 ＋ Build 本地判定的合成视图（R4）。
  * 工具栏（上次检测时间、结论、通过数、开始 / 重新检测、整单去修复）＋ 检测总分 ＋ 8 组检测项 ＋ 默认折叠的报告原文。
- * 未检过的技能先显示空态，工具栏按钮是「开始检测」，点后才有报告；未完成态（R2：status ≠ done）只提示「检测服务暂时不可用」并给重试；
+ * 未检过的技能先显示空态，工具栏按钮是「开始检测」，点后才有报告；检测失败时按未检测展示（R2：status ≠ done），只提示「检测服务暂时不可用」并给重试，不列检测项、不给去修复；
  * 未通过项可逐条「去修复」（R5：定位用平台 issue、做法先平台建议，缺失时用 Build 做法）；整单去修复与提交向导同机制。
  */
 export function CheckTab(props: {
@@ -39,8 +39,8 @@ export function CheckTab(props: {
   const incomplete = result.status !== "done"
   const [checkedAt, setCheckedAt] = useState<string | null>(props.checked ? stamp(new Date(report.timestamp)) : null)
   const counts = props.view.counts
-  // 全部通过时没有检测项可列，得分头也不用给折叠箭头
-  const hasProblem = props.view.groups.some((group) => group.items.some((item) => item.status !== "ok"))
+  // 全部通过时报告里没有问题项、分组为空，得分头也不用给折叠箭头
+  const hasProblem = props.view.groups.length > 0
 
   // 整单去修复：带全部未通过项，阻断归必修段、提示项单列成段，分层口径同 PRD 需求项 5
   const fixAll = () => {
@@ -57,6 +57,11 @@ export function CheckTab(props: {
     props.onChecked()
     setCheckedAt(stamp(new Date()))
     setChecking(false)
+    // 检测失败不报「检测通过」：按未检测展示，只说服务不可用
+    if (props.state === "incomplete") {
+      showToast({ variant: "error", title: t("kcode.skillPreview.check.insp.incomplete") })
+      return
+    }
     showToast({ variant: props.state === "fail" ? "warning" : "success", title: t(props.state === "fail" ? "kcode.skillPreview.check.recheckHasFail" : "kcode.skillPreview.check.recheckPass") })
   }
 
@@ -68,7 +73,7 @@ export function CheckTab(props: {
             <span className="text-[13px] leading-[20px] text-[var(--neutral-500)] truncate">{t("kcode.skillPreview.check.lastCheckedAt", { time: checkedAt })}</span>
           )}
           {props.checked && (
-            <Tag type={props.state === "fail" ? "error" : props.state === "incomplete" ? "warning" : "success"} className="shrink-0">
+            <Tag type={props.state === "fail" ? "error" : props.state === "incomplete" ? "normal" : "success"} className="shrink-0">
               {t(
                 props.state === "fail"
                   ? "kcode.skillPreview.check.statusFail"
@@ -128,7 +133,7 @@ export function CheckTab(props: {
           )}
         </div>
       ) : incomplete ? (
-        // R2 未完成态：检测服务暂时不可用，不展示报告，只给提示与重试（重试按钮复用工具栏的「重新检测」）
+        // R2 检测失败：按未检测展示，不展示报告，只给提示与重试（重试按钮复用工具栏的「重新检测」）
         <div className="rounded-[16px] border border-[var(--orange-200)] bg-[var(--orange-50)] px-4 py-3 flex items-center gap-2">
           <Icon name="info-fill" size="small" className="size-5 shrink-0 text-[var(--orange-600)]" />
           <span className="text-[14px] leading-[22px] text-[var(--gray-800)]">{t("kcode.skillPreview.check.insp.incomplete")}</span>
