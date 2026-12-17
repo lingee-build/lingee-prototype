@@ -126,18 +126,15 @@ function InspectionGroupCard(props: { group: InspectionGroup; onFixPrompt?: (bri
                       <span className="opacity-70">{t("kcode.skillPreview.check.insp.location")}：</span>
                       {item.issue?.location || EMPTY}
                     </div>
-                    {/* 有代码时标签单独一行、代码块跟在下面；没有代码就与标签同行写「—」 */}
-                    {item.issue?.sourceSnippet ? (
-                      <div className="flex flex-col gap-1">
-                        <span className="opacity-70">{t("kcode.skillPreview.check.insp.snippet")}：</span>
-                        <code className="font-mono text-[12px] leading-[18px] bg-black/5 rounded-[6px] px-2 py-1 break-all">{item.issue.sourceSnippet}</code>
-                      </div>
-                    ) : (
-                      <div>
-                        <span className="opacity-70">{t("kcode.skillPreview.check.insp.snippet")}：</span>
-                        {EMPTY}
-                      </div>
-                    )}
+                    {/* 代码跟在标签后面，一行放不下才折行；没有代码就写「—」 */}
+                    <div className="flex flex-wrap items-baseline gap-x-1 gap-y-1">
+                      <span className="opacity-70">{t("kcode.skillPreview.check.insp.snippet")}：</span>
+                      {item.issue?.sourceSnippet ? (
+                        <code className="font-mono text-[12px] leading-[18px] bg-black/5 rounded-[6px] px-2 py-0.5 break-all">{item.issue.sourceSnippet}</code>
+                      ) : (
+                        <span>{EMPTY}</span>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
