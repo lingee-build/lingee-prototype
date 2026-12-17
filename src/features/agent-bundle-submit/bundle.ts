@@ -3,14 +3,14 @@ import type { Agent, McpApp, Skill } from "@/mock/fixtures/dev"
 import { skillReadiness } from "@/features/skill-publish-scope/SkillPublishScopeDialog"
 
 /**
- * 智能体一并提交（企业分发）：收集依赖、判定每项资源的处理方式（原型模拟）。
- * - 本次提交：本项目开发、未发布或有未提交修改的技能 / 业务组件，随智能体一起提交
- * - 引用已发布：已发布且无修改，或来自技能市场；不重复提交
- * - 引用审核中：已在 Console 审核中；不重复提交，由资源存在性接口按「审核中」认可
- * - 阻断：找不到、未构建、未测试；不能进入检测
+ * 智能体整单提交（企业分发）：展示智能体下全部技能与业务组件（含云端），判定每项处理方式（原型模拟）。
+ * - 本地的技能 / 业务组件：全部随智能体提交（已发布的也再次提交；单独审核中的覆盖原审核单）
+ * - 云端：技能市场技能、租户已发布且本地无工程的组件，只引用不提交
+ * - 业务组件未构建：不拦截，提交时自动构建
+ * - 阻断：本地不存在、未测试、已在其他智能体的审核单中
  */
 export type ItemKind = "agent" | "skill" | "component"
-export type ItemRole = "submit" | "refPublished" | "refReviewing" | "blocked"
+export type ItemRole = "submit" | "cloud" | "blocked"
 
 export interface BundleItem {
   key: string
@@ -30,24 +30,27 @@ export interface BundleItem {
   owner?: string
   /** 本次提交会覆盖它原来的独立审核单 */
   overrides?: boolean
+  /** 业务组件未构建：提交时自动构建 */
+  needsBuild?: boolean
+  /** 与线上相比有修改（判断智能体能否再次提交用） */
+  changed?: boolean
 }
 
 export const ROLE_LABEL: Record<ItemRole, string> = {
   submit: "本次提交",
-  refPublished: "已发布 · 仅引用",
-  refReviewing: "审核中 · 仅引用",
+  cloud: "云端",
   blocked: "无法提交",
 }
 export const KIND_LABEL: Record<ItemKind, string> = { agent: "智能体", skill: "技能", component: "业务组件" }
 
-const componentRole = (app: McpApp | undefined, ref: string): Pick<BundleItem, "role" | "note" | "fix"> => {
-  if (!app) return { role: "blocked", note: `业务组件「${ref}」不存在，请重新关联或从技能中移除引用`, fix: "remove" }
-  if (app.mcpStatus === "PUBLISHED" && (!app.onlineVersion || app.onlineVersion === app.version)) return { role: "refPublished" }
-  if (app.buildStatus !== "success") return { role: "blocked", note: "业务组件未构建，构建并测试通过后才能提交", fix: "build" }
+const componentRole = (app: McpApp | undefined, ref: string): Pick<BundleItem, "role" | "note" | "fix" | "needsBuild"> => {
+  if (!app) return { role: "blocked", note: `业务组件「${ref}」在本地不存在`, fix: "remove" }
+  // 租户已发布、本地没有工程：云端引用
+  if (app.mcpStatus === "PUBLISHED" && app.packageKind === "dist" && app.buildStatus !== "success") return { role: "cloud" }
+  if (app.buildStatus !== "success") return { role: "submit", needsBuild: true }
   if (!app.tested) return { role: "blocked", note: "业务组件未测试，测试通过后才能提交", fix: "build" }
   return { role: "submit" }
 }
-
 /**
  * 审核中的下级：
  * - 在其他智能体的待审审核单中 → 不能再随本智能体提交（提交前直接报错）
@@ -71,19 +74,14 @@ export function resolveBundle(agent: Agent, skills: Skill[], apps: McpApp[]): Bu
     const skill = skills.find((x) => x.name === ref.skillName)
     let role: ItemRole
     let note: string | undefined
-    if (ref.builtin || ref.source === "marketplace") {
-      role = "refPublished"
-      note = "来自技能市场"
-    } else if (!skill) {
+    if (ref.builtin || ref.source === "marketplace") role = "cloud"
+    else if (!skill) {
       role = "blocked"
-      note = "技能不存在，请重新关联或从智能体中移除"
-    } else {
-      const ready = skillReadiness(skill)
-      role = ready === "ready" ? "refPublished" : "submit"
-    }
+      note = `技能「${ref.name}」在本地不存在`
+    } else role = "submit"
     const key = `skill:${ref.skillName}`
     const rv = skill && skillReadiness(skill) === "reviewing" ? reviewingRole(key, ref.name, "skill", agent.id) : undefined
-    items.push({ key, kind: "skill", id: skill?.id ?? ref.skillName, name: ref.name, role, note, fix: role === "blocked" ? "remove" : undefined, projectId: skill?.projectId ?? agent.projectId, ...rv })
+    items.push({ key, kind: "skill", id: skill?.id ?? ref.skillName, name: ref.name, role, note, changed: !!skill && skillReadiness(skill) !== "ready", fix: role === "blocked" ? "remove" : undefined, projectId: skill?.projectId ?? agent.projectId, ...rv })
     if (!skill?.componentRef) continue
     const existed = components.get(skill.componentRef)
     if (existed) {
@@ -100,6 +98,7 @@ export function resolveBundle(agent: Agent, skills: Skill[], apps: McpApp[]): Bu
       version: app?.version,
       projectId: app?.projectId ?? skill.projectId,
       usedBy: [ref.name],
+      changed: !!app && !(app.mcpStatus === "PUBLISHED" && (!app.onlineVersion || app.onlineVersion === app.version)),
       ...(crv ?? componentRole(app, skill.componentRef)),
     })
   }
@@ -132,6 +131,9 @@ interface BundleState {
   add: (record: BundleRecord) => void
   update: (id: string, patch: Partial<BundleRecord>) => void
   markFixed: (agentId: string) => void
+  /** 正在提交（含转入后台）的智能体 */
+  submitting: string[]
+  setSubmitting: (agentId: string, on: boolean) => void
 }
 
 export const useBundles = create<BundleState>((set) => ({
@@ -145,6 +147,8 @@ export const useBundles = create<BundleState>((set) => ({
   add: (record) => set((s) => ({ records: [record, ...s.records] })),
   update: (id, patch) => set((s) => ({ records: s.records.map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
   markFixed: (agentId) => set((s) => ({ fixed: [...new Set([...s.fixed, agentId])] })),
+  submitting: [],
+  setSubmitting: (agentId, on) => set((s) => ({ submitting: on ? [...new Set([...s.submitting, agentId])] : s.submitting.filter((x) => x !== agentId) })),
 }))
 
 export interface ScanIssue {

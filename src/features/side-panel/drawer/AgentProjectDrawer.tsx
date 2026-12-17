@@ -20,12 +20,12 @@ export function AgentProjectDrawer(props: { id: string; working: boolean }) {
   return (
     <div className="flex h-full flex-col" data-testid="agent-doc-drawer">
       <div className="px-6 pt-3 pb-3 flex items-center gap-2 shrink-0">
-        <span className="text-[20px] font-[600] leading-[24px] text-text-strong">需求设计文档</span>
+        <span className="text-[20px] font-[600] leading-[24px] text-text-strong">{p.docPath ? "需求与设计文档" : "需求设计文档"}</span>
         <span className="inline-flex items-center h-5 px-1.5 rounded-[4px] text-[12px]" style={{ color: tone.color, background: tone.bg }}>
           {tone.text}
         </span>
       </div>
-      <div className="px-6 pb-2 text-[12px] leading-[20px] text-text-weak shrink-0">docs/{p.id}/requirements-design.md</div>
+      <div className="px-6 pb-2 text-[12px] leading-[20px] text-text-weak shrink-0">{p.docPath ?? `docs/${p.id}/requirements-design.md`}</div>
       <div className="flex-1 min-h-0 overflow-auto px-6 pb-8 text-[14px]">
         {parts.map((part, i) =>
           part === "<!--ARCH-->" ? (

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
+import { sleep } from "@/mock/latency"
 import { useNavigate } from "react-router"
 import { useQuery } from "@tanstack/react-query"
-import { BrandButton, Dialog, Icon, useDialog } from "@/ui"
+import { BrandButton, Dialog, Icon, showToast, useDialog } from "@/ui"
 import { cx } from "@/lib/cx"
 import { publicUrl } from "@/lib/public-url"
 import type { Agent } from "@/mock/fixtures/dev"
@@ -47,7 +48,7 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
   })
   const items = data.data?.items ?? []
   const toSubmit = items.filter((x) => x.role === "submit").sort((a, b) => SUBMIT_ORDER.indexOf(a.kind) - SUBMIT_ORDER.indexOf(b.kind))
-  const refs = items.filter((x) => x.role === "refPublished" || x.role === "refReviewing")
+  const refs = items.filter((x) => x.role === "cloud")
   const blocked = items.filter((x) => x.role === "blocked")
   // 本期只检测技能，智能体和业务组件不检测
   const scanned = toSubmit.filter((x) => x.kind === "skill")
@@ -72,16 +73,28 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
   }
 
   const submitOne = async (item: BundleItem) => {
+    // 未构建的业务组件：提交时自动构建
+    if (item.needsBuild) await mcpAppService.package(item.id, "提交时自动构建")
     if (item.kind === "component") await mcpAppService.patch(item.id, { mcpStatus: "PENDING_REVIEW", reviewRemark: undefined })
     else if (item.kind === "skill") await skillService.patch(item.id, { enterpriseStatus: "submitted", entChanged: false })
     else await agentService.submit(item.id)
+  }
+
+  /** 关掉弹窗后提交在后台继续 */
+  const background = useRef(false)
+  const toBackground = () => {
+    background.current = true
+    close()
+    showToast({ variant: "default", title: `正在后台继续提交「${agent.name}」`, description: "完成后可刷新列表查看状态" })
   }
 
   const submit = async () => {
     setPhase("submitting")
     setUploaded(0)
     setProgress(0)
+    useBundles.getState().setSubmitting(agent.id, true)
     for (let i = 0; i < toSubmit.length; i++) {
+      await sleep(700) // 演示：每项提交耗时，便于体验「后台提交」
       await submitOne(toSubmit[i])
       setUploaded(i + 1)
       setProgress(Math.round(((i + 1) / toSubmit.length) * 100))
@@ -95,11 +108,13 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
       submitter: currentDisplayName(),
       submittedAt: new Date().toISOString(),
       members: toSubmit.filter((x) => x.kind !== "agent").map(({ key, kind, id, name, version }) => ({ key, kind, id, name, version })),
-      pendingRefs: refs.filter((x) => x.role === "refReviewing").map(({ kind, id, name }) => ({ kind, id, name })),
+      pendingRefs: [],
       status: "pending",
       history: [{ at: new Date().toISOString(), text: `${currentDisplayName()} 提交智能体及 ${toSubmit.length - 1} 项下级资源` }],
     })
+    useBundles.getState().setSubmitting(agent.id, false)
     props.onSubmitted()
+    if (background.current) return void showToast({ variant: "success", title: `「${agent.name}」已提交审核`, description: "刷新列表即可看到最新状态" })
     setPhase("success")
   }
 
@@ -179,7 +194,7 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
     </div>
   )
   const roleBadge = (item: BundleItem) => (
-    <span className={cx("shrink-0 text-[11px]", item.role === "refReviewing" ? "text-[var(--orange-600)]" : "text-text-weak")}>{ROLE_LABEL[item.role]}</span>
+    <span className="shrink-0 text-[11px] text-text-weak">{ROLE_LABEL[item.role]}</span>
   )
 
   // 按引用关系排成一棵树：智能体 → 技能 → 业务组件（同一组件只挂在第一个引用它的技能下）
@@ -190,34 +205,39 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
     // 已发布且无更新的不显示；已发布技能下若有要提交的组件，保留技能作为上级
     children: items.filter((x) => x.kind === "skill").map((skill) => ({
       item: skill,
-      children: items.filter((x) => x.kind === "component" && x.usedBy?.[0] === skill.name && x.role !== "refPublished").map((c) => ({ item: c, children: [] })),
-    })).filter((n) => n.item.role !== "refPublished" || n.children.length > 0),
+      children: items.filter((x) => x.kind === "component" && x.usedBy?.[0] === skill.name).map((c) => ({ item: c, children: [] })),
+    })),
   }
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
-  const SHORT: Record<string, string> = { submit: "将提交", refPublished: "已发布", refReviewing: "审核中" }
-  const blockedText = (item: BundleItem) => item.owner ? "审核中" : (item.fix === "build" ? (item.note?.includes("未测试") ? "未测试" : "未构建") : "已删除")
+  const SHORT: Record<string, string> = { submit: "将提交", cloud: "已发布" }
+  const blockedText = (item: BundleItem) => item.owner ? "审核中" : item.fix === "build" ? "未测试" : "不存在"
 
-  /** 去处理：打开对应资源的对话页，预填处理指令 */
-  const handle = (item: BundleItem, parent?: BundleItem) => {
+  /** 下级在本地不存在：在父级的对话里排查 */
+  const handleMissing = (parentItem: BundleItem, child: BundleItem) => {
     close()
-    if (item.fix === "build") {
-      const draft = `【${item.name}】帮我构建这个业务组件`
-      return void editSession({ title: draft, draft: `/mcp-apps-builder ${draft}`, projectId: item.projectId ?? agent.projectId, target: { mcpapp: item.id } })
-    }
-    if (!parent) return
-    const draft = `【${parent.name}】帮我去掉这个${KIND_LABEL[parent.kind]}对【${item.id}】${KIND_LABEL[item.kind]}的引用`
-    if (parent.kind === "agent") return void editSession({ title: draft, draft: `/ai-partner-creator ${draft}`, projectId: parent.projectId ?? agent.projectId, target: { agent: parent.id } })
-    return void editSession({ title: draft, draft: `/kingdee-skill-creator ${draft}`, projectId: parent.projectId ?? agent.projectId, target: { kdskill: parent.id } })
+    const p = KIND_LABEL[parentItem.kind]
+    const draft = `【${parentItem.name}】${p}下的${KIND_LABEL[child.kind]}【${child.name}】在本地不存在，请检查${p}功能并给出${p}修复建议`
+    if (parentItem.kind === "agent") return void editSession({ title: draft, draft: `/ai-partner-creator ${draft}`, projectId: parentItem.projectId ?? agent.projectId, target: { agent: parentItem.id } })
+    return void editSession({ title: draft, draft: `/kingdee-skill-creator ${draft}`, projectId: parentItem.projectId ?? agent.projectId, target: { kdskill: parentItem.id } })
   }
 
+  /** 去处理：打开对应资源的对话页，预填处理指令 */
+  const handle = (item: BundleItem) => {
+    close()
+    // 业务组件未测试：打开组件对话去测试（未构建的提交时自动构建，不在这里处理）
+    const draft = `【${item.name}】帮我测试这个业务组件`
+    return void editSession({ title: draft, draft: `/mcp-apps-builder ${draft}`, projectId: item.projectId ?? agent.projectId, target: { mcpapp: item.id } })
+  }
   const LINE = "#E4E6EC"
   const STEP = 28 // 每层缩进；连线落在上一层图标中心（12px）
-  const DOT: Record<string, string> = { submit: "#495DFF", refPublished: "#B4B8C2", refReviewing: "#B4B8C2", blocked: "#E5484D" }
+  const DOT: Record<string, string> = { submit: "#495DFF", cloud: "#B4B8C2", blocked: "#E5484D" }
   const renderNode = (node: Node, guides: boolean[], isLast: boolean, parent?: BundleItem): ReactNode[] => {
     const { item, children } = node
     const depth = guides.length
     const open = !collapsed[item.key]
     const bad = item.role === "blocked"
+    // 下级在本地不存在：「去处理」放在父级上
+    const missingChild = children.find((c) => c.item.role === "blocked" && c.item.fix === "remove")?.item
     const row = (
       <div key={item.key} className="relative flex min-h-10 items-center pr-2">
         {/* 引用连线：祖先未结束画竖线；当前层非末项 ├，末项圆角 └ */}
@@ -249,12 +269,12 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
           )}
         </span>
         </span>
-        {bad && !item.owner && (item.fix === "build" || parent) && (
-          <BrandButton variant="auxiliary" size="small" className="mr-3 shrink-0" onClick={() => handle(item, parent)}>去处理</BrandButton>
-        )}
+        {(bad && item.fix === "build") || missingChild ? (
+          <BrandButton variant="auxiliary" size="small" className="mr-3 shrink-0" onClick={() => (missingChild ? handleMissing(item, missingChild) : handle(item))}>去处理</BrandButton>
+        ) : null}
         <span className="flex w-[60px] shrink-0 items-center justify-end gap-1.5 text-[12px]" style={{ color: bad ? "#D93036" : item.role === "submit" ? "#495DFF" : "#80848F" }}>
           <span className="size-1.5 rounded-full" style={{ background: DOT[item.role] }} />
-          {bad ? blockedText(item) : item.overrides ? "将提交" : SHORT[item.role]}
+          {bad ? blockedText(item) : item.needsBuild ? "将构建" : SHORT[item.role]}
         </span>
       </div>
     )
@@ -269,9 +289,9 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
   const cancelButton = <BrandButton variant="auxiliary" size="normal" onClick={() => close()}>取消</BrandButton>
 
   return (
-    <Dialog fit className="w-[600px] !self-center !rounded-[24px] overflow-hidden shadow-[0px_6px_16px_0px_rgba(0,0,0,0.12)]" onEscapeKeyDown={(e) => busy && e.preventDefault()}>
+    <Dialog fit className="w-[600px] !self-center !rounded-[24px] overflow-hidden shadow-[0px_6px_16px_0px_rgba(0,0,0,0.12)]" onEscapeKeyDown={(e) => { if (phase === "submitting") { e.preventDefault(); toBackground() } else if (busy) e.preventDefault() }}>
       <div className="relative flex w-full flex-col px-5 pt-5 pb-5">
-        <button type="button" aria-label="关闭" disabled={busy} onClick={() => close()} className="absolute top-4 right-4 z-[2] flex size-8 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent hover:bg-[var(--surface-base)] disabled:cursor-default disabled:opacity-50">
+        <button type="button" aria-label="关闭" disabled={phase === "checking"} onClick={() => (phase === "submitting" ? toBackground() : close())} className="absolute top-4 right-4 z-[2] flex size-8 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent hover:bg-[var(--surface-base)] disabled:cursor-default disabled:opacity-50">
           <Icon name="close" size="small" className="size-4 text-text-base" />
         </button>
         <div className="mb-4 shrink-0 pr-8 text-[18px] font-medium leading-[28px] text-text-strong">提交智能体 · 企业分发</div>
@@ -299,7 +319,7 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
               <div className="max-h-[360px] overflow-y-auto rounded-[12px] border border-[var(--border-weak-base)] p-2">
                 {root && renderNode(root, [], true)}
               </div>
-              <span className="text-[12px] text-text-weak">已发布的不重复提交，审核中的将重新提交并覆盖原审核单</span>
+              <span className="text-[12px] text-text-weak">已发布的会随智能体再次提交，审核中的将覆盖原审核单</span>
             </div>
           )}
 
@@ -371,7 +391,7 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
 
         <div className="mt-auto flex shrink-0 items-center justify-end gap-3 pt-5">
           {phase === "confirm" && (<>{cancelButton}<BrandButton variant="primary" size="normal" disabled={!data.data || blocked.length > 0} onClick={start}><span className="flex items-center">{data.isPending && spin}下一步</span></BrandButton></>)}
-          {busy && (<><BrandButton variant="auxiliary" size="normal" onClick={cancelRun} disabled={phase === "submitting"}>取消</BrandButton><BrandButton variant="primary" size="normal" disabled><span className="flex items-center">{spin}{phase === "checking" ? "检测中" : "提交中"}</span></BrandButton></>)}
+          {busy && (<>{phase === "submitting" ? <BrandButton variant="auxiliary" size="normal" onClick={toBackground}>后台提交</BrandButton> : <BrandButton variant="auxiliary" size="normal" onClick={cancelRun}>取消</BrandButton>}<BrandButton variant="primary" size="normal" disabled><span className="flex items-center">{spin}{phase === "checking" ? "检测中" : "提交中"}</span></BrandButton></>)}
           {phase === "passed" && (<>{cancelButton}<BrandButton variant="primary" size="normal" onClick={() => void submit()}>提交</BrandButton></>)}
           {phase === "failed" && (<>{cancelButton}<BrandButton variant="auxiliary" size="normal" onClick={goFix} className="!border-[#fca5a5] !text-[#dc2626]">去修复</BrandButton></>)}
           {phase === "success" && (<><BrandButton variant="primary" size="normal" onClick={() => close()}>关闭</BrandButton></>)}

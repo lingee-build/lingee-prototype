@@ -42,6 +42,12 @@ export interface AgentProject {
   submitted?: boolean
   /** 需求设计文档中嵌入的架构图（encodeArch 后的字符串）与核心流程 */
   arch?: string
+  /** 需求与设计文档在产物目录中的路径 */
+  docPath?: string
+  /** 评测引导：offered 已询问 → cases 已生成用例 → done 已出报告 */
+  evalStage?: "offered" | "cases" | "done"
+  agentId?: string
+  evalRunId?: string
   flow?: string[]
 }
 
@@ -58,6 +64,7 @@ export const useAgentProjects = create<State>((set) => ({
 }))
 
 export const agentProjects = {
+  bySession: (sessionId: string) => Object.values(useAgentProjects.getState().items).find((p) => p.sessionId === sessionId),
   get: (id: string) => useAgentProjects.getState().items[id],
   put: (project: AgentProject) => useAgentProjects.getState().put(project),
   patch: (id: string, change: Partial<AgentProject>) => useAgentProjects.getState().patch(id, change),
