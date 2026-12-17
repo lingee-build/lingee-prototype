@@ -7,7 +7,7 @@ interface ReleaseBackupState {
   recordDownload: (backupId: string, directory: string) => void
 }
 
-/** 下载存档在三个开发资产页之间共享；原型仅保存本次打开期间的下载状态。 */
+/** 发布存档在三个开发资产页之间共享；原型仅保存本次打开期间的下载状态。 */
 export const useReleaseBackupStore = create<ReleaseBackupState>((set) => ({
   backups: initialReleaseBackups,
   downloaded: {},

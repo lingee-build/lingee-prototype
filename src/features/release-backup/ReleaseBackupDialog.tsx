@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { BrandButton, Dialog, DropdownMenu, Icon, showToast, useDialog } from "@/ui"
+import { BrandButton, Dialog, DropdownMenu, Icon, SegmentedControl, showToast, Tooltip, useDialog } from "@/ui"
 import { useT } from "@/i18n"
 import { cx } from "@/lib/cx"
+import { publicUrl } from "@/lib/public-url"
 import { useSync } from "@/stores/sync"
+import { devStore } from "@/mock/dev-store"
+import { TeamAvatar } from "@/features/dev-agent/AgentPicker"
+import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
+import { pickAvatar } from "@/features/agent-config/form"
 import {
   flattenAssociations,
   latestReleaseBackups,
@@ -84,56 +89,100 @@ export function ReleaseBackupHint(props: { type: ReleaseArtifactType; agentPurpo
   )
 }
 
+function backupDisplayName(name: string) {
+  return name.replace(/[（(](?:发布新增|发布覆盖)[）)]$/, "")
+}
+
+function BackupArtifactAvatar(props: { type: ReleaseArtifactType; name: string; size: number }) {
+  if (props.type === "agent") {
+    const agent = devStore.agents.find((item) => item.name === props.name)
+    if (agent?.purpose === "devTeam") {
+      return <TeamAvatar members={agent.team?.steps.map((step) => step.agentId) ?? []} size={props.size} />
+    }
+    return (
+      <img
+        src={publicUrl(agent?.avatar || pickAvatar(agent?.id ?? props.name))}
+        alt=""
+        width={props.size}
+        height={props.size}
+        className="block shrink-0 rounded-full"
+      />
+    )
+  }
+  return <DynamicSkillIcon name={props.name} size={props.size} />
+}
+
+function AssociationStatusBadge(props: { association: BackupAssociation; agentPurpose: ReleaseAgentPurpose }) {
+  const t = useT()
+  const downloadable = isAssociationDownloadable(props.association, props.agentPurpose)
+  const business = props.agentPurpose === "business"
+  const hint = business
+    ? t(downloadable ? "proto.releaseBackup.association.localHint" : "proto.releaseBackup.association.remoteHint")
+    : t(downloadable ? "proto.releaseBackup.association.backedHint" : "proto.releaseBackup.association.unbackedHint")
+  const label = t(downloadable ? "proto.releaseBackup.status.backed" : "proto.releaseBackup.status.unbacked")
+  return (
+    <Tooltip value={hint} placement="top" gutter={4} contentStyle={{ zIndex: 1200 }}>
+      <span
+        className={cx(
+          "inline-flex h-5 shrink-0 cursor-default items-center gap-1 rounded-[6px] px-1.5 text-[12px] leading-[18px]",
+          downloadable ? "bg-[rgba(73,93,255,0.08)] text-[var(--primary-600)]" : "bg-[var(--surface-base)] text-text-weak",
+        )}
+      >
+        <Icon name={downloadable ? "check" : "cloud"} size="small" className="size-3 shrink-0" />
+        {label}
+      </span>
+    </Tooltip>
+  )
+}
+
+function AssociationRow(props: { association: BackupAssociation; agentPurpose: ReleaseAgentPurpose }) {
+  const t = useT()
+  const downloadable = isAssociationDownloadable(props.association, props.agentPurpose)
+  return (
+    <div className="flex min-w-0 items-center gap-2 rounded-[8px] py-1.5 pl-2 pr-1">
+      <BackupArtifactAvatar type={props.association.type} name={props.association.name} size={28} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5">
+          <span className={cx("truncate text-[13px] leading-5", downloadable ? "text-text-base" : "text-text-weak")}>{props.association.name}</span>
+          <span className="shrink-0 text-[12px] leading-[18px] text-text-weak">{t(`proto.releaseBackup.type.${props.association.type}`)}</span>
+        </span>
+        <span className="block truncate font-mono text-[12px] leading-[18px] text-text-weak">{props.association.code}</span>
+      </span>
+      <AssociationStatusBadge association={props.association} agentPurpose={props.agentPurpose} />
+    </div>
+  )
+}
+
+function AssociationBranch(props: { last: boolean }) {
+  return (
+    <>
+      <span aria-hidden="true" className="pointer-events-none absolute -left-[14px] -top-[7px] h-[32px] w-[22px] rounded-bl-[8px] border-b border-l border-[var(--border-weak-base)]" />
+      {!props.last && <span aria-hidden="true" className="pointer-events-none absolute -left-[14px] -top-[7px] bottom-0 w-px bg-[var(--border-weak-base)]" />}
+    </>
+  )
+}
+
 function AssociationTree(props: {
   parentType: ReleaseArtifactType
   associations: BackupAssociation[]
   agentPurpose: ReleaseAgentPurpose
   depth?: number
+  nested?: boolean
 }) {
-  const t = useT()
   const depth = props.depth ?? 0
   const expectedTypes = expectedAssociationTypes(props.parentType, props.agentPurpose, depth)
   const associations = props.associations.filter((association) => expectedTypes.includes(association.type))
   return (
-    <div className="space-y-1">
-      {associations.map((association) => {
-        const downloadable = isAssociationDownloadable(association, props.agentPurpose)
-        const hint = props.agentPurpose === "business"
-          ? t(downloadable ? "proto.releaseBackup.association.localHint" : "proto.releaseBackup.association.remoteHint")
-          : t(downloadable ? "proto.releaseBackup.association.backedHint" : "proto.releaseBackup.association.unbackedHint")
+    <div className="flex flex-col gap-0.5">
+      {associations.map((association, index) => {
+        const children = association.children ?? []
         return (
-          <div key={association.id}>
-            <div className="flex min-w-0 items-center gap-2 rounded-[8px] px-2 py-2 hover:bg-[var(--surface-base)]">
-              <input
-                type="checkbox"
-                aria-label={t("proto.releaseBackup.association.select", { name: association.name })}
-                className="size-4 shrink-0 accent-[var(--primary-600)]"
-                checked={downloadable}
-                disabled
-                title={hint}
-              />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[13px] leading-5 text-text-weak">{association.name}</span>
-                  <span className="shrink-0 rounded-[4px] border border-[var(--border-weak-base)] px-1 text-[11px] leading-[16px] text-text-weak">{t(`proto.releaseBackup.type.${association.type}`)}</span>
-                </div>
-                <div className="truncate font-mono text-[11px] leading-4 text-text-weak">{association.code}</div>
-              </div>
-              {props.agentPurpose === "business" ? (
-                <span
-                  className={cx(
-                    "shrink-0 rounded-[4px] px-1.5 py-0.5 text-[11px] leading-4",
-                    downloadable ? "bg-[rgba(73,93,255,0.08)] text-[var(--primary-600)]" : "bg-[var(--surface-base)] text-text-weak",
-                  )}
-                  title={hint}
-                >
-                  {t(`proto.releaseBackup.source.${association.source}`)}
-                </span>
-              ) : null}
-            </div>
-            {expectedAssociationTypes(association.type, props.agentPurpose, depth + 1).length > 0 && association.children?.length ? (
-              <div className="ml-4 border-l border-[var(--border-weak-base)] pl-2">
-                <AssociationTree {...props} parentType={association.type} associations={association.children} depth={depth + 1} />
+          <div key={association.id} className={props.nested ? "relative" : undefined}>
+            {props.nested && <AssociationBranch last={index === associations.length - 1} />}
+            <AssociationRow association={association} agentPurpose={props.agentPurpose} />
+            {expectedAssociationTypes(association.type, props.agentPurpose, depth + 1).length > 0 && children.length > 0 ? (
+              <div className="ml-[22px] pl-[14px]">
+                <AssociationTree {...props} parentType={association.type} associations={children} depth={depth + 1} nested />
               </div>
             ) : null}
           </div>
@@ -143,52 +192,71 @@ function AssociationTree(props: {
   )
 }
 
+interface DownloadProgress {
+  directory: string
+  percent: number
+}
+
 function BackupCard(props: {
   backup: ReleaseBackup
   agentPurpose: ReleaseAgentPurpose
-  selected: boolean
-  expanded: boolean
   downloadedTo?: string
-  onSelect: () => void
-  onExpand: () => void
+  progress?: DownloadProgress
+  picking: boolean
+  onDownload: () => void
 }) {
   const t = useT()
   const { backup } = props
-  const associationCount = flattenAssociations(backup.associations).length
+  const name = backupDisplayName(backup.name)
+  const associations = flattenAssociations(backup.associations)
+  const downloadableCount = associations.filter((association) => isAssociationDownloadable(association, props.agentPurpose)).length
+  const downloading = props.picking || !!props.progress
   return (
-    <article className={cx("overflow-hidden rounded-[12px] border bg-background-white", props.selected ? "border-[var(--primary-600)]" : "border-[var(--border-weak-base)]")}>
-      <div className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center">
-        <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
-          <input
-            type="checkbox"
-            className="mt-1 size-4 shrink-0 accent-[var(--primary-600)]"
-            checked={props.selected}
-            onChange={props.onSelect}
-            aria-label={t("proto.releaseBackup.select", { name: backup.name })}
-          />
-          <span className="min-w-0 flex-1">
-            <span className="text-[14px] font-medium leading-5 text-text-strong">{backup.name}</span>
-            <span className="mt-1 block truncate font-mono text-[12px] leading-[18px] text-text-weak">{backup.code}</span>
-            {props.downloadedTo ? <span className="mt-1 block text-[12px] leading-[18px] text-[var(--primary-600)]">{t("proto.releaseBackup.downloadedTo", { project: props.downloadedTo })}</span> : null}
-          </span>
-        </label>
-        <div className="flex shrink-0 items-center justify-between gap-3 pl-7 sm:flex-col sm:items-end sm:pl-0">
-          <span className="whitespace-nowrap text-[12px] leading-[18px] text-text-weak">{t("proto.releaseBackup.backupTime")} {backup.backedAt}</span>
-          {associationCount > 0 ? (
-            <button
-              type="button"
-              className="flex cursor-pointer items-center gap-1 rounded-[6px] border-none bg-transparent px-2 py-1 text-[12px] text-text-base hover:bg-[var(--surface-base)]"
-              aria-expanded={props.expanded}
-              onClick={props.onExpand}
-            >
-              <Icon name="chevron-down-16" size="small" className={cx("size-3.5 transition-transform", !props.expanded && "-rotate-90")} />
-              {t("proto.releaseBackup.associations", { count: associationCount })}
-            </button>
+    <article className="rounded-[16px] border border-[var(--border-weak-base)] bg-background-white px-4 py-3.5">
+      <div className="flex items-start gap-3">
+        <BackupArtifactAvatar type={backup.type} name={name} size={40} />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-h-[22px] items-center">
+            <span className="truncate text-[14px] font-medium leading-[22px] text-text-strong" title={name}>{name}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2 text-[12px] leading-[18px] text-text-weak">
+            <span className="min-w-0 truncate font-mono" title={backup.code}>{backup.code}</span>
+            <span aria-hidden="true" className="h-3 w-px shrink-0 bg-[var(--border-weak-base)]" />
+            <span className="shrink-0 whitespace-nowrap">{t("proto.releaseBackup.backupTime")} {backup.backedAt}</span>
+          </div>
+          {props.progress ? (
+            <div className="mt-1 flex items-center gap-1 text-[12px] leading-[18px] text-[var(--primary-600)]" role="status">
+              <Icon name="loading" size="small" className="size-3.5 shrink-0 animate-spin" />
+              <span className="min-w-0 truncate">{t("proto.releaseBackup.download.progress", { directory: props.progress.directory })}</span>
+              <span className="shrink-0 tabular-nums">{props.progress.percent}%</span>
+            </div>
           ) : null}
         </div>
+        <BrandButton
+          variant="secondary"
+          size="small"
+          disabled={downloading}
+          aria-label={t("proto.releaseBackup.downloadOne", { name })}
+          onClick={props.onDownload}
+          className="shrink-0 gap-1"
+        >
+          <Icon name={downloading ? "loading" : "download"} size="small" className={cx("size-3.5 shrink-0", downloading && "animate-spin")} />
+          {t(downloading ? "proto.releaseBackup.download.ing" : props.downloadedTo ? "proto.releaseBackup.download.again" : "proto.releaseBackup.download.action")}
+        </BrandButton>
       </div>
-      {associationCount > 0 && props.expanded ? (
-        <div className="border-t border-[var(--border-weak-base)] bg-[var(--surface-raised-stronger-non-alpha)] px-3 py-3">
+      {props.downloadedTo && !props.progress ? (
+        <div role="status" className="mt-3 flex items-center gap-2 rounded-[12px] border border-[var(--success-500)] bg-[rgba(4,181,69,0.06)] px-3 py-2">
+          <Icon name="circle-check" size="small" className="size-4 shrink-0 text-[var(--success-500)]" />
+          <span className="min-w-0 truncate text-[13px] leading-5 text-text-base" title={props.downloadedTo}>{t("proto.releaseBackup.downloadedTo", { directory: props.downloadedTo })}</span>
+        </div>
+      ) : null}
+      {associations.length > 0 ? (
+        <div className="mt-3 rounded-[12px] bg-[var(--surface-base)] px-2 py-1.5">
+          <div className="px-2 pb-0.5 pt-1 text-[12px] leading-[18px] text-text-weak">
+            {t("proto.releaseBackup.associations", { count: associations.length })}
+            <span className="mx-1.5 text-[var(--border-weak-base)]">·</span>
+            {t("proto.releaseBackup.associationsDownload", { count: downloadableCount })}
+          </div>
           <AssociationTree parentType={backup.type} associations={backup.associations} agentPurpose={props.agentPurpose} />
         </div>
       ) : null}
@@ -196,44 +264,47 @@ function BackupCard(props: {
   )
 }
 
+function ProjectTabLabel(props: { text: string; count: number }) {
+  return <span className="inline-flex items-center gap-1">{props.text}<span className="tabular-nums opacity-60">{props.count}</span></span>
+}
+
 export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType; agentPurpose?: ReleaseAgentPurpose }) {
   const t = useT()
   const agentPurpose = props.agentPurpose ?? "business"
+  const showProjectFilter = agentPurpose === "business"
   const dialogTitle = t("proto.releaseBackup.titleFor", {
     type: props.artifactType === "agent"
       ? t(`proto.releaseBackup.agentType.${agentPurpose}`)
       : t(`proto.releaseBackup.type.${props.artifactType}`),
   })
-  const hideProjectFilter = props.artifactType === "agent" && agentPurpose !== "business"
   const projects = useSync((state) => state.projects)
   const backups = useReleaseBackupStore((state) => state.backups)
   const downloaded = useReleaseBackupStore((state) => state.downloaded)
   const recordDownload = useReleaseBackupStore((state) => state.recordDownload)
   const [projectFilter, setProjectFilter] = useState("")
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
-  const [downloading, setDownloading] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const visibleBackups = useMemo(() => latestReleaseBackups(backups).filter((backup) => (
-    backup.type === props.artifactType
-    && (backup.type !== "agent" || (backup.agentPurpose ?? "business") === agentPurpose)
-  )), [backups, props.artifactType, agentPurpose])
+  const [progress, setProgress] = useState<Record<string, DownloadProgress>>({})
+  const [pickingId, setPickingId] = useState<string | null>(null)
+  const intervals = useRef(new Set<ReturnType<typeof setInterval>>())
+  const timeouts = useRef(new Set<ReturnType<typeof setTimeout>>())
+  const visibleBackups = useMemo(() => latestReleaseBackups(backups)
+    .filter((backup) => (
+      backup.type === props.artifactType
+      && (backup.type !== "agent" || (backup.agentPurpose ?? "business") === agentPurpose)
+    ))
+    .sort((a, b) => b.backedAt.localeCompare(a.backedAt)), [backups, props.artifactType, agentPurpose])
 
   useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current)
+    intervals.current.forEach(clearInterval)
+    timeouts.current.forEach(clearTimeout)
   }, [])
 
-  const selected = visibleBackups.find((backup) => backup.id === selectedId)
-  const selectedAssociationCount = selected
-    ? flattenAssociations(selected.associations).filter((association) => isAssociationDownloadable(association, agentPurpose)).length
-    : 0
   const projectGroups = useMemo(() => projects
     .map((project) => ({ project, items: visibleBackups.filter((backup) => backup.projectId === project.id) }))
     .filter((group) => group.items.length > 0), [projects, visibleBackups])
-  const activeProjectFilter = projectFilter || projectGroups[0]?.project.id || ""
-  const groups = hideProjectFilter ? projectGroups : projectGroups.filter((group) => group.project.id === activeProjectFilter)
-  const requestDownload = async () => {
-    if (!selected || downloading) return
+  const groups = projectFilter ? projectGroups.filter((group) => group.project.id === projectFilter) : projectGroups
+
+  const requestDownload = async (backup: ReleaseBackup) => {
+    if (pickingId || progress[backup.id]) return
     const directoryPicker = (window as unknown as {
       showDirectoryPicker?: (options: { mode: "readwrite" }) => Promise<{ name: string }>
     }).showDirectoryPicker
@@ -241,112 +312,99 @@ export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType; 
       showToast({ variant: "error", title: t("proto.releaseBackup.download.unsupported") })
       return
     }
-    setDownloading(true)
+    setPickingId(backup.id)
+    let directory: { name: string }
     try {
-      const directory = await directoryPicker.call(window, { mode: "readwrite" })
-      const associationCount = selectedAssociationCount
-      timer.current = setTimeout(() => {
-        recordDownload(selected.id, directory.name)
-        setDownloading(false)
+      directory = await directoryPicker.call(window, { mode: "readwrite" })
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        showToast({ variant: "error", title: t("proto.releaseBackup.download.failed") })
+      }
+      return
+    } finally {
+      setPickingId(null)
+    }
+
+    const name = backupDisplayName(backup.name)
+    const associationCount = flattenAssociations(backup.associations)
+      .filter((association) => isAssociationDownloadable(association, agentPurpose)).length
+    let percent = 0
+    setProgress((current) => ({ ...current, [backup.id]: { directory: directory.name, percent } }))
+    const interval = setInterval(() => {
+      percent = Math.min(100, percent + 14)
+      setProgress((current) => ({ ...current, [backup.id]: { directory: directory.name, percent } }))
+      if (percent < 100) return
+      clearInterval(interval)
+      intervals.current.delete(interval)
+      const timeout = setTimeout(() => {
+        recordDownload(backup.id, directory.name)
+        setProgress((current) => {
+          const next = { ...current }
+          delete next[backup.id]
+          return next
+        })
+        timeouts.current.delete(timeout)
         showToast({
           variant: "success",
           title: t("proto.releaseBackup.download.success"),
-          description: t("proto.releaseBackup.download.completed", {
-            name: selected.name,
-            count: associationCount,
-            directory: directory.name,
-          }),
+          description: t("proto.releaseBackup.download.completed", { name, count: associationCount, directory: directory.name }),
         })
-      }, 500)
-    } catch (error) {
-      setDownloading(false)
-      if (error instanceof DOMException && error.name === "AbortError") return
-      showToast({ variant: "error", title: t("proto.releaseBackup.download.failed") })
-    }
+      }, 250)
+      timeouts.current.add(timeout)
+    }, 120)
+    intervals.current.add(interval)
   }
 
   return (
-    <Dialog title={dialogTitle} fit className="w-[calc(100vw-32px)] max-w-[960px] !rounded-[24px] overflow-hidden">
+    <Dialog title={dialogTitle} fit className="w-[calc(100vw-32px)] max-w-[820px] !rounded-[24px] overflow-hidden">
       <div className="flex h-[min(640px,calc(100vh-64px))] min-h-[440px] flex-col">
-        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          {!hideProjectFilter ? <div role="navigation" className="shrink-0 border-b border-[var(--border-weak-base)] p-3 md:w-[176px] md:border-b-0 md:border-r" aria-label={t("proto.releaseBackup.projectFilter")}>
-            <div className="mb-2 hidden px-2 text-[12px] font-medium leading-[18px] text-text-weak md:block">{t("proto.releaseBackup.projectFilter")}</div>
-            <div className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
-              {projects.map((project) => {
-                const count = visibleBackups.filter((item) => item.projectId === project.id).length
-                return (
-                  <button
-                    key={project.id}
-                    type="button"
-                    className={cx(
-                      "flex shrink-0 cursor-pointer items-center justify-between gap-3 rounded-[8px] border-none px-3 py-2 text-left text-[13px] leading-5",
-                      activeProjectFilter === project.id ? "bg-[rgba(73,93,255,0.08)] text-[var(--primary-600)]" : "bg-transparent text-text-base hover:bg-[var(--surface-base)]",
-                    )}
-                    onClick={() => {
-                      setProjectFilter(project.id)
-                      setSelectedId(null)
-                    }}
-                  >
-                    <span className="whitespace-nowrap">{project.name}</span>
-                    <span className="text-[12px]">{count}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </div> : null}
-          <main className="min-w-0 flex-1 overflow-y-auto p-4">
-            <div className="space-y-5">
-              {groups.length === 0 && (
-                <div className="flex h-full min-h-[240px] items-center justify-center text-[13px] text-text-weak">
-                  {t("proto.releaseBackup.empty")}
+        {showProjectFilter && projectGroups.length > 0 ? (
+          <div className="shrink-0 px-4 pb-1 pt-1">
+            <SegmentedControl
+              className="w-full"
+              layout="scroll"
+              aria-label={t("proto.releaseBackup.projectFilter")}
+              value={projectFilter || "__all"}
+              onChange={(value) => setProjectFilter(value === "__all" ? "" : value)}
+              items={[
+                { value: "__all", label: <ProjectTabLabel text={t("proto.releaseBackup.allProjects")} count={visibleBackups.length} /> },
+                ...projectGroups.map(({ project, items }) => ({
+                  value: project.id,
+                  label: <ProjectTabLabel text={project.name} count={items.length} />,
+                })),
+              ]}
+            />
+          </div>
+        ) : null}
+        <main className="lingee-scrollbar lingee-scrollbar--overlay min-w-0 flex-1 overflow-y-auto px-4 py-4">
+          <div className="space-y-5">
+            {groups.length === 0 && (
+              <div className="flex h-full min-h-[240px] items-center justify-center text-[13px] text-text-weak">
+                {t("proto.releaseBackup.empty")}
+              </div>
+            )}
+            {groups.map(({ project, items }) => (
+              <section key={project.id}>
+                {!projectFilter && projectGroups.length > 1 && (
+                  <h3 className="mb-2 px-1 text-[12px] font-medium leading-[18px] text-text-weak">{project.name}</h3>
+                )}
+                <div className="space-y-2" aria-label={project.name}>
+                  {items.map((backup) => (
+                    <BackupCard
+                      key={backup.id}
+                      backup={backup}
+                      agentPurpose={agentPurpose}
+                      downloadedTo={downloaded[backup.id]}
+                      progress={progress[backup.id]}
+                      picking={pickingId === backup.id}
+                      onDownload={() => void requestDownload(backup)}
+                    />
+                  ))}
                 </div>
-              )}
-              {groups.map(({ project, items }) => (
-                <section key={project.id}>
-                  <header className="mb-2 px-1">
-                    <h3 className="text-[14px] font-medium leading-5 text-text-strong">{project.name}</h3>
-                  </header>
-                  <div className="space-y-2">
-                    {items.map((backup) => (
-                      <BackupCard
-                        key={backup.id}
-                        backup={backup}
-                        agentPurpose={agentPurpose}
-                        selected={selectedId === backup.id}
-                        expanded={!!expanded[backup.id]}
-                        downloadedTo={downloaded[backup.id]}
-                        onSelect={() => setSelectedId((current) => current === backup.id ? null : backup.id)}
-                        onExpand={() => setExpanded((current) => ({ ...current, [backup.id]: !current[backup.id] }))}
-                      />
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </div>
-          </main>
-        </div>
-        <footer className="flex shrink-0 flex-col gap-3 border-t border-[var(--border-weak-base)] px-4 py-3 sm:flex-row sm:items-center">
-          <div className="min-w-0 flex-1">
-            {selected ? (
-              <>
-                <div className="truncate text-[13px] font-medium leading-5 text-text-strong">{t("proto.releaseBackup.selected", { name: selected.name })}</div>
-                <div className="text-[12px] leading-[18px] text-text-weak">{t("proto.releaseBackup.downloadSummary", { count: selectedAssociationCount })}</div>
-              </>
-            ) : <span className="text-[13px] leading-5 text-text-weak">{t("proto.releaseBackup.selectPrompt")}</span>}
+              </section>
+            ))}
           </div>
-          <div className="flex items-center gap-2">
-            <BrandButton
-              variant="primary"
-              size="normal"
-              icon="download"
-              disabled={!selected || downloading}
-              title={selected ? t("proto.releaseBackup.download.action") : t("proto.releaseBackup.selectPrompt")}
-              onClick={() => void requestDownload()}
-            >
-              {t(downloading ? "proto.releaseBackup.download.ing" : "proto.releaseBackup.download.action")}
-            </BrandButton>
-          </div>
-        </footer>
+        </main>
       </div>
     </Dialog>
   )

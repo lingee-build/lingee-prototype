@@ -8,7 +8,6 @@ import { DEV_TOOLS, devToolName, spaceName } from "./catalog"
 import { publicUrl } from "@/lib/public-url"
 import { TeamAvatar } from "./AgentPicker"
 import { useAgentLookup } from "./use-dev-agent"
-import { ReleaseBackupHint } from "@/features/release-backup/ReleaseBackupDialog"
 
 interface Check {
   name: string
@@ -128,6 +127,10 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
     props.onDone?.()
   }
   const where = scope === "team" ? "空间共享" : "租户内共享"
+  const spaceResultText = spaceResult ? [
+    spaceResult.joined.length > 0 ? `已加入：${spaceResult.joined.map(spaceName).join("、")}，并备份到“发布存档”` : "",
+    spaceResult.reviewing.length > 0 ? `待空间管理员审核：${spaceResult.reviewing.map(spaceName).join("、")}` : "",
+  ].filter(Boolean).join("；") : ""
   const items = isTeam
     ? (agent.team?.steps ?? []).map((x) => { const a = lookup(x.agentId); return { key: x.agentId, icon: a ? <img src={publicUrl(a.avatar)} alt="" className="size-9 rounded-full" /> : null, name: a?.name ?? x.agentId, desc: x.duty, tag: agent.team?.captain === x.agentId ? "组长" : undefined } })
     : (agent.devTools ?? []).map((id) => ({ key: id, icon: <span className="flex size-9 items-center justify-center rounded-[10px] bg-[rgba(73,93,255,0.08)] text-[15px] text-[#495DFF]">{devToolName(id).slice(0, 1)}</span>, name: devToolName(id), desc: DEV_TOOLS.find((t) => t.id === id)?.desc ?? "", tag: undefined }))
@@ -219,14 +222,8 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
           <div className="flex flex-col items-center gap-3 py-8 text-center" data-testid="publish-result">
             <Icon name="circle-check" className="size-12 text-[var(--green-600,#1a9b4b)]" />
             <span className="text-[18px] font-medium text-text-strong">{result === "active" ? "发布成功" : "已提交审核"}</span>
-            {spaceResult && <span className="text-[13px] text-text-weak">
-              {spaceResult.joined.length > 0 && `已加入：${spaceResult.joined.map(spaceName).join("、")}`}
-              {spaceResult.joined.length > 0 && spaceResult.reviewing.length > 0 && "；"}
-              {spaceResult.reviewing.length > 0 && `待空间管理员审核：${spaceResult.reviewing.map(spaceName).join("、")}`}
-            </span>}
-            <div className="w-full text-left">
-              <ReleaseBackupHint type="agent" agentPurpose={isTeam ? "devTeam" : "dev"} published={result === "active"} />
-            </div>
+            {scope === "tenant" && <span className="text-[13px] text-[var(--neutral-500)]">审核通过后将备份到“发布存档”。</span>}
+            {spaceResultText && <span className="text-[13px] text-text-weak">{spaceResultText}。</span>}
           </div>
         )}
         <div className="flex justify-end gap-3">

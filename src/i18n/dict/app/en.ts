@@ -2443,7 +2443,7 @@ export const dict = {
   "kcode.mcpApp.action.testSuccess": "Test upload successful, status:",
   "kcode.mcpApp.action.testSandboxSuccess":
     "Sandbox upload successful. You can now create skills using the business component.",
-  "kcode.mcpApp.action.submitSuccess": "Upload successful. You can now create skills using the business component.",
+  "kcode.mcpApp.action.submitSuccess": "Uploaded successfully. Once approved, it will be backed up to Release archive.",
   "kcode.mcpApp.action.localTest": "Local Test",
   "kcode.mcpApp.action.sandboxTest": "Test",
   "kcode.mcpApp.action.buildFirstLocalTest": "Please build the component before local testing",
@@ -3375,6 +3375,7 @@ export const dict = {
   "kcode.skillDev.batch.dialog.deleteDoneFail": "{{count}} failed to delete.",
   "kcode.skillDev.batch.dialog.submitDoneTitle": "Submitted! Awaiting admin review",
   "kcode.skillDev.batch.dialog.submitDoneTxt": "Your {{count}} skills have entered the enterprise distribution review process and will be published to the team skill market once approved.",
+  "kcode.skillDev.batch.dialog.submitDoneTxtBackup": "You submitted {{count}} skills for enterprise review. Once approved, they will be automatically published to the enterprise marketplace and backed up to Release archive.",
   "kcode.skillDev.batch.dialog.installDoneTitle": "Submitted successfully!",
   "kcode.skillDev.batch.dialog.installDoneTxt": "{{count}} skills passed security checks and were submitted to Work; ready to use now.",
   "kcode.skillDev.batch.dialog.partialDoneTitle": "Partially submitted",

@@ -364,7 +364,7 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
                 <Icon name="circle-check" size="medium" className="size-6 text-[var(--success-500)]" />
               </div>
               <span className="text-[16px] font-medium text-text-strong">已提交审核</span>
-              <span className="text-[13px] text-[var(--neutral-500)]">共 {toSubmit.length} 项，管理员会一起审核</span>
+              {toSubmit.length > 1 && <span className="text-[13px] text-[var(--neutral-500)]">本次共提交 {toSubmit.length} 项，管理员会一起审核。审核通过后将备份到“发布存档”。</span>}
             </div>
           )}
         </div>
