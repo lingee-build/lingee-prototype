@@ -3275,7 +3275,7 @@ export const dict = {
   "kcode.skillPreview.check.category.hasFail": "Has failures",
   "kcode.skillPreview.check.fixPrompt": "Fix",
   "kcode.skillPreview.check.insp.groupProblemCount": "{{count}} items",
-  "kcode.skillPreview.check.insp.score": "Results",
+  "kcode.skillPreview.check.insp.score": "Check Result",
   "kcode.skillPreview.check.insp.blockFail": "Required",
   "kcode.skillPreview.check.insp.warnFail": "Advisory",
   "kcode.skillPreview.check.insp.noFail": "No failed checks",

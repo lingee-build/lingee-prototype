@@ -3154,7 +3154,7 @@ export const dict = {
   "kcode.skillPreview.check.category.hasFail": "有未通过项",
   "kcode.skillPreview.check.fixPrompt": "去修复",
   "kcode.skillPreview.check.insp.groupProblemCount": "{{count}} 项",
-  "kcode.skillPreview.check.insp.score": "检测结果",
+  "kcode.skillPreview.check.insp.score": "检测结论",
   "kcode.skillPreview.check.insp.blockFail": "必检项",
   "kcode.skillPreview.check.insp.warnFail": "提示项",
   "kcode.skillPreview.check.insp.noFail": "无未通过项",
