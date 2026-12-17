@@ -173,6 +173,8 @@ export function Component() {
   useEffect(() => {
     if (!sessionId && search.get("demo") === "procurement") setDraft(procurementPrompt)
     const demo = search.get("demo") ?? ""
+    // 新任务页默认走方案二；只有从方案一链接进入时才用方案一
+    if (!sessionId && demo !== "agent-spec") sessionStorage.setItem("proto-agent-mode", "arch")
     if (!sessionId && (demo === "agent-spec" || demo === "agent-arch")) {
       sessionStorage.setItem("proto-agent-mode", demo === "agent-arch" ? "arch" : "spec")
       setDraft(PRODUCTION_PROMPT)

@@ -235,7 +235,9 @@ export async function runAssistantStream(sessionId: string, prompt: string, emit
     }
     if (step.permission && !aborted()) {
       emit({ type: "permission.asked", request: { id: uid("per"), sessionId, ...step.permission } })
+      const waitStart = Date.now()
       const reply = (await wait("clarification")) as PermissionReply | undefined
+      message.time.waited = (message.time.waited ?? 0) + Date.now() - waitStart
       emit({ type: "permission.replied", sessionId })
       if (reply === "reject") {
         push({ id: uid("prt"), type: "text", text: "已按你的要求取消执行该命令。需要继续时告诉我即可。" })
@@ -258,7 +260,9 @@ export async function runAssistantStream(sessionId: string, prompt: string, emit
       const tool: Part = { id: uid("prt"), type: "tool", tool: "question", title: step.question[0].question, state: "running" }
       push(tool)
       emit({ type: "question.asked", request: { id: uid("que"), sessionId, questions: step.question } })
+      const waitStart = Date.now()
       const answers = (await wait("clarification")) as string[][] | undefined
+      message.time.waited = (message.time.waited ?? 0) + Date.now() - waitStart
       if (!aborted()) step.onAnswer?.(answers ?? [])
       emit({ type: "question.replied", sessionId })
       const summary = (answers ?? []).map((x) => x.join("、")).filter(Boolean)

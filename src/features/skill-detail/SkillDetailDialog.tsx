@@ -32,7 +32,7 @@ export function SkillDetailDialog(props: { skill: Skill; initialTab?: DetailTab;
   const [tab, setTab] = useState<DetailTab>(props.initialTab ?? "overview")
   // 检测过的技能带着上一次的报告（平台报告 × Build 本地判定的合成视图），没检测过的显示「未检测」
   const locale = useLocaleStore((s) => s.locale)
-  const conclusion = useMemo(() => conclusionOf(skill, locale), [skill, locale])
+  const conclusion = useMemo(() => conclusionOf(skill, locale, { scope: "check" }), [skill, locale])
   const [checked, setChecked] = useState(() => conclusion.state !== "none")
   const submitted = skill.enterpriseStatus !== "saved"
   const rejectionReason = skill.reason ? t("ui.tile.rejectionReason", { reason: skill.reason }) : ""

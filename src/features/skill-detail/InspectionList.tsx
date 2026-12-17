@@ -5,33 +5,28 @@ import { useT } from "@/i18n"
 import { CheckIcon, WarningCircle } from "./CheckGroup"
 import { itemLevelOf, fixBriefOf, type FixBrief, type InspectionGroup, type InspectionItem, type PlatformReport } from "@/mock/fixtures/inspection-report"
 
-/** 界面只有两级：必检（目录 block，或动态级别本次为 P0）、提示（P1、P2 与未定级的 dynamic）。建议级不单列，P2 归提示；不显示 P0-P2 原值（R7） */
+/** 界面只有两级：必检（报告 P0）、提示（P1、P2）；不显示 P0-P2 原值（R7） */
 const levelKeyOf = (item: InspectionItem) =>
   itemLevelOf(item) === "block" ? "kcode.skillPreview.check.severity.block" : "kcode.skillPreview.check.severity.warn"
 
-/** 不适用标记：灰色圆圈里一横，不参与通过 / 未通过计数 */
-function NaMark(props: { className?: string }) {
-  return <span className={cx("flex size-4 shrink-0 items-center justify-center rounded-full border border-[var(--neutral-300)] text-[10px] leading-none text-[var(--neutral-400)]", props.className)}>—</span>
-}
+/** 报告没给该字段时的占位 */
+const EMPTY = "—"
 
 /**
- * 检测页签的报告主体：8 组检测项（US-2026-106532 目录全集）。
- * 每条显示状态图标、名称、级别徽标（阻断 / 提示）与说明；来源不展示给用户（目录字段，界面不标）；
- * 未通过的展开「现象 / 位置 / 相关代码 / 建议」（R5：定位用平台 issue、做法先平台建议），并可逐条「去修复」。
+ * 检测页签的报告主体：报告 issues 按维度分组，只列有问题的那几条。
+ * 名称、级别、建议常显，点「查看原因」展开现象、位置、相关代码（三项恒显示，报告没给的写「—」）；全部取报告 issue。
+ * 每条另有「去修复」，条目与修复指令的字段同源（R5）。
  * 界面不显示 ruleId / 英文维度 / P0-P2 原值（R7）。
  */
 export function InspectionList(props: {
   groups: InspectionGroup[]
   onFixPrompt?: (brief: FixBrief) => void
 }) {
-  // 只列未通过与不适用项：通过项不展示（分母不影响结论，且干扰注意力）；没有任何问题时整块不渲染
-  const problemGroups = props.groups
-    .map((group) => ({ ...group, items: group.items.filter((item) => item.status !== "ok") }))
-    .filter((group) => group.items.length > 0)
-  if (problemGroups.length === 0) return null
+  // 分组里只有报告报出的问题项；没有问题时整块不渲染
+  if (props.groups.length === 0) return null
   return (
     <div className="flex flex-col">
-      {problemGroups.map((group) => (
+      {props.groups.map((group) => (
         <InspectionGroupCard key={group.id} group={group} onFixPrompt={props.onFixPrompt} />
       ))}
     </div>
@@ -74,19 +69,12 @@ function InspectionGroupCard(props: { group: InspectionGroup; onFixPrompt?: (bri
           <div className="mx-4 border-t border-[var(--border-search-base)]" />
           {items.map((item) => {
             const fail = item.status === "fail"
-            const notApplicable = item.status === "na"
             const open = !!reasons[item.id]
             return (
               <div key={item.id} className="px-6 py-3.5 flex flex-col">
                 <div className="flex items-center gap-3 justify-between">
                   <div className="flex items-center gap-2 min-w-0">
-                    {item.status === "ok" ? (
-                      <CheckIcon name="CheckSuccessIcon" className="size-4 shrink-0" />
-                    ) : notApplicable ? (
-                      <NaMark />
-                    ) : (
-                      <WarningCircle className={cx("size-4 shrink-0", fail ? "text-[var(--danger-600)]" : "text-[var(--warning-600)]")} />
-                    )}
+                    <WarningCircle className={cx("size-4 shrink-0", fail ? "text-[var(--danger-600)]" : "text-[var(--warning-600)]")} />
                     <span className="ms-1 text-[14px] font-medium leading-[20px] truncate" title={item.name}>
                       {item.name}
                     </span>
@@ -117,13 +105,8 @@ function InspectionGroupCard(props: { group: InspectionGroup; onFixPrompt?: (bri
                     </div>
                   )}
                 </div>
-                <div className="pl-7 mt-1">
-                  <div className="text-[12px] text-[var(--text-tile-desc)]">{item.desc}</div>
-                </div>
-                {notApplicable && item.msg && (
-                  <div className="pl-7 mt-1 text-[12px] leading-[18px] text-[var(--neutral-500)]">
-                    {t("kcode.skillPreview.check.insp.na")}：{item.msg}
-                  </div>
+                {item.issue?.suggestion && (
+                  <div className="pl-7 mt-1 text-[12px] leading-[18px] text-[var(--text-tile-desc)]">{item.issue.suggestion}</div>
                 )}
                 {open && (
                   <div
@@ -134,30 +117,24 @@ function InspectionGroupCard(props: { group: InspectionGroup; onFixPrompt?: (bri
                         : "bg-[linear-gradient(146deg,rgba(255,109,55,0.08)_0%,rgba(255,109,55,0.02)_100%)] text-[var(--warning-600)]",
                     )}
                   >
-                    {(item.msg ?? item.failMsg) && (
-                      <div>
-                        <span className="opacity-70">{t("kcode.skillPreview.check.insp.phenomenon")}：</span>
-                        {item.msg ?? item.failMsg}
-                      </div>
-                    )}
-                    {item.issue?.location && (
-                      <div>
-                        <span className="opacity-70">{t("kcode.skillPreview.check.insp.location")}：</span>
-                        {item.issue.location}
-                      </div>
-                    )}
-                    {item.issue?.sourceSnippet && (
-                      <div className="flex flex-col gap-1">
-                        <span className="opacity-70">{t("kcode.skillPreview.check.insp.snippet")}：</span>
-                        <code className="font-mono text-[12px] leading-[18px] bg-black/5 rounded-[6px] px-2 py-1 break-all">{item.issue.sourceSnippet}</code>
-                      </div>
-                    )}
-                    {(item.issue?.suggestion ?? item.fix) && (
-                      <div>
-                        <span className="opacity-70">{t("kcode.skillPreview.check.insp.suggestion")}：</span>
-                        {item.issue?.suggestion ?? item.fix}
-                      </div>
-                    )}
+                    {/* 三项恒显示：报告没给的写「—」，不用本地数据补 */}
+                    <div>
+                      <span className="opacity-70">{t("kcode.skillPreview.check.insp.phenomenon")}：</span>
+                      {item.msg || EMPTY}
+                    </div>
+                    <div>
+                      <span className="opacity-70">{t("kcode.skillPreview.check.insp.location")}：</span>
+                      {item.issue?.location || EMPTY}
+                    </div>
+                    {/* 代码跟在标签后面，一行放不下才折行；没有代码就写「—」 */}
+                    <div className="flex flex-wrap items-baseline gap-x-1 gap-y-1">
+                      <span className="opacity-70">{t("kcode.skillPreview.check.insp.snippet")}：</span>
+                      {item.issue?.sourceSnippet ? (
+                        <code className="font-mono text-[12px] leading-[18px] bg-black/5 rounded-[6px] px-2 py-0.5 break-all">{item.issue.sourceSnippet}</code>
+                      ) : (
+                        <span>{EMPTY}</span>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -169,10 +146,9 @@ function InspectionGroupCard(props: { group: InspectionGroup; onFixPrompt?: (bri
   )
 }
 
-/** 检测结果区头部：检测总分（平台 report.score / grade 原样展示，十维明细不展示）＋ 未通过项按级别拆分 ＋ 整块折叠开关；没有检查项可列时不做折叠 */
+/** 检测结果区头部：结论行（未通过项按级别拆分，不展示分数与评级）＋ 整块折叠开关；没有检查项可列时不做折叠 */
 export function InspectionScore(props: { report: PlatformReport; counts: { fail: number; warn: number; blockFail: number }; open: boolean; onToggle: () => void; collapsible?: boolean }) {
   const t = useT()
-  const report = props.report.data.report
   // 与列表标签同口径（itemLevelOf）：未通过项按级别拆「必检项 / 提示项」，不适用项不计
   const blockFail = props.counts.blockFail
   const warnFail = Math.max(0, props.counts.fail + props.counts.warn - blockFail)
@@ -199,9 +175,6 @@ export function InspectionScore(props: { report: PlatformReport; counts: { fail:
         </span>
       </span>
       <span className="flex items-center gap-2 shrink-0">
-        <span className="rounded-[10px] bg-surface-skill-severity px-2 py-px text-[12px] leading-[20px] text-[var(--gray-blue-700)]">
-          {t("kcode.skillPreview.check.insp.scoreBadge", { score: report.score, grade: report.grade })}
-        </span>
         {props.collapsible !== false && (
           <Icon
             name="chevron-right-16"

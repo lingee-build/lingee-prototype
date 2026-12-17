@@ -56,7 +56,7 @@ export function SkillDrawer(props: { id: string; working: boolean }) {
   const skill = query.data
   const detail = useMemo(() => (skill ? skillDetailOf(skill) : undefined), [skill])
   const projectName = useSync((s) => s.projects.find((x) => x.id === skill?.projectId)?.name)
-  const conclusion = useMemo(() => (skill ? conclusionOf(skill, locale) : null), [skill, locale])
+  const conclusion = useMemo(() => (skill ? conclusionOf(skill, locale, { scope: "check" }) : null), [skill, locale])
   const startFixSessions = useStartFixSessions()
   // 未检测过时是空态，点过「开始检测」后按已检测展示；其余情况与技能详情弹窗同源（conclusionOf）
   const [rechecked, setRechecked] = useState(false)

@@ -5,7 +5,8 @@ import { agentRepairScenario } from "./agent-repair"
 import { procurementCreateScenario, procurementTestScenario } from "./procurement-create"
 import { procurementArtifacts } from "../procurement-artifacts"
 import { agentCreateScenario } from "./agent-create"
-import { isReconPrompt, isWeeklyPrompt, reconScenario, weeklyScenario } from "./agent-project"
+import { agentEvalScenario, isReconPrompt, isWeeklyPrompt, reconScenario, weeklyScenario } from "./agent-project"
+import { agentProjects } from "../agent-projects"
 import { mcpAppCreateScenario } from "./mcp-app-create"
 import { mcpAppLocalTestScenario, isMcpAppLocalTest } from "./mcp-app-local-test"
 import { mcpAppRegularAccessScenario } from "./mcp-app-regular-access"
@@ -27,6 +28,17 @@ export { mcpAppLocalTestScenario, isMcpAppLocalTest }
 
 /** 按提示词开头的技能（/xxx）挑剧本：智能体开发、业务组件开发各有一套，其余都按技能开发回放 */
 export function pickScenario(ctx: ScenarioContext): Scenario {
+  // 智能体构建会话里的评测：用户回复「发起评测」「运行评测」等
+  // 评测引导：构建会话里，处于待评测 / 已生成用例阶段时，肯定答复进入下一步，否定答复不评测
+  if (ctx.sessionId && agentProjects.bySession(ctx.sessionId)?.evalStage && agentProjects.bySession(ctx.sessionId)?.evalStage !== "done") {
+    const reply = ctx.prompt.trim()
+    if (/不|先不|暂不|算了|跳过/.test(reply) && !/不错/.test(reply)) return { todos: [], steps: [{ text: "好的，暂不评测。之后需要时直接说「发起评测」即可。" }] }
+  }
+  if (ctx.sessionId && /要|是|好|行|可以|嗯|对|ok|OK|评测|运行|开始|跑/.test(ctx.prompt)) {
+    const project = agentProjects.bySession(ctx.sessionId)
+    const scenario = project && agentEvalScenario(project)
+    if (scenario) return scenario
+  }
   const preparation = artifactConfigScenario(ctx)
   if (preparation) return preparation
   if (ctx.repairTarget) return ctx.repairTarget.objectType === "agent" ? agentRepairScenario(ctx) : skillRepairScenario(ctx)

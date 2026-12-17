@@ -124,7 +124,7 @@ export interface Message {
   id: string
   sessionId: string
   role: "user" | "assistant"
-  time: { created: number; completed?: number }
+  time: { created: number; completed?: number; /** 等待用户回复的时长，不计入处理耗时 */ waited?: number }
   parts: Part[]
   agent?: string
   model?: string

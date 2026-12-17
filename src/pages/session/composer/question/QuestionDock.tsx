@@ -19,6 +19,8 @@ export function QuestionDock(props: { request: QuestionRequest; onSubmit: (answe
   const navigating = useRef(false)
   const sections = useRef<Array<HTMLDivElement | null>>([])
   const [hoverConfirm, setHoverConfirm] = useState(false)
+  // 收起后只留一条摘要栏，方便用户回看上方对话内容（如架构图、文档卡片）再作答
+  const [collapsed, setCollapsed] = useState(false)
   const single = questions.length <= 1
   const hasRecommended = questions.some((q) => q.options.some((o) => o.recommended))
   const customLabel = t("ui.messagePart.option.typeOwnAnswer")
@@ -55,7 +57,38 @@ export function QuestionDock(props: { request: QuestionRequest; onSubmit: (answe
     state.setTab(remaining[0])
   }
 
+  const toggleClass = "inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-weak,#86909c)] hover:bg-black/5"
+  const toggle = (
+    <button
+      type="button"
+      onClick={() => setCollapsed((v) => !v)}
+      aria-label={collapsed ? "展开" : "收起"}
+      title={collapsed ? "展开" : "收起"}
+      className={collapsed ? `absolute right-3 top-1/2 -translate-y-1/2 ${toggleClass}` : toggleClass}
+    >
+      <Icon name="chevron-down" size="small" className={collapsed ? "rotate-180" : undefined} />
+    </button>
+  )
+
+  if (collapsed) {
+    return (
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => setCollapsed(false)}
+          className="flex w-full items-center gap-2 rounded-2xl !border !border-solid !border-[rgba(0,0,0,0.06)] !bg-white outline-none px-4 py-3 pr-12 text-left text-[14px] shadow-[0_4px_16px_rgba(0,0,0,0.06)]"
+        >
+          <span className="shrink-0 rounded-md bg-[var(--primary-50,#eef3ff)] px-1.5 py-0.5 text-[12px] text-[var(--primary-600,#3370ff)]">待回复</span>
+          <span className="truncate">{questions[state.tab]?.question}</span>
+          {!single && <span className="shrink-0 text-[12px] text-[#86909c]">{`${state.tab + 1}/${questions.length}`}</span>}
+        </button>
+        {toggle}
+      </div>
+    )
+  }
+
   return (
+    <div className="relative">
     <DockPrompt
       kind="question"
       onKeyDown={(e) => {
@@ -92,6 +125,7 @@ export function QuestionDock(props: { request: QuestionRequest; onSubmit: (answe
               >
                 <Icon name="question-down" size="small" />
               </button>
+              {toggle}
             </div>
           </div>
         )
@@ -249,5 +283,7 @@ export function QuestionDock(props: { request: QuestionRequest; onSubmit: (answe
         ))}
       </div>
     </DockPrompt>
+    {single && <div className="absolute right-4 top-3 z-50">{toggle}</div>}
+    </div>
   )
 }

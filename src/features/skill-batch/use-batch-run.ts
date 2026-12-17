@@ -12,7 +12,7 @@ export type Phase = "select" | "deleteConfirm" | "checking" | "decision" | "uplo
 export interface BatchItem {
   skill: Skill
   selected: boolean
-  status: "pending" | "running" | "pass" | "fail"
+  status: "pending" | "running" | "pass" | "fail" | "incomplete"
   expanded: boolean
   /** 判定明细（与检测页签同一份）：未通过项与提示项 */
   failed: VerdictItem[]
@@ -48,8 +48,12 @@ export function useBatchRun(options: { mode: BatchMode; route: BatchRoute; skill
     setItems((all) => all.map((x) => (x.skill.id === id ? { ...x, ...(typeof change === "function" ? change(x) : change) } : x)))
 
   const scoped = items.filter((x) => x.selected)
-  const passItems = scoped.filter((x) => x.reasons.length === 0)
-  const failItems = scoped.filter((x) => x.reasons.length > 0)
+  // 检测失败的技能按未检测处理：不算不通过、不进通过项、不能提交（PRD：检测失败不是结论）
+  const passItems = scoped.filter((x) => x.status === "pass")
+  const failedItems = scoped.filter((x) => x.status === "fail")
+  const uncheckedItems = scoped.filter((x) => x.status === "incomplete")
+  /** 不能提交的项（不通过 + 未检测），只用于计数 */
+  const failItems = [...failedItems, ...uncheckedItems]
   const confirmSet = confirmSel ?? new Set(passItems.map((x) => x.skill.id))
 
   const runCheck = async () => {
@@ -69,10 +73,10 @@ export function useBatchRun(options: { mode: BatchMode; route: BatchRoute; skill
         await sleep(CHECK_MS + Math.random() * CHECK_JITTER_MS)
         if (cancelled.current) return
         // 报告回执：判定只有一份，不通过项决定能不能提交，提示项不影响
-        const verdict = verdictOf(target.skill, locale, { personalRoute: route === "personal" })
+        const verdict = verdictOf(target.skill, locale, { scope: mode === "check" ? "check" : "submit" })
         const blocked = verdict.failed.filter((x) => x.level === "block")
         patch(id, {
-          status: blocked.length > 0 ? "fail" : "pass",
+          status: verdict.incomplete ? "incomplete" : blocked.length > 0 ? "fail" : "pass",
           reasons: blocked.map((x) => `${x.groupLabel}：${x.name}`),
           failed: verdict.failed,
           expanded: false,
@@ -93,7 +97,7 @@ export function useBatchRun(options: { mode: BatchMode; route: BatchRoute; skill
     setPhase("uploading")
     setProgress(0)
     // 只提交确认页勾选且没有阻断项的技能
-    const targets = items.filter((x) => x.selected && x.reasons.length === 0 && confirmSet.has(x.skill.id))
+    const targets = items.filter((x) => x.selected && x.status === "pass" && x.reasons.length === 0 && confirmSet.has(x.skill.id))
     setItems((all) => all.map((x) => (targets.includes(x) ? { ...x, status: "pending" } : x)))
     for (const [index, target] of targets.entries()) {
       if (cancelled.current) return
@@ -127,6 +131,10 @@ export function useBatchRun(options: { mode: BatchMode; route: BatchRoute; skill
     items,
     scoped,
     passItems,
+    /** 真正不通过的项：给去修复用 */
+    failedItems,
+    /** 检测失败、停在未检测的项：不能提交，不给去修复 */
+    uncheckedItems,
     failItems,
     selectedCount: items.filter((x) => x.selected).length,
     /** 确认页当前勾选集合（默认通过项全选） */

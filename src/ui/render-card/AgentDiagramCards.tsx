@@ -88,19 +88,35 @@ export function AgentArchCard(props: { config: Record<string, string> }) {
   )
 }
 
+/** 核心流程：竖向时间线，每步一行（序号 · 标题 · 一句话说明），按需 / 需确认用标签区分 */
 export function FlowDiagram({ steps }: { steps: string[] }) {
+  const items = steps.map((x) => { const [title, desc = "", mark = ""] = x.split("::"); return { title, desc, mark } })
   return (
-    <div className="flex items-center gap-1.5 flex-wrap">
-      {steps.map((s, i) => (
-        <div key={s} className="flex items-center gap-1.5">
-          <span className="inline-flex items-center gap-1.5 rounded-[10px] border border-[var(--neutral-100)] bg-[var(--neutral-50)] px-2.5 py-1.5 text-[13px] leading-[20px] text-text-strong">
-            <span className="flex items-center justify-center size-4 rounded-full text-[10px] bg-[var(--primary-600)] [color:#fff]">{i + 1}</span>
-            {s}
-          </span>
-          {i < steps.length - 1 && <span className="text-text-weak text-[12px]">→</span>}
-        </div>
-      ))}
-    </div>
+    <ol className="m-0 p-0 list-none">
+      {items.map((it, i) => {
+        const last = i === items.length - 1
+        const accent = it.mark === "confirm" ? "#C2700A" : it.mark === "optional" ? "var(--neutral-400)" : "var(--primary-600)"
+        return (
+          <li key={it.title} className="relative flex gap-3 pb-3 last:pb-0">
+            {!last && <span className="absolute left-[11px] top-6 bottom-0 w-px" style={{ background: "var(--neutral-200, #dfe3ea)" }} />}
+            <span
+              className="relative z-[1] flex items-center justify-center size-6 shrink-0 rounded-full text-[12px] font-medium"
+              style={it.mark === "optional" ? { border: `1px dashed ${accent}`, color: "var(--text-color-secondary-82)", background: "var(--background-base,#fff)" } : { background: accent, color: "#fff" }}
+            >
+              {i + 1}
+            </span>
+            <div className="min-w-0 pt-0.5">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[14px] font-medium leading-[20px] text-text-strong">{it.title}</span>
+                {it.mark === "optional" && <span className="h-[18px] px-1 rounded-[4px] text-[11px] leading-[18px] text-text-weak bg-[var(--neutral-50)]">按需</span>}
+                {it.mark === "confirm" && <span className="h-[18px] px-1 rounded-[4px] text-[11px] leading-[18px]" style={{ color: "#C2700A", background: "rgba(255,153,0,0.10)" }}>需用户确认</span>}
+              </div>
+              {it.desc && <div className="mt-0.5 text-[13px] leading-[20px] text-text-weak">{it.desc}</div>}
+            </div>
+          </li>
+        )
+      })}
+    </ol>
   )
 }
 
@@ -108,7 +124,7 @@ export function AgentFlowCard(props: { config: Record<string, string> }) {
   const steps = (props.config.steps ?? "").split("|").filter(Boolean)
   return (
     <div data-testid="agent-flow-card" className="w-full rounded-[16px] border border-[var(--neutral-100)] bg-[var(--background-base,#fff)] p-4">
-      <div className="text-[12px] leading-[20px] text-text-weak mb-3">核心流程</div>
+      <div className="text-[12px] leading-[20px] text-text-weak mb-3">智能体核心流程</div>
       <FlowDiagram steps={steps} />
       {props.config.note && <div className="mt-3 text-[12px] leading-[20px] text-text-weak">{props.config.note}</div>}
     </div>

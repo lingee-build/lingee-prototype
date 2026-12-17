@@ -23,7 +23,7 @@ const Divider = () => <div className="w-[0.5px] h-[50px] bg-[var(--neutral-100)]
 
 /**
  * 检测结论格：唯一来源是 conclusionOf 的结论，与批量选择步、检测页签同一套词。
- * 未完成既不算通过也不算不通过，单独一态。
+ * 检测失败按未检测展示（服务不可用，不算通过也不算不通过）。
  */
 export function securityFromRisk(state: InspectionScenario, t: ReturnType<typeof useT>) {
   switch (state) {
