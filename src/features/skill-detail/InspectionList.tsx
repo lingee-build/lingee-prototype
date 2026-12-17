@@ -9,9 +9,12 @@ import { itemLevelOf, fixBriefOf, type FixBrief, type InspectionGroup, type Insp
 const levelKeyOf = (item: InspectionItem) =>
   itemLevelOf(item) === "block" ? "kcode.skillPreview.check.severity.block" : "kcode.skillPreview.check.severity.warn"
 
+/** 报告没给该字段时的占位 */
+const EMPTY = "—"
+
 /**
  * 检测页签的报告主体：报告 issues 按维度分组，只列有问题的那几条。
- * 名称、级别、建议常显，点「查看原因」展开现象、位置、相关代码；全部取报告 issue，来源不展示给用户（界面不标）。
+ * 名称、级别、建议常显，点「查看原因」展开现象、位置、相关代码（三项恒显示，报告没给的写「—」）；全部取报告 issue。
  * 每条另有「去修复」，条目与修复指令的字段同源（R5）。
  * 界面不显示 ruleId / 英文维度 / P0-P2 原值（R7）。
  */
@@ -114,24 +117,23 @@ function InspectionGroupCard(props: { group: InspectionGroup; onFixPrompt?: (bri
                         : "bg-[linear-gradient(146deg,rgba(255,109,55,0.08)_0%,rgba(255,109,55,0.02)_100%)] text-[var(--warning-600)]",
                     )}
                   >
-                    {item.msg && (
-                      <div>
-                        <span className="opacity-70">{t("kcode.skillPreview.check.insp.phenomenon")}：</span>
-                        {item.msg}
-                      </div>
-                    )}
-                    {item.issue?.location && (
-                      <div>
-                        <span className="opacity-70">{t("kcode.skillPreview.check.insp.location")}：</span>
-                        {item.issue.location}
-                      </div>
-                    )}
-                    {item.issue?.sourceSnippet && (
-                      <div className="flex flex-col gap-1">
-                        <span className="opacity-70">{t("kcode.skillPreview.check.insp.snippet")}：</span>
+                    {/* 三项恒显示：报告没给的写「—」，不用本地数据补 */}
+                    <div>
+                      <span className="opacity-70">{t("kcode.skillPreview.check.insp.phenomenon")}：</span>
+                      {item.msg || EMPTY}
+                    </div>
+                    <div>
+                      <span className="opacity-70">{t("kcode.skillPreview.check.insp.location")}：</span>
+                      {item.issue?.location || EMPTY}
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="opacity-70">{t("kcode.skillPreview.check.insp.snippet")}：</span>
+                      {item.issue?.sourceSnippet ? (
                         <code className="font-mono text-[12px] leading-[18px] bg-black/5 rounded-[6px] px-2 py-1 break-all">{item.issue.sourceSnippet}</code>
-                      </div>
-                    )}
+                      ) : (
+                        <span>{EMPTY}</span>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
