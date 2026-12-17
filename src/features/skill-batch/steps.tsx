@@ -7,7 +7,6 @@ import { cx } from "@/lib/cx"
 import { useLocaleStore, useT } from "@/i18n"
 import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
 import { skillDetailOf } from "@/mock/fixtures/skill-detail"
-import { ReleaseBackupHint } from "@/features/release-backup/ReleaseBackupDialog"
 import { conclusionOf, type InspectionScenario } from "@/mock/fixtures/inspection-report"
 import { BATCH_MAX, type BatchItem, type BatchMode, type BatchRoute, type BatchRun } from "./use-batch-run"
 
@@ -610,7 +609,7 @@ export function SummaryStep({ run, mode, route }: StepProps) {
     : t(route === "personal" ? "kcode.skillDev.batch.dialog.installDoneTitle" : "kcode.skillDev.batch.dialog.submitDoneTitle")
   const text = danger
     ? t("kcode.skillDev.batch.dialog.deleteDoneTxt", { count: done })
-    : t(route === "personal" ? "kcode.skillDev.batch.dialog.installDoneTxt" : "kcode.skillDev.batch.dialog.submitDoneTxt", { count: done })
+    : t(route === "personal" ? "kcode.skillDev.batch.dialog.installDoneTxt" : "kcode.skillDev.batch.dialog.submitDoneTxtBackup", { count: done })
   return (
     <div className="flex flex-col items-center gap-2 py-8 text-center">
       <div className={cx("flex size-12 items-center justify-center rounded-full", danger ? "bg-[var(--danger-50)]" : "bg-[var(--success-50)]")}>
@@ -618,7 +617,6 @@ export function SummaryStep({ run, mode, route }: StepProps) {
       </div>
       <span className={cx("text-[16px] font-medium", danger ? "text-[var(--danger-600)]" : "text-text-strong")}>{title}</span>
       <span className="text-[13px] text-[var(--neutral-500)]">{text}</span>
-      {!danger && route === "enterprise" ? <div className="mt-3 w-full text-left"><ReleaseBackupHint type="skill" /></div> : null}
     </div>
   )
 }
