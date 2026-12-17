@@ -3162,7 +3162,6 @@ export const dict = {
   "kcode.skillPreview.check.insp.phenomenon": "现象",
   "kcode.skillPreview.check.insp.location": "位置",
   "kcode.skillPreview.check.insp.snippet": "相关代码",
-  "kcode.skillPreview.check.insp.suggestion": "建议",
   "kcode.skillPreview.check.insp.incomplete": "检测服务暂时不可用，未能完成检测，请稍后重试",
   "kcode.skillPreview.submit.title": "提交审核",
   "kcode.skillPreview.submit.tip": "提交后将进入审核流程，请选择可见范围：",

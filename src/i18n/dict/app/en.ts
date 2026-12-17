@@ -3283,7 +3283,6 @@ export const dict = {
   "kcode.skillPreview.check.insp.phenomenon": "Finding",
   "kcode.skillPreview.check.insp.location": "Location",
   "kcode.skillPreview.check.insp.snippet": "Snippet",
-  "kcode.skillPreview.check.insp.suggestion": "Suggestion",
   "kcode.skillPreview.check.insp.incomplete": "Inspection service is temporarily unavailable; the check did not finish. Please retry later.",
   "kcode.skillPreview.submit.title": "Submit for Review",
   "kcode.skillPreview.submit.tip": "After submission it will enter the review process. Please choose visibility:",
