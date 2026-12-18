@@ -73,20 +73,15 @@ export const BUILD_RULES: BuildRule[] = [
     fix: { zh: '精简正文，细节外链到 references/', en: 'Trim the body and link details from references/' },
   },
   {
-    id: 'Referenced file exists',
-    dimension: 'STRUCTURE',
-    level: 'block',
-    name: { zh: '引用文件存在', en: 'Referenced file exists' },
-    failMsg: { zh: '正文引用的文件不在包里', en: 'A referenced file is missing from the package' },
-    fix: { zh: '补上被引用文件，或删掉正文里的引用', en: 'Add the missing file or remove the reference' },
-  },
-  {
-    id: 'File reference depth',
+    id: 'Standard directory layout',
     dimension: 'STRUCTURE',
     level: 'warn',
-    name: { zh: '引用深度', en: 'File reference depth' },
-    failMsg: { zh: '引用路径嵌套了子目录（超过一层目录）', en: 'Reference path is nested deeper than one level' },
-    fix: { zh: '引用改为一级目录内的路径，不嵌套子目录', en: 'Use first-level paths instead of nested directories' },
+    name: { zh: '标准目录检查', en: 'Standard directory layout' },
+    failMsg: { zh: '技能主目录包含了不在灵基平台规范的文件', en: 'Skill root contains files outside the standard layout' },
+    fix: {
+      zh: '如相关内容影响技能正常运行，建议将内容移挪至 references/、scripts/ 等规范目录并同步正文引用；名单外文件会留在原位置，不进提交包',
+      en: 'Move runtime-dependent content into standard directories such as references/ or scripts/ and update references; files outside the list stay in place and are not packaged',
+    },
   },
   {
     id: 'manifest valid',
