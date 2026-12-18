@@ -73,7 +73,7 @@ export function CheckTab(props: {
             <span className="text-[13px] leading-[20px] text-[var(--neutral-500)] truncate">{t("kcode.skillPreview.check.lastCheckedAt", { time: checkedAt })}</span>
           )}
           {props.checked && (
-            <Tag type={props.state === "fail" ? "error" : props.state === "incomplete" ? "normal" : "success"} className="shrink-0">
+            <Tag type={props.state === "fail" ? "error" : props.state === "incomplete" ? "normal" : props.state === "passWarn" ? "warning" : "success"} className="shrink-0">
               {t(
                 props.state === "fail"
                   ? "kcode.skillPreview.check.statusFail"

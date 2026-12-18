@@ -428,6 +428,13 @@ export const presetBuildOutcomes: Record<string, Record<string, BuildOutcome>> =
       msg: "scripts/query_order.py 使用 input() 等待用户输入",
       fix: "改成命令行参数传入；补参数说明与 --help 文档",
     },
+    // 提交时资源存在性阻断：工具找不到 + 组件未发布（只在提交动作产出）
+    "tool-existence": {
+      status: "fail",
+      msg: "工具 pur_order_push 在目标环境找不到；业务组件 pur-receipt-edit 未发布",
+      fix: "拉取缺失工具、发布对应组件，或在用户确认后移除相关声明",
+      location: "SKILL.md frontmatter allowed-tools",
+    },
   },
   // 发票自动识别：平台侧全通过，只有 Build 本地判定报阻断（正文超行）
   sk_invoice: {
@@ -453,12 +460,18 @@ export const presetBuildOutcomes: Record<string, Record<string, BuildOutcome>> =
       fix: "改成命令行参数传入；补参数说明与 --help 文档",
     },
   },
-  // 掷骰子：平台侧全通过，只有 Build 本地判定报提示（运行依赖放在规范外目录 config/）
+  // 掷骰子：平台侧全通过，Build 本地判定报两条提示（运行依赖放在规范外目录 config/；声明的工具在多个服务下同名）
   sk_roll_dice: {
     "Standard directory check": {
       status: "warn",
       msg: "技能主目录包含规范外目录 config/，该目录不进提交包",
       fix: "把运行依赖的配置移到 references/ 并同步正文引用；config/ 会留在原位置，不随包导出",
+    },
+    "tool-attribution": {
+      status: "warn",
+      msg: "工具 query_inventory 在 2 个服务下同名（仓储服务 / 供应链服务），Work 运行时只会加载其中一个，可能不是要用的那个",
+      fix: "工具名写成完整的服务限定名（如 仓储服务.query_inventory），或在 Work 里显式指定要用的那个",
+      location: "SKILL.md frontmatter allowed-tools",
     },
   },
 }

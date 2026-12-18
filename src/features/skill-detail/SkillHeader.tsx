@@ -32,7 +32,8 @@ export function securityFromRisk(state: InspectionScenario, t: ReturnType<typeof
     case "incomplete":
       return { text: t("kcode.skillDev.meta.securityCheck.incomplete"), color: "text-[var(--neutral-500)]" }
     case "passWarn":
-      return { text: t("kcode.skillDev.meta.securityCheck.passedWithWarn"), color: "text-[var(--success-600)]" }
+      // 与批量选择步、检测页签同色：有提示项用警示橙，不能和「已通过」同为绿
+      return { text: t("kcode.skillDev.meta.securityCheck.passedWithWarn"), color: "text-[#a16207]" }
     case "pass":
       return { text: t("kcode.skillDev.meta.securityCheck.passed"), color: "text-[var(--success-600)]" }
     default:

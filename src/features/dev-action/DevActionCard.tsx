@@ -180,12 +180,21 @@ function SubmitBody(props: { part: DevActionCardPart; data: DevActionCardData })
   const t = useT()
   const { part, data: d } = props
   const send = (kind: string, arg?: unknown) => devCardAction(part.id, kind, arg)
-  // 确认步（检查通过）：按通道给提示与按钮
+  // 确认步（检查通过）：按通道给提示与按钮；有提示项时结论「通过，有提示」，提示项列出、不阻断提交
   if (d.step === "confirm") {
     const route = d.route === "personal" ? "personal" : "enterprise"
+    const warns = (d.fixEntries ?? []).filter((e) => e.status === "warn")
     return (
       <>
         <p className="text-[13px] leading-[20px] text-text-base">{t("proto.devCard.check.summary", { pass: d.pass ?? 1, fail: d.fail ?? 0 })}</p>
+        {warns.length > 0 && (
+          <div className="flex flex-col gap-1 rounded-[10px] border border-[var(--border-weak-base)] bg-[var(--surface-base)] p-2.5">
+            <span className="text-[12px] font-medium leading-[18px] text-[#a16207]">{t("proto.devCard.check.warns")}</span>
+            {warns.map((w, i) => (
+              <span key={i} className="text-[13px] leading-[20px] text-text-base">· {w.reason}</span>
+            ))}
+          </div>
+        )}
         <p className="text-[13px] leading-[20px] text-text-weak">{t(`proto.devCard.submit.confirmHint.${route}`)}</p>
         <div className="flex justify-end gap-3">
           <BrandButton variant="auxiliary" size="normal" onClick={() => send("cancel")}>{t("kcode.skillDev.action.cancel")}</BrandButton>

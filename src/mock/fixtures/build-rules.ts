@@ -250,6 +250,20 @@ export const BUILD_RULES: BuildRule[] = [
       en: "Fetch the missing tools, publish the component, or remove the declarations after user confirmation",
     },
   },
+  {
+    id: "tool-attribution",
+    dimension: "RESOURCE",
+    level: "warn",
+    name: { zh: "工具可用性（归属）", en: "Tool availability (attribution)" },
+    failMsg: {
+      zh: "工具能找到，但工具名在多个服务下同名，或记录租户与当前登录租户不一致：运行时只会加载其中一个，可能不是要用的那个",
+      en: "Tool found, but its name exists under multiple services, or the recorded tenant differs from the current login tenant: only one will be loaded at runtime and it may not be the intended one",
+    },
+    fix: {
+      zh: "工具名写成完整的服务限定名，或请服务方改名；确实要用的那个在 Work 里显式指定；租户不一致时按当前租户重新记录后再提交",
+      en: "Use the fully service-qualified tool name, or ask the provider to rename it; pin the intended one explicitly in Work; if the tenant differs, re-record under the current tenant before submitting",
+    },
+  },
 ]
 
 /** 报告 dimension 编码 → 分组名（十维见 PRD 10.4；RESOURCE 为 Build 专属分组） */

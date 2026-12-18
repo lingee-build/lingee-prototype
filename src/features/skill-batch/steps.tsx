@@ -14,6 +14,41 @@ import { BATCH_MAX, type BatchItem, type BatchMode, type BatchRoute, type BatchR
 export const LIST_BOX = "max-h-[220px] min-h-0 overflow-y-auto rounded-[10px] border border-[var(--border-weak-base)]"
 const hasWarn = (item: BatchItem) => item.failed.some((x) => x.level === "warn")
 
+/** 检测项归两类：资源存在性单独一类，其余（平台 scan 的元数据/结构/安全 + Build 本地规则）合并为「规范与安全检测」。
+ *  类别前缀的意义是告诉用户要动哪边：规范与安全改技能文件，资源存在要拉工具/发组件/改声明。 */
+const isResourceGroup = (groupId: string) => groupId === "RESOURCE"
+const CATEGORY_KEY = { spec: "proto.skillBatch.cat.spec", resource: "proto.skillBatch.cat.resource" } as const
+
+/** 一个技能的未通过项按类别分行：每类一行「类别：项名：现象；项名：现象」，行下给一条「修复建议」。
+ *  检测步（有结论后）、检测结果步、提交步的 warn 行与 fail 行共用——同一个技能在哪一步都是同一个结构。 */
+function IssueLines(props: { items: BatchItem["failed"]; tone: "fail" | "warn" }) {
+  const t = useT()
+  const { items, tone } = props
+  const color = tone === "fail" ? "text-[#dc2626]" : "text-[#a16207]"
+  const cats = (["spec", "resource"] as const)
+    .map((cat) => ({
+      cat,
+      rows: items.filter((x) => isResourceGroup(x.groupId) === (cat === "resource")),
+    }))
+    .filter(({ rows }) => rows.length > 0)
+  if (cats.length === 0) return null
+  const guides = items.map((x) => x.fix).filter(Boolean)
+  return (
+    <>
+      {cats.map(({ cat, rows }) => (
+        <span key={cat} className={cx("text-[11px] leading-snug", color)} title={`${t(CATEGORY_KEY[cat])}：${rows.map((x) => (x.msg ? `${x.name}：${x.msg}` : x.name)).join("；")}`}>
+          {t(CATEGORY_KEY[cat])}：{rows.map((x) => (x.msg ? `${x.name}：${x.msg}` : x.name)).join("；")}
+        </span>
+      ))}
+      {guides.length > 0 && (
+        <span className="text-[11px] text-text-weak leading-snug" title={t("proto.skillBatch.fixGuideTitle", { guides: guides.join(t("proto.skillBatch.fixGuideSep")) })}>
+          {t("proto.skillBatch.fixGuide", { guides: guides.join(t("proto.skillBatch.fixGuideSep")) })}
+        </span>
+      )}
+    </>
+  )
+}
+
 /** 选择步行内副标题：检测结论的文案与颜色（与技能头部、检测页签同一套结论） */
 const CONCLUSION_LABEL: Record<InspectionScenario, string> = {
   fail: "kcode.skillDev.inspect.fail",
@@ -326,21 +361,31 @@ export function CheckingStep({ run }: StepProps) {
       <div className={LIST_BOX}>
         {run.scoped.map((item) => {
           const status = statusOf(item)
+          // 有结论且有未通过/提示项：行下展开与提交步同一结构（类别行 + 修复指引）；通过且无提示、检测中、待检测只占一行
+          const done = item.status === "pass" || item.status === "fail"
+          const lines = done ? item.failed.filter((x) => (item.status === "fail" ? x.level === "block" : x.level === "warn")) : []
           return (
-            <div key={item.skill.id} className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-[var(--border-weak-base)] last:border-b-0">
-              <DynamicSkillIcon name={item.skill.displayName} size={22} />
-              <span className="text-[12px] font-semibold text-text-strong truncate">{item.skill.displayName}</span>
-              <span className={cx("text-[11px] ml-auto shrink-0 flex items-center gap-1", status.color)}>
-                {/* 检测中只给阶段词：转圈 + 蓝字即表示进行中，不再写「检测中」；三个词等宽，换阶段不牵动行高与列宽 */}
-                {status.loading ? (
-                  <>
-                    <Icon name="loading" size="small" className="size-3 animate-spin" />
-                    <span>{item.stage ? t(stageTextOf(item.stage)) : status.text}</span>
-                  </>
-                ) : (
-                  status.text
-                )}
-              </span>
+            <div key={item.skill.id} className="px-3.5 py-2.5 border-b border-[var(--border-weak-base)] last:border-b-0">
+              <div className="flex items-center gap-2.5">
+                <DynamicSkillIcon name={item.skill.displayName} size={22} />
+                <span className="text-[12px] font-semibold text-text-strong truncate">{item.skill.displayName}</span>
+                <span className={cx("text-[11px] ml-auto shrink-0 flex items-center gap-1", status.color)}>
+                  {/* 检测中只给阶段词：转圈 + 蓝字即表示进行中，不再写「检测中」；三个词等宽，换阶段不牵动行高与列宽 */}
+                  {status.loading ? (
+                    <>
+                      <Icon name="loading" size="small" className="size-3 animate-spin" />
+                      <span>{item.stage ? t(stageTextOf(item.stage)) : status.text}</span>
+                    </>
+                  ) : (
+                    status.text
+                  )}
+                </span>
+              </div>
+              {lines.length > 0 && (
+                <div className="pl-[32px] flex flex-col gap-0.5">
+                  <IssueLines items={lines} tone={item.status === "fail" ? "fail" : "warn"} />
+                </div>
+              )}
             </div>
           )
         })}
@@ -360,55 +405,39 @@ export function DecisionStep({ run, mode, route }: StepProps) {
   const passItems = () => run.scoped.filter((x) => x.status === "pass" && x.reasons.length === 0 && !hasWarn(x))
 
   /** 不通过行（检查结果页与提交确认页共用）：置灰图标 + 名称，行下失败原因按类别分行 + 修复指引——检查模式只出规范/安全类（N3 恒 pending） */
-  const failRow = (item: BatchItem) => {
-    // 明细直接取判定结果（与检测页签同一份），不再从阶段状态反推
-    const failed = Array.from(new Set(item.failed.map((x) => x.groupLabel)))
-      .map((label) => {
-        const rows = item.failed.filter((x) => x.groupLabel === label)
-        return {
-          label,
-          reasons: rows.map((x) => (x.msg ? `${x.name}：${x.msg}` : x.name)),
-          details: rows.map((x) => x.fix).filter(Boolean),
-        }
-      })
-      .filter((x) => x.reasons.length > 0)
-    const guides = failed.flatMap((x) => x.details).filter(Boolean)
-    return (
-      <div className="px-3.5 pb-2.5">
-        <div className="flex items-center gap-2.5">
-          <div className="shrink-0" style={{ filter: "grayscale(.6)" }}>
-            <DynamicSkillIcon name={item.skill.displayName} size={30} />
-          </div>
-          <span className="text-[13px] font-medium text-text-strong truncate">{item.skill.displayName}</span>
+  const failRow = (item: BatchItem) => (
+    <div className="px-3.5 pb-2.5">
+      <div className="flex items-center gap-2.5">
+        <div className="shrink-0" style={{ filter: "grayscale(.6)" }}>
+          <DynamicSkillIcon name={item.skill.displayName} size={30} />
         </div>
-        <div className="pl-[54px] flex flex-col gap-0.5">
-          {item.status === "incomplete" && (
-            <span className="text-[11px] text-text-weak leading-snug">{t("kcode.skillPreview.check.insp.incomplete")}</span>
-          )}
-          {failed.map((x) => (
-            <span key={x.label} className="text-[11px] text-[#dc2626] leading-snug" title={`${x.label}：${x.reasons.join("；")}`}>
-              {x.label}：{x.reasons.join("；")}
-            </span>
-          ))}
-          {guides.length > 0 && (
-            <span className="text-[11px] text-text-weak leading-snug" title={t("proto.skillBatch.fixGuideTitle", { guides: guides.join(t("proto.skillBatch.fixGuideSep")) })}>
-              {t("proto.skillBatch.fixGuide", { guides: guides.join(t("proto.skillBatch.fixGuideSep")) })}
-            </span>
-          )}
-        </div>
+        <span className="text-[13px] font-medium text-text-strong truncate">{item.skill.displayName}</span>
       </div>
-    )
-  }
+      <div className="pl-[54px] flex flex-col gap-0.5">
+        {item.status === "incomplete" && (
+          <span className="text-[11px] text-text-weak leading-snug">{t("kcode.skillPreview.check.insp.incomplete")}</span>
+        )}
+        {/* 不通过项：按类别分行（规范与安全 / 资源存在）+ 修复指引，与提交步 warn 行同一结构 */}
+        <IssueLines items={item.failed.filter((x) => x.level === "block")} tone="fail" />
+      </div>
+    </div>
+  )
 
-  /** 统计行：未检测单独计数，不并入不通过（PRD：检测失败按未检测显示，批量结果里也一样） */
+  /** 统计行：未检测单独计数，不并入不通过（PRD：检测失败按未检测显示，批量结果里也一样）；
+   *  有提示同样单独计数，不并进「通过」——结论三态在各处同一套词，汇总行也要如实 */
   const summary = () => {
     const total = run.scoped.length
-    const pass = run.passItems.length
+    const pass = passItems().length
     const fail = run.failedItems.length
     const unchecked = run.uncheckedItems.length
-    if (fail + unchecked === 0) return t("kcode.skillDev.batch.dialog.checkResultAllPass", { count: pass })
-    if (unchecked === 0) return t("kcode.skillDev.batch.dialog.checkResultSummary", { total, pass, fail })
-    return t("kcode.skillDev.batch.dialog.checkResultSummaryUnchecked", { total, pass, fail, unchecked })
+    const warn = warnItems().length
+    const parts: string[] = []
+    if (pass > 0) parts.push(t("kcode.skillDev.batch.dialog.summaryPartPass", { count: pass }))
+    if (warn > 0) parts.push(t("kcode.skillDev.batch.dialog.summaryPartWarn", { count: warn }))
+    if (fail > 0) parts.push(t("kcode.skillDev.batch.dialog.summaryPartFail", { count: fail }))
+    if (unchecked > 0) parts.push(t("kcode.skillDev.batch.dialog.summaryPartUnchecked", { count: unchecked }))
+    if (parts.length === 0) return t("kcode.skillDev.batch.dialog.checkResultAllPass", { count: 0 })
+    return t("kcode.skillDev.batch.dialog.checkResultSummaryParts", { total, parts: parts.join(t("proto.skillBatch.summarySep")) })
   }
 
   if (mode === "check")
@@ -452,33 +481,20 @@ export function DecisionStep({ run, mode, route }: StepProps) {
               closed={!!closed.warn}
               onToggle={() => toggleClosed("warn")}
             >
-              {warnItems().map((item) => {
-                const warns = item.failed.filter((x) => x.level === "warn")
-                const guides = warns.map((x) => x.fix).filter(Boolean)
-                return (
-                  <div key={item.skill.id} className="px-3.5 pb-2.5">
-                    <div className="flex items-center gap-2.5">
-                      <DynamicSkillIcon name={item.skill.displayName} size={30} />
-                      <span className="text-[13px] font-medium text-text-strong truncate" title={item.skill.displayName}>
-                        {item.skill.displayName}
-                      </span>
-                    </div>
-                    <div className="pl-[54px] flex flex-col gap-0.5">
-                      {/* 提示项与不通过项同一套信息：项名 + 现象，行下再给修复建议（报告 suggestion，缺了就不编） */}
-                      {warns.map((x, i) => (
-                        <span key={`${i}-${x.id}`} className="text-[11px] text-[#a16207] leading-snug">
-                          {x.msg ? `${x.name}：${x.msg}` : x.name}
-                        </span>
-                      ))}
-                      {guides.length > 0 && (
-                        <span className="text-[11px] text-text-weak leading-snug" title={t("proto.skillBatch.fixGuideTitle", { guides: guides.join(t("proto.skillBatch.fixGuideSep")) })}>
-                          {t("proto.skillBatch.fixGuide", { guides: guides.join(t("proto.skillBatch.fixGuideSep")) })}
-                        </span>
-                      )}
-                    </div>
+              {warnItems().map((item) => (
+                <div key={item.skill.id} className="px-3.5 pb-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <DynamicSkillIcon name={item.skill.displayName} size={30} />
+                    <span className="text-[13px] font-medium text-text-strong truncate" title={item.skill.displayName}>
+                      {item.skill.displayName}
+                    </span>
                   </div>
-                )
-              })}
+                  <div className="pl-[54px] flex flex-col gap-0.5">
+                    {/* 提示项与不通过项同一套结构：类别行 + 修复指引，只是橙色、不阻断 */}
+                    <IssueLines items={item.failed.filter((x) => x.level === "warn")} tone="warn" />
+                  </div>
+                </div>
+              ))}
             </GroupBlock>
           )}
           {passItems().length > 0 && (
@@ -522,13 +538,7 @@ export function DecisionStep({ run, mode, route }: StepProps) {
       </label>
       {item.failed.some((x) => x.level === "warn") && (
         <div className="pl-[54px] pr-3.5 pb-2.5 flex flex-col gap-0.5">
-          {item.failed
-            .filter((x) => x.level === "warn")
-            .map((x, i) => (
-              <span key={`${i}-${x.id}`} className="text-[11px] text-[#a16207] leading-snug" title={x.msg ?? x.name}>
-                {x.msg ? `${x.name}：${x.msg}` : x.name}
-              </span>
-            ))}
+          <IssueLines items={item.failed.filter((x) => x.level === "warn")} tone="warn" />
         </div>
       )}
     </div>
