@@ -307,7 +307,7 @@ export const INSPECTION_SCENARIOS: Record<string, ScenarioDef> = {
   // 全通过
   sk_delivery: { state: "pass" },
   sk_credit: { state: "pass" },
-  sk_sales_order_query: { state: "pass" },
+  sk_sales_order_query: { state: "passWarn", report: "pass" },
   // 通过，但有提示项：一个来自平台 P1／P2，一个来自 Build 本地判定
   sk_sales_stats: { state: "passWarn" },
   sk_expense: { state: "passWarn", report: "pass" },
@@ -515,6 +515,19 @@ export const presetBuildOutcomes: Record<string, Record<string, BuildOutcome>> =
       status: "warn",
       msg: "技能主目录包含规范外目录 config/，该目录不进提交包",
       fix: "把运行依赖的配置移到 references/ 并同步正文引用；config/ 会留在原位置，不随包导出",
+    },
+  },
+  // 供应商准入核查：平台对同一检测项报两条（走查问题 6 复现用），不含提示项，避免与问题 1 混淆
+  sk_supplier: {},
+  // 销售订单查询：平台全通过，只有提交时的资源归属提示（走查问题 1 复现用）
+  // 归属是提示级、不阻断：期望「通过，有提示」且可提交；当前实现只弹一段提示语、不进报告
+  sk_sales_order_query: {
+    "tool-attribution": {
+      status: "warn",
+      msg: "工具 realtime_stock_query 在「供应链库存 MCP」与「灵基MCP（平台）」两个服务下同名，实际调用到哪一个不确定",
+      fix: "在声明里写明工具所属服务（如 scm_inventory_mcp.realtime_stock_query），或改用不重名的工具",
+      location: "SKILL.md:12",
+      snippet: "allowed-tools: realtime_stock_query, sales_order_progress",
     },
   },
 }

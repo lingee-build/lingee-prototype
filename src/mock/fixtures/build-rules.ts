@@ -250,6 +250,21 @@ export const BUILD_RULES: BuildRule[] = [
       en: "Fetch the missing tools, publish the component, or remove the declarations after user confirmation",
     },
   },
+  {
+    // 走查问题 1：同名多服务 / 租户不一致是提示项，不阻断；当前实现只弹提示语不进报告
+    id: "tool-attribution",
+    dimension: "RESOURCE",
+    level: "warn",
+    name: { zh: "工具可用性（归属）", en: "Tool attribution" },
+    failMsg: {
+      zh: "工具在多个服务下同名，实际调用到哪一个不确定；或工具记录的租户与当前登录租户不一致",
+      en: "The tool has the same name under multiple services, so which one gets called is uncertain; or the tool's recorded tenant differs from the current login tenant",
+    },
+    fix: {
+      zh: "在声明里写明工具所属服务与租户，或改用不重名的工具",
+      en: "State the tool's service and tenant explicitly in the declaration, or switch to a tool with a unique name",
+    },
+  },
 ]
 
 /** 报告 dimension 编码 → 分组名（十维见 PRD 10.4；RESOURCE 为 Build 专属分组） */
