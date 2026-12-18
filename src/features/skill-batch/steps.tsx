@@ -293,11 +293,18 @@ export function DeleteConfirmStep({ run }: StepProps) {
   )
 }
 
-/** 第 2 步：检测中。一行一个技能，状态只有 待检测 / 检测中 / 检测通过 / 检测不通过——分组是分类，不做逐项打勾 */
+/** 第 2 步：检测中。一行一个技能，状态只有 待检测 / 检测中 / 检测通过 / 检测不通过——分组是分类，不做逐项打勾。
+ *  「在查什么」只给检测中那一行的阶段小字（规范 / 安全 / 资源），标题行固定不换，避免整行文字随阶段刷新。 */
 export function CheckingStep({ run }: StepProps) {
   const t = useT()
   const total = run.scoped.length
   const done = run.scoped.filter((x) => x.status === "pass" || x.status === "fail" || x.status === "incomplete").length
+  const stageTextOf = (stage: BatchItem["stage"]) =>
+    stage === "security"
+      ? "kcode.skillDev.batch.dialog.stage.security"
+      : stage === "resource"
+        ? "kcode.skillDev.batch.dialog.stage.resource"
+        : "kcode.skillDev.batch.dialog.stage.spec"
   const statusOf = (item: BatchItem) => {
     if (item.status === "running") return { text: t("kcode.skillDev.batch.dialog.checkRunning"), color: "text-[#495DFF]", loading: true }
     if (item.status === "pass")
@@ -324,8 +331,15 @@ export function CheckingStep({ run }: StepProps) {
               <DynamicSkillIcon name={item.skill.displayName} size={22} />
               <span className="text-[12px] font-semibold text-text-strong truncate">{item.skill.displayName}</span>
               <span className={cx("text-[11px] ml-auto shrink-0 flex items-center gap-1", status.color)}>
-                {status.loading && <Icon name="loading" size="small" className="size-3 animate-spin" />}
-                {status.text}
+                {/* 检测中只给阶段词：转圈 + 蓝字即表示进行中，不再写「检测中」；三个词等宽，换阶段不牵动行高与列宽 */}
+                {status.loading ? (
+                  <>
+                    <Icon name="loading" size="small" className="size-3 animate-spin" />
+                    <span>{item.stage ? t(stageTextOf(item.stage)) : status.text}</span>
+                  </>
+                ) : (
+                  status.text
+                )}
               </span>
             </div>
           )
@@ -438,25 +452,33 @@ export function DecisionStep({ run, mode, route }: StepProps) {
               closed={!!closed.warn}
               onToggle={() => toggleClosed("warn")}
             >
-              {warnItems().map((item) => (
-                <div key={item.skill.id} className="px-3.5 pb-2.5">
-                  <div className="flex items-center gap-2.5">
-                    <DynamicSkillIcon name={item.skill.displayName} size={30} />
-                    <span className="text-[13px] font-medium text-text-strong truncate" title={item.skill.displayName}>
-                      {item.skill.displayName}
-                    </span>
-                  </div>
-                  <div className="pl-[54px] flex flex-col gap-0.5">
-                    {item.failed
-                      .filter((x) => x.level === "warn")
-                      .map((x, i) => (
+              {warnItems().map((item) => {
+                const warns = item.failed.filter((x) => x.level === "warn")
+                const guides = warns.map((x) => x.fix).filter(Boolean)
+                return (
+                  <div key={item.skill.id} className="px-3.5 pb-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <DynamicSkillIcon name={item.skill.displayName} size={30} />
+                      <span className="text-[13px] font-medium text-text-strong truncate" title={item.skill.displayName}>
+                        {item.skill.displayName}
+                      </span>
+                    </div>
+                    <div className="pl-[54px] flex flex-col gap-0.5">
+                      {/* 提示项与不通过项同一套信息：项名 + 现象，行下再给修复建议（报告 suggestion，缺了就不编） */}
+                      {warns.map((x, i) => (
                         <span key={`${i}-${x.id}`} className="text-[11px] text-[#a16207] leading-snug">
                           {x.msg ? `${x.name}：${x.msg}` : x.name}
                         </span>
                       ))}
+                      {guides.length > 0 && (
+                        <span className="text-[11px] text-text-weak leading-snug" title={t("proto.skillBatch.fixGuideTitle", { guides: guides.join(t("proto.skillBatch.fixGuideSep")) })}>
+                          {t("proto.skillBatch.fixGuide", { guides: guides.join(t("proto.skillBatch.fixGuideSep")) })}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </GroupBlock>
           )}
           {passItems().length > 0 && (

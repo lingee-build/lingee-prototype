@@ -9,10 +9,15 @@ export type BatchMode = "submit" | "check" | "delete"
 export type BatchRoute = "enterprise" | "personal"
 export type Phase = "select" | "deleteConfirm" | "checking" | "decision" | "uploading" | "summary"
 
+/** 检测阶段：与流水线一致的三段，只有这三段有真实起点终点；不按检测分组逐项拆 */
+export type CheckStageKey = "spec" | "security" | "resource"
+
 export interface BatchItem {
   skill: Skill
   selected: boolean
   status: "pending" | "running" | "pass" | "fail" | "incomplete"
+  /** 仅在 running 时有值：当前跑到的阶段，界面只在检测中那一行显示 */
+  stage?: CheckStageKey
   expanded: boolean
   /** 判定明细（与检测页签同一份）：未通过项与提示项 */
   failed: VerdictItem[]
@@ -26,16 +31,21 @@ export const BATCH_MAX = 20
 export const CHECK_CONCURRENCY = 2
 const CHECK_MS = 2000
 const CHECK_JITTER_MS = 1600
+/** 装饰性阶段词的轮播间隔：只负责「在动」，不对应真实阶段边界 */
+const STAGE_CYCLE_MS = 1100
 
 /**
  * 批量操作向导的状态机：选择 → 检测 → 决策 → 提交 → 汇总（删除走 确认 → 汇总）。
  * 检测是一个技能一个任务、最多 CHECK_CONCURRENCY 个同时跑，其余排队；界面只反映排队 / 检测中 / 完成。
  * 不按检测分组逐项打勾：分组是分类，不是执行顺序，逐项打勾会暗示一个并不存在的先后。
+ * 「在查什么」只取真实的三段阶段（规范 / 安全 / 资源），段内推进不编造，标题行保持稳定，只有检测中那一行换阶段字。
  * 判定统一来自 verdictOf（与检测页签、卡片检测、提交同一份），报告回来即写结论。
  */
 export function useBatchRun(options: { mode: BatchMode; route: BatchRoute; skills: Skill[]; skipSelect: boolean }) {
   const { mode, route } = options
   const locale = useLocaleStore((s) => s.locale)
+  // 独立检测只跑规范 + 安全；提交流程多一段资源存在性（与流水线 CHECK_STAGES 同口径）
+  const stages: CheckStageKey[] = mode === "submit" ? ["spec", "security", "resource"] : ["spec", "security"]
   const [phase, setPhase] = useState<Phase>(mode === "delete" ? "deleteConfirm" : "select")
   const [progress, setProgress] = useState(0)
   const [items, setItems] = useState<BatchItem[]>(() =>
@@ -69,14 +79,26 @@ export function useBatchRun(options: { mode: BatchMode; route: BatchRoute; skill
         const target = queue.shift()
         if (!target || cancelled.current) return
         const id = target.skill.id
-        patch(id, { status: "running", failed: [], reasons: [] })
-        await sleep(CHECK_MS + Math.random() * CHECK_JITTER_MS)
+        patch(id, { status: "running", stage: stages[0], failed: [], reasons: [] })
+        // 阶段词是装饰性的：平台 Scan 一次调用同时出规范与安全结论，前端拿不到真实分段边界，
+        // 所以按固定节奏循环轮播，不做伪进度，也不宣称与实际阶段同步。
+        let cursor = 0
+        const timer = setInterval(() => {
+          cursor = (cursor + 1) % stages.length
+          patch(id, { stage: stages[cursor] })
+        }, STAGE_CYCLE_MS)
+        try {
+          await sleep(CHECK_MS + Math.random() * CHECK_JITTER_MS)
+        } finally {
+          clearInterval(timer)
+        }
         if (cancelled.current) return
         // 报告回执：判定只有一份，不通过项决定能不能提交，提示项不影响
         const verdict = verdictOf(target.skill, locale, { scope: mode === "check" ? "check" : "submit" })
         const blocked = verdict.failed.filter((x) => x.level === "block")
         patch(id, {
           status: verdict.incomplete ? "incomplete" : blocked.length > 0 ? "fail" : "pass",
+          stage: undefined,
           reasons: blocked.map((x) => `${x.groupLabel}：${x.name}`),
           failed: verdict.failed,
           expanded: false,
@@ -156,7 +178,7 @@ export function useBatchRun(options: { mode: BatchMode; route: BatchRoute; skill
     cancel() {
       cancelled.current = true
       setConfirmSel(null)
-      setItems((all) => all.map((x) => ({ ...x, status: "pending", reasons: [], failed: [] })))
+      setItems((all) => all.map((x) => ({ ...x, status: "pending", stage: undefined, reasons: [], failed: [] })))
       setPhase("select")
     },
   }

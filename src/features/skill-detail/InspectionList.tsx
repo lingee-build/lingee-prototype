@@ -66,10 +66,15 @@ function InspectionGroupCard(props: { group: InspectionGroup; onFixPrompt?: (bri
       </button>
       {expanded && (
         <>
-          <div className="mx-4 border-t border-[var(--border-search-base)]" />
+          <div className="mx-5 border-t border-[var(--border-search-base)]" />
           {items.map((item) => {
             const fail = item.status === "fail"
             const open = !!reasons[item.id]
+            // 同一检测项可能报多条问题：条目仍占一行，多条现象、位置、代码都列出来
+            const phenomena = item.issues.map((x) => x.message).filter((m): m is string => !!m)
+            const locations = item.issues.map((x) => x.location).filter((m): m is string => !!m)
+            const snippets = item.issues.map((x) => x.sourceSnippet).filter((m): m is string => !!m)
+            const suggestions = [...new Set(item.issues.map((x) => x.suggestion).filter((m): m is string => !!m))]
             return (
               <div key={item.id} className="px-6 py-3.5 flex flex-col">
                 <div className="flex items-center gap-3 justify-between">
@@ -105,8 +110,12 @@ function InspectionGroupCard(props: { group: InspectionGroup; onFixPrompt?: (bri
                     </div>
                   )}
                 </div>
-                {item.issue?.suggestion && (
-                  <div className="pl-7 mt-1 text-[12px] leading-[18px] text-[var(--text-tile-desc)]">{item.issue.suggestion}</div>
+                {suggestions.length > 0 && (
+                  <div className="pl-7 mt-1 flex flex-col gap-0.5 text-[12px] leading-[18px] text-[var(--text-tile-desc)]">
+                    {suggestions.map((s) => (
+                      <div key={s}>{s}</div>
+                    ))}
+                  </div>
                 )}
                 {open && (
                   <div
@@ -118,19 +127,37 @@ function InspectionGroupCard(props: { group: InspectionGroup; onFixPrompt?: (bri
                     )}
                   >
                     {/* 三项恒显示：报告没给的写「—」，不用本地数据补 */}
-                    <div>
+                    <div className="flex flex-wrap items-baseline gap-x-1">
                       <span className="opacity-70">{t("kcode.skillPreview.check.insp.phenomenon")}：</span>
-                      {item.msg || EMPTY}
+                      {phenomena.length > 0 ? (
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          {phenomena.map((m) => (
+                            <span key={m}>{m}</span>
+                          ))}
+                        </span>
+                      ) : (
+                        EMPTY
+                      )}
                     </div>
-                    <div>
+                    <div className="flex flex-wrap items-baseline gap-x-1">
                       <span className="opacity-70">{t("kcode.skillPreview.check.insp.location")}：</span>
-                      {item.issue?.location || EMPTY}
+                      {locations.length > 0 ? (
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          {locations.map((m) => (
+                            <span key={m}>{m}</span>
+                          ))}
+                        </span>
+                      ) : (
+                        EMPTY
+                      )}
                     </div>
                     {/* 代码跟在标签后面，一行放不下才折行；没有代码就写「—」 */}
                     <div className="flex flex-wrap items-baseline gap-x-1 gap-y-1">
                       <span className="opacity-70">{t("kcode.skillPreview.check.insp.snippet")}：</span>
-                      {item.issue?.sourceSnippet ? (
-                        <code className="font-mono text-[12px] leading-[18px] bg-black/5 rounded-[6px] px-2 py-0.5 break-all">{item.issue.sourceSnippet}</code>
+                      {snippets.length > 0 ? (
+                        snippets.map((m) => (
+                          <code key={m} className="font-mono text-[12px] leading-[18px] bg-black/5 rounded-[6px] px-2 py-0.5 break-all">{m}</code>
+                        ))
                       ) : (
                         <span>{EMPTY}</span>
                       )}

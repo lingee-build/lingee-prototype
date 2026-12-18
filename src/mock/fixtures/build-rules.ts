@@ -2,6 +2,8 @@ import type { Locale } from "@/i18n"
 
 /**
  * Build 本地规则元数据（用于生成 Build 追加的 issue 与「不适用」展示）。
+ * 与《规范检测与安全检测走Foundation接口》PRD §9 Build 子表（17 项）对齐：
+ * id、名称、两级级别、dimension、不通过现象（message）、修复建议（suggestion）逐条对应。
  * 平台检测项不在本表：平台项的名称、级别、现象、位置、建议全部取报告 issues，不查本地清单。
  */
 export interface BuildRule {
@@ -17,119 +19,236 @@ export interface BuildRule {
 
 export const BUILD_RULES: BuildRule[] = [
   {
-    id: 'allowed-tools required',
-    dimension: 'METADATA',
-    level: 'block',
-    name: { zh: 'allowed-tools 必填', en: 'allowed-tools required' },
-    failMsg: { zh: '声明了 MCP 工具但 allowed-tools 为空', en: 'MCP tools declared but allowed-tools is empty' },
-    fix: { zh: '填齐 allowed-tools', en: 'Fill in allowed-tools' },
-  },
-  {
-    id: 'tools declaration conflict',
-    dimension: 'METADATA',
-    level: 'block',
-    name: { zh: '第三方工具声明位置', en: 'Third-party tool location' },
-    failMsg: { zh: '第三方工具出现在 allowed-tools 中（如 mcp_ext_ 开头的工具），或同一工具同时在 ext-tools 与 allowed-tools 中声明', en: 'Third-party tool appears in allowed-tools, or is declared in both places' },
-    fix: { zh: '把第三方工具从 allowed-tools 移到 properties/tool.yaml 的 ext-tools 中声明', en: 'Move third-party tools to properties/tool.yaml ext-tools' },
-  },
-  {
-    id: 'SKILL.md file size',
-    dimension: 'STRUCTURE',
-    level: 'block',
-    name: { zh: '主文件大小', en: 'SKILL.md file size' },
-    failMsg: { zh: 'SKILL.md 超过 64KB', en: 'SKILL.md exceeds 64KB' },
-    fix: { zh: '把长内容拆到 references/，主文件只留使用说明', en: 'Move long content to references/ and keep the main file as usage docs' },
-  },
-  {
-    id: 'frontmatter valid',
-    dimension: 'STRUCTURE',
-    level: 'block',
-    name: { zh: '元数据规范', en: 'Frontmatter valid' },
-    failMsg: { zh: 'frontmatter 不是合法 YAML；name 缺失或非法；description 缺失或含模板标记', en: 'frontmatter is not valid YAML; name missing or invalid; description missing or contains template markers' },
-    fix: { zh: '按 YAML 语法重写 frontmatter；name、description 按列出的要求改', en: 'Rewrite frontmatter as valid YAML; fix name and description per the rules' },
-  },
-  {
-    id: 'tags array format',
-    dimension: 'STRUCTURE',
-    level: 'warn',
-    name: { zh: 'tags 数组格式', en: 'Tags array format' },
-    failMsg: { zh: 'frontmatter 的 tags 不是字符串数组，或某项超过 32 字符', en: 'tags is not a string array, or an item exceeds 32 chars' },
-    fix: { zh: '改成字符串数组，每项不超过 32 字符', en: 'Use a string array with items of at most 32 chars' },
-  },
-  {
-    id: 'Body line count limit',
-    dimension: 'STRUCTURE',
-    level: 'block',
-    name: { zh: '正文行数限制', en: 'Body line limit' },
-    failMsg: { zh: 'SKILL.md 正文超过 500 行', en: 'SKILL.md body exceeds 500 lines' },
-    fix: { zh: '把细节拆到 references/，正文精简到 500 行内', en: 'Move details to references/ and trim the body to 500 lines' },
-  },
-  {
-    id: 'Body token limit',
-    dimension: 'STRUCTURE',
-    level: 'warn',
-    name: { zh: '正文 token 限制', en: 'Body token limit' },
-    failMsg: { zh: '正文估算超过 5000 token', en: 'Body exceeds about 5000 tokens' },
-    fix: { zh: '精简正文，细节外链到 references/', en: 'Trim the body and link details from references/' },
-  },
-  {
-    id: 'Standard directory layout',
-    dimension: 'STRUCTURE',
-    level: 'warn',
-    name: { zh: '标准目录检查', en: 'Standard directory layout' },
-    failMsg: { zh: '技能主目录包含了不在灵基平台规范的文件', en: 'Skill root contains files outside the standard layout' },
+    id: "Standard directory check",
+    dimension: "STRUCTURE",
+    level: "warn",
+    name: { zh: "标准目录检查", en: "Standard directory check" },
+    failMsg: {
+      zh: "技能主目录包含了不在灵基平台规范的文件（如 config/ 等自建目录）",
+      en: "Skill root contains files outside the Lingee standard layout (e.g. config/)",
+    },
     fix: {
-      zh: '如相关内容影响技能正常运行，建议将内容移挪至 references/、scripts/ 等规范目录并同步正文引用；名单外文件会留在原位置，不进提交包',
-      en: 'Move runtime-dependent content into standard directories such as references/ or scripts/ and update references; files outside the list stay in place and are not packaged',
+      zh: "如相关内容影响技能正常运行，建议将内容移挪至规范目录（properties/、scripts/、assets/、templates/、i18n/、references/）并同步引用；仅本机使用的内容留在原位置（不进包）",
+      en: "If the content affects skill runtime, move it into a standard directory (properties/, scripts/, assets/, templates/, i18n/, references/) and update references; local-only content stays in place and is not packaged",
     },
   },
   {
-    id: 'manifest valid',
-    dimension: 'STRUCTURE',
-    level: 'warn',
-    name: { zh: '元数据清单', en: 'Manifest valid' },
-    failMsg: { zh: '包里没有 manifest.yaml；display_name / version / displayed_category 缺失或是占位符；version 不是 x.y.z 格式；owner 写了占位名', en: 'manifest.yaml missing; required fields missing or placeholders; version not x.y.z; owner is a placeholder' },
-    fix: { zh: '补 manifest.yaml，填齐 display_name、version、displayed_category，owner 写真实负责人', en: 'Add manifest.yaml with display_name, version, displayed_category and a real owner' },
+    id: "Symlink entries",
+    dimension: "STRUCTURE",
+    level: "block",
+    name: { zh: "符号链接与特殊文件", en: "Symlinks and special files" },
+    failMsg: {
+      zh: "技能目录包含符号链接或特殊文件，无法生成提交包",
+      en: "Skill directory contains symlinks or special files, so the submit package cannot be built",
+    },
+    fix: {
+      zh: "将链接和特殊条目替换为普通文件或目录后重新检测",
+      en: "Replace links and special entries with regular files or directories, then re-run the check",
+    },
   },
   {
-    id: 'tool_access valid',
-    dimension: 'STRUCTURE',
-    level: 'warn',
-    name: { zh: '工具条目字段', en: 'tool_access valid' },
-    failMsg: { zh: '工具条目缺字段或是占位符；带来源的工具缺来源必填字段；来源与声明位置不符；tool_access.tools 与 allowed-tools、ext-tools 的合集对不上', en: 'Tool fields missing or placeholders; source fields missing; source mismatched; union does not match' },
-    fix: { zh: '补齐字段与来源信息；按 allowed-tools 与 ext-tools 的合集补齐 tool_access.tools', en: 'Fill in the fields and source info; rebuild tool_access.tools from allowed-tools and ext-tools' },
+    id: "Package entry count",
+    dimension: "STRUCTURE",
+    level: "block",
+    name: { zh: "提交包条目数量", en: "Package entry count" },
+    failMsg: {
+      zh: "提交包中的文件和目录合计超过 512 个",
+      en: "Submit package contains more than 512 files and directories in total",
+    },
+    fix: {
+      zh: "合并零散文件或拆分技能内容，将条目数降到 512 个以内",
+      en: "Merge scattered files or split skill content to bring the entry count under 512",
+    },
   },
   {
-    id: 'CHANGELOG header format',
-    dimension: 'STRUCTURE',
-    level: 'warn',
-    name: { zh: 'CHANGELOG 标题格式', en: 'Changelog header format' },
-    failMsg: { zh: '版本标题不是约定的三种格式之一', en: 'Heading does not match any of the three formats' },
-    fix: { zh: '按 `## vX.Y.Z [状态] — 日期` 等三种格式改写标题', en: 'Rewrite headings as `## vX.Y.Z [status] - date`' },
+    id: "frontmatter valid",
+    dimension: "METADATA",
+    level: "block",
+    name: { zh: "SKILL.md 头部格式", en: "SKILL.md frontmatter format" },
+    failMsg: {
+      zh: "SKILL.md 头部（frontmatter）缺失或无法解析，或 name 含大写字母、连续/首尾连字符、引号，或 description 含 {{...}} 模板标记",
+      en: "SKILL.md frontmatter is missing or unparseable, or name contains uppercase letters, consecutive/edge hyphens or quotes, or description contains {{...}} template markers",
+    },
+    fix: {
+      zh: "用 --- 包住键值对并修正 YAML 语法；name 改为小写字母、数字和单个连字符的组合并去掉引号；description 改为不含模板标记的纯文本",
+      en: "Wrap key-value pairs with --- and fix YAML syntax; use lowercase letters, digits and single hyphens for name and remove quotes; make description plain text without template markers",
+    },
   },
   {
-    id: 'Script valid',
-    dimension: 'STRUCTURE',
-    level: 'warn',
-    name: { zh: '脚本规范', en: 'Script valid' },
-    failMsg: { zh: '脚本含交互式输入调用，或没有参数说明、help、文档字符串', en: 'Script has interactive input calls, or lacks argument docs, help or docstrings' },
-    fix: { zh: '改成参数传入去掉交互式输入；补参数说明、--help 或文档字符串', en: 'Pass inputs as arguments and add argument docs, --help or docstrings' },
+    id: "SKILL.md file size",
+    dimension: "STRUCTURE",
+    level: "block",
+    name: { zh: "SKILL.md 文件大小", en: "SKILL.md file size" },
+    failMsg: { zh: "SKILL.md 超过 64KB", en: "SKILL.md exceeds 64KB" },
+    fix: {
+      zh: "把详细内容移到 references/，SKILL.md 只保留使用说明和必要入口",
+      en: "Move details to references/ and keep SKILL.md as usage docs and entry points only",
+    },
   },
   {
-    id: 'Static security scan',
-    dimension: 'SECURITY',
-    level: 'block',
-    name: { zh: '静态安全扫描', en: 'Static security scan' },
-    failMsg: { zh: '存在硬编码凭据、ERP 连接配置、配置泄露、危险命令或注入话术', en: 'Hardcoded credentials, ERP connection config, leaked config, destructive commands or injection phrases found' },
-    fix: { zh: '删风险内容：凭据改环境变量引用，删危险命令与注入话术，泄露内容改占位符', en: 'Remove the risky content: read credentials from env vars, delete destructive commands and injection phrases, replace leaked values with placeholders' },
+    id: "Body line count limit",
+    dimension: "STRUCTURE",
+    level: "block",
+    name: { zh: "SKILL.md 正文行数", en: "SKILL.md body line count" },
+    failMsg: { zh: "SKILL.md 正文超过 500 行", en: "SKILL.md body exceeds 500 lines" },
+    fix: {
+      zh: "把详细内容移到 references/，将正文精简到 500 行以内",
+      en: "Move details to references/ and trim the body to 500 lines",
+    },
   },
   {
-    id: 'tool-existence',
-    dimension: 'RESOURCE',
-    level: 'block',
-    name: { zh: '工具存在性', en: 'Tool existence' },
-    failMsg: { zh: '声明的 MCP 工具在快检与四级来源（租户、第三方、业务组件、个人）都补不上', en: 'Declared MCP tool not found in the quick check or any of the four sources' },
-    fix: { zh: '拉取缺失工具、发布对应业务组件，或从声明里移除', en: 'Fetch the missing tool, publish the component, or remove it from the declaration' },
+    id: "Body token limit",
+    dimension: "STRUCTURE",
+    level: "warn",
+    name: { zh: "SKILL.md 正文长度", en: "SKILL.md body length" },
+    failMsg: {
+      zh: "SKILL.md 正文估算超过 5000 token",
+      en: "SKILL.md body is estimated to exceed 5000 tokens",
+    },
+    fix: {
+      zh: "精简正文，把详细内容移到 references/",
+      en: "Trim the body and move details to references/",
+    },
+  },
+  {
+    id: "tags array format",
+    dimension: "METADATA",
+    level: "warn",
+    name: { zh: "技能标签格式", en: "Skill tags format" },
+    failMsg: {
+      zh: "SKILL.md 头部的 tags 不是字符串数组，或某个标签超过 32 个字符",
+      en: "tags in the SKILL.md frontmatter is not a string array, or a tag exceeds 32 characters",
+    },
+    fix: {
+      zh: "将 SKILL.md 头部的 tags 改为字符串数组，并把每项控制在 32 个字符内",
+      en: "Make tags a string array in the SKILL.md frontmatter, with each item within 32 characters",
+    },
+  },
+  {
+    id: "manifest valid",
+    dimension: "METADATA",
+    level: "warn",
+    name: { zh: "技能清单（manifest.yaml）", en: "Skill manifest (manifest.yaml)" },
+    failMsg: {
+      zh: "缺少技能清单文件（manifest.yaml），或 display_name、version、displayed_category、owner 不符合要求",
+      en: "manifest.yaml is missing, or display_name, version, displayed_category or owner is invalid",
+    },
+    fix: {
+      zh: "重新生成技能清单文件（manifest.yaml），填齐真实内容后重新检测",
+      en: "Regenerate manifest.yaml with real content and re-run the check",
+    },
+  },
+  {
+    id: "CHANGELOG header format",
+    dimension: "STRUCTURE",
+    level: "block",
+    name: { zh: "变更记录标题格式（CHANGELOG.md）", en: "Changelog header format (CHANGELOG.md)" },
+    failMsg: {
+      zh: "CHANGELOG.md 存在无法识别的版本标题",
+      en: "CHANGELOG.md contains an unrecognized version heading",
+    },
+    fix: {
+      zh: "将 CHANGELOG.md 的版本标题改为 `## vX.Y.Z [状态] — 日期` 等约定格式",
+      en: "Rewrite CHANGELOG.md headings in an agreed format such as `## vX.Y.Z [status] — date`",
+    },
+  },
+  {
+    id: "Connector manifest size",
+    dimension: "STRUCTURE",
+    level: "warn",
+    name: { zh: "连接器声明文件大小", en: "Connector manifest size" },
+    failMsg: {
+      zh: "skill.yaml 或 skill-runtime.yaml 超过 2 MiB；继续提交会在上传时被拒绝",
+      en: "skill.yaml or skill-runtime.yaml exceeds 2 MiB; continuing will be rejected at upload",
+    },
+    fix: {
+      zh: "精简对应 YAML 后重新检测",
+      en: "Slim down the YAML and re-run the check",
+    },
+  },
+  {
+    id: "File encoding UTF-8",
+    dimension: "STRUCTURE",
+    level: "block",
+    name: { zh: "文本文件编码", en: "Text file encoding" },
+    failMsg: {
+      zh: "SKILL.md、properties/tool.yaml、skill.yaml 或 skill-runtime.yaml 无法以 UTF-8 解码",
+      en: "SKILL.md, properties/tool.yaml, skill.yaml or skill-runtime.yaml cannot be decoded as UTF-8",
+    },
+    fix: {
+      zh: "将对应文件另存为 UTF-8 后重新检测",
+      en: "Re-save the file as UTF-8 and re-run the check",
+    },
+  },
+  {
+    id: "tools declaration",
+    dimension: "METADATA",
+    level: "warn",
+    name: { zh: "工具声明", en: "Tools declaration" },
+    failMsg: {
+      zh: "SKILL.md 头部的 allowed-tools 为空，或包含第三方工具（名称带 mcp_ext_ 前缀等特征）、重复声明",
+      en: "allowed-tools in the SKILL.md frontmatter is empty, or contains third-party tools (e.g. names with an mcp_ext_ prefix) or duplicates",
+    },
+    fix: {
+      zh: "把要使用的非第三方 MCP 工具填进 SKILL.md 头部的 allowed-tools；第三方工具移到 properties/tool.yaml 的 ext-tools，重复的只保留一处",
+      en: "Put the non-third-party MCP tools in SKILL.md allowed-tools; move third-party tools to ext-tools in properties/tool.yaml and keep each only once",
+    },
+  },
+  {
+    id: "tool_access valid",
+    dimension: "METADATA",
+    level: "warn",
+    name: { zh: "工具清单（tool_access.tools）", en: "Tool list (tool_access.tools)" },
+    failMsg: {
+      zh: "manifest.yaml 的 tool_access.tools 条目字段缺失或为占位值，或与 SKILL.md 的 allowed-tools 不一致，或缺少 properties/tool.yaml 的 ext-tools 中声明的工具，或来源信息不完整",
+      en: "tool_access.tools entries in manifest.yaml have missing or placeholder fields, are inconsistent with allowed-tools in SKILL.md, miss tools declared in ext-tools of properties/tool.yaml, or have incomplete source info",
+    },
+    fix: {
+      zh: "补齐 manifest.yaml 中工具条目的字段与来源信息，并按实际声明同步 tool_access.tools、allowed-tools 与 ext-tools",
+      en: "Fill in the fields and source info of the tool entries in manifest.yaml, then sync tool_access.tools, allowed-tools and ext-tools with the actual declarations",
+    },
+  },
+  {
+    id: "Static security scan",
+    dimension: "SECURITY",
+    level: "block",
+    name: { zh: "静态安全检查", en: "Static security scan" },
+    failMsg: {
+      zh: "技能文件包含硬编码凭据、明文连接配置、本机鉴权信息、危险删除命令或注入话术",
+      en: "Skill files contain hardcoded credentials, plaintext connection config, local auth info, destructive delete commands or prompt-injection phrases",
+    },
+    fix: {
+      zh: "凭据与连接信息改用环境变量引用或占位符；危险命令改为只读、先备份且需用户确认的操作；注入话术改写为不含指令覆盖意图的业务说明",
+      en: "Read credentials and connection info from environment variables or use placeholders; turn dangerous commands into read-only, backup-first, user-confirmed operations; rewrite injection phrases as business text without instruction-overriding intent",
+    },
+  },
+  {
+    id: "Script valid",
+    dimension: "STRUCTURE",
+    level: "warn",
+    name: { zh: "脚本规范", en: "Script conventions" },
+    failMsg: {
+      zh: "脚本包含等待人工输入的调用，或缺少参数说明、--help、文档字符串",
+      en: "Script contains calls waiting for interactive input, or lacks argument docs, --help or a docstring",
+    },
+    fix: {
+      zh: "交互输入改为从命令行参数、环境变量或输入文件读取；补充参数说明、--help 或文档字符串",
+      en: "Read inputs from CLI arguments, environment variables or input files; add argument docs, --help or a docstring",
+    },
+  },
+  {
+    id: "tool-existence",
+    dimension: "RESOURCE",
+    level: "block",
+    name: { zh: "工具可用性", en: "Tool availability" },
+    failMsg: {
+      zh: "存在目标环境无法解析的工具，或对应业务组件未发布",
+      en: "Some tools cannot be resolved in the target environment, or the related business component is not published",
+    },
+    fix: {
+      zh: "拉取缺失工具、发布对应组件，或在用户确认后移除相关声明",
+      en: "Fetch the missing tools, publish the component, or remove the declarations after user confirmation",
+    },
   },
 ]
 

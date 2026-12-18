@@ -134,7 +134,7 @@ export function CheckTab(props: {
         </div>
       ) : incomplete ? (
         // R2 检测失败：按未检测展示，不展示报告，只给提示与重试（重试按钮复用工具栏的「重新检测」）
-        <div className="rounded-[16px] border border-[var(--orange-200)] bg-[var(--orange-50)] px-4 py-3 flex items-center gap-2">
+        <div className="rounded-[16px] border border-[var(--orange-200)] bg-[var(--orange-50)] px-5 py-3 flex items-center gap-2">
           <Icon name="info-fill" size="small" className="size-5 shrink-0 text-[var(--orange-600)]" />
           <span className="text-[14px] leading-[22px] text-[var(--gray-800)]">{t("kcode.skillPreview.check.insp.incomplete")}</span>
         </div>
@@ -152,11 +152,11 @@ export function CheckTab(props: {
           <div className="rounded-[16px] border border-[var(--neutral-130)] bg-[color-mix(in_srgb,var(--surface-raised-stronger-non-alpha)_60%,transparent)] overflow-hidden">
             <button
               type="button"
-              className="w-full flex items-center justify-between gap-2 px-4 py-2.5 border-none bg-transparent cursor-pointer text-left"
+              className="w-full flex items-center justify-between gap-2 px-5 py-3.5 border-none bg-transparent cursor-pointer text-left"
               aria-expanded={rawOpen}
               onClick={() => setRawOpen(!rawOpen)}
             >
-              <span className="text-[13px] font-medium leading-[20px] text-text-strong">{t("kcode.skillPreview.check.insp.rawTitle")}</span>
+              <span className="text-[15px] font-medium leading-none text-text-strong">{t("kcode.skillPreview.check.insp.rawTitle")}</span>
               <Icon
                 name="arrow-down-12"
                 size="small"
@@ -164,7 +164,7 @@ export function CheckTab(props: {
               />
             </button>
             {rawOpen && (
-              <pre className="m-0 max-h-64 overflow-auto border-t border-[var(--border-search-base)] px-4 py-3 text-[12px] leading-[18px] font-mono text-[var(--neutral-600)] whitespace-pre-wrap break-all">
+              <pre className="m-0 max-h-64 overflow-auto border-t border-[var(--border-search-base)] px-5 py-3 text-[12px] leading-[18px] font-mono text-[var(--neutral-600)] whitespace-pre-wrap break-all">
                 {JSON.stringify(props.view.report, null, 2)}
               </pre>
             )}
