@@ -345,23 +345,20 @@ function buildIssuesOf(skill: Skill, locale: Locale, scope: InspectionScope): Pl
   for (const rule of rules) {
     const outcome = outcomes[rule.id]
     if (!outcome) continue
-    // 同一检测项可以报多条：数组逐条产出，界面按条展示（PRD §4：同项多条不合并）
-    for (const one of Array.isArray(outcome) ? outcome : [outcome]) {
-      issues.push({
-        ruleId: rule.id,
-        ruleName: rule.name[locale],
-        // Build 项只有两级：本地规则定为阻断的记 P0，提示的记 P1
-        severity: rule.level === "block" ? "P0" : "P1",
-        dimension: rule.dimension,
-        message: one.msg ?? rule.failMsg[locale],
-        location: one.location ?? "",
-        suggestion: one.fix ?? rule.fix[locale],
-        specRef: "phase=build",
-        sourceFile: one.location ? one.location.replace(/:\d+$/, "") : "",
-        sourceSnippet: one.snippet ?? null,
-        source: "build",
-      })
-    }
+    issues.push({
+      ruleId: rule.id,
+      ruleName: rule.name[locale],
+      // Build 项只有两级：本地规则定为阻断的记 P0，提示的记 P1
+      severity: rule.level === "block" ? "P0" : "P1",
+      dimension: rule.dimension,
+      message: outcome.msg ?? rule.failMsg[locale],
+      location: outcome.location ?? "",
+      suggestion: outcome.fix ?? rule.fix[locale],
+      specRef: "phase=build",
+      sourceFile: outcome.location ? outcome.location.replace(/:\d+$/, "") : "",
+      sourceSnippet: outcome.snippet ?? null,
+      source: "build",
+    })
   }
   return issues
 }
@@ -417,8 +414,7 @@ export interface BuildOutcome {
   snippet?: string
 }
 
-/** 同一检测项可以报多条问题：值写成数组即多条，界面逐条展示 */
-export const presetBuildOutcomes: Record<string, Record<string, BuildOutcome | BuildOutcome[]>> = {
+export const presetBuildOutcomes: Record<string, Record<string, BuildOutcome>> = {
   // 采购订单下推入库：正文超行（阻断）＋脚本交互式输入（提示），平台侧另报出 3 条阻断
   // 没列出的规则即通过，不出现在列表
   sk_purchase: {
@@ -440,23 +436,14 @@ export const presetBuildOutcomes: Record<string, Record<string, BuildOutcome | B
       msg: "SKILL.md 正文 604 行，超过 500 行上限",
       fix: "把字段映射表拆到 references/，正文只留调用流程",
     },
-    // 同一检测项报两条：静态安全检查同时命中硬编码凭据与危险删除命令（验收 20），两条都列出
-    "Static security scan": [
-      {
-        status: "fail",
-        msg: "scripts/ocr_client.py 硬编码 API Key 字面量",
-        fix: "API Key 改为从环境变量读取（如 KINGDEE_OCR_KEY），文件内不留字面量",
-        location: "scripts/ocr_client.py:5",
-        snippet: 'API_KEY = "kd_ocr_9f2c…"',
-      },
-      {
-        status: "fail",
-        msg: "scripts/cleanup.sh 包含无条件删除数据库的命令",
-        fix: "删除该命令；确需清理时改为只读查询，先备份并要求用户确认",
-        location: "scripts/cleanup.sh:12",
-        snippet: 'mysql -e "DROP DATABASE invoice;"',
-      },
-    ],
+    // 一个检测项一条 issue：同时命中硬编码凭据与危险删除命令（验收 20），两处写在同一份报告里
+    "Static security scan": {
+      status: "fail",
+      msg: "scripts/ocr_client.py 硬编码 API Key 字面量；scripts/cleanup.sh 含无条件删除数据库的命令",
+      fix: "API Key 改为从环境变量读取（如 KINGDEE_OCR_KEY）；删库命令改为只读查询，先备份并要求用户确认",
+      location: "scripts/ocr_client.py:5、scripts/cleanup.sh:12",
+      snippet: 'API_KEY = "kd_ocr_9f2c…"；mysql -e "DROP DATABASE invoice;"',
+    },
   },
   // 费用报销提交：平台侧全通过，只有 Build 本地判定报提示（脚本交互式输入）
   sk_expense: {
@@ -489,8 +476,6 @@ export interface InspectionItem {
   msg?: string
   /** 报告命中信息：位置、代码片段、建议都从这里取 */
   issue?: PlatformIssue
-  /** 该检测项的全部命中（至少一条）：同一检测项多条问题时逐条列出，不丢任意一条 */
-  issues: PlatformIssue[]
 }
 
 export interface InspectionGroup {
@@ -521,51 +506,36 @@ export function itemLevelOf(item: InspectionItem): "block" | "warn" {
 /** check＝检测类入口（平台 scan ＋ Build scan）；submit＝提交入口（另加工具资源存在性，见 10 报告按动作组装） */
 export type InspectionScope = "check" | "submit"
 
-/** 生成检测页签视图：报告 issues 是唯一来源，按 dimension 分组；同一检测项的多条问题归到一条 */
+/** 生成检测页签视图：报告 issues 是唯一来源，按 dimension 分组；一个检测项一条 issue，一项一行 */
 export function inspectionOf(report: PlatformReport, locale: Locale): InspectionView {
-  // 同一检测项可能报多条问题（如同一文件里既硬编码凭据又有删表命令）：
-  // 界面仍按检测项占一行、计数也按检测项；多条现象、位置、代码在条目内逐条列出，一条都不丢
-  const order: string[] = []
-  const byRule = new Map<string, PlatformIssue[]>()
-  for (const issue of report.data.report.issues) {
+  // 同一维度同一条规则只算一项：报告本来就一项一条 issue，这里兜底防止重复占行
+  const seen = new Set<string>()
+  const issues = report.data.report.issues.filter((issue) => {
     const key = `${issue.dimension}:${issue.ruleId}`
-    const list = byRule.get(key)
-    if (list) {
-      list.push(issue)
-      continue
-    }
-    byRule.set(key, [issue])
-    order.push(key)
-  }
-  const dimensionOf = (key: string) => key.slice(0, key.indexOf(":"))
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
   // 没见过的维度排在十维之后，不因为清单缺一项就丢掉报告里的问题
   const codes = [...DIMENSION_ORDER]
-  for (const key of order) {
-    const code = dimensionOf(key)
-    if (!codes.includes(code)) codes.push(code)
-  }
+  for (const issue of issues) if (!codes.includes(issue.dimension)) codes.push(issue.dimension)
   const groups: InspectionGroup[] = codes
     .map((code) => ({
       id: code,
       code,
       label: dimensionLabelOf(code, locale),
-      items: order
-        .filter((key) => dimensionOf(key) === code)
-        .map((key): InspectionItem => {
-          const list = byRule.get(key)!
-          const first = list[0]
-          // 只要有一条必检，整个检测项就是必检项
-          const level = list.some((x) => x.severity === "P0") ? "block" : "warn"
-          return {
-            id: first.ruleId,
-            name: first.ruleName,
-            level,
-            status: level === "block" ? "fail" : "warn",
-            msg: first.message,
-            issue: first,
-            issues: list,
-          }
-        }),
+      items: issues
+        .filter((issue) => issue.dimension === code)
+        .map(
+          (issue): InspectionItem => ({
+            id: issue.ruleId,
+            name: issue.ruleName,
+            level: issue.severity === "P0" ? "block" : "warn",
+            status: issue.severity === "P0" ? "fail" : "warn",
+            msg: issue.message,
+            issue,
+          }),
+        ),
     }))
     .filter((group) => group.items.length > 0)
   const items = groups.flatMap((g) => g.items)
@@ -625,9 +595,8 @@ export function verdictOf(skill: Skill, locale: Locale, opts: { scope?: Inspecti
           name: it.name,
           level: itemLevelOf(it),
           status: it.status as "fail" | "warn",
-          // 同一检测项多条问题：现象与修复做法都按条给，修复仍是一次改完这个检测项
-          msg: it.issues.map((x) => x.message).filter(Boolean).join("；") || it.msg,
-          fix: [...new Set(it.issues.map((x) => x.suggestion).filter((s): s is string => !!s))].join("；"),
+          msg: it.msg,
+          fix: it.issue?.suggestion ?? "",
         }),
       )
     failed.push(...items)
@@ -704,19 +673,16 @@ export interface FixBrief {
 
 export function fixBriefOf(item: InspectionItem): FixBrief {
   const level = itemLevelOf(item)
-  const issues = item.issues.length > 0 ? item.issues : item.issue ? [item.issue] : []
-  const first = issues[0]
-  if (!first) return { ruleId: item.id, name: item.name, origin: "本地判定", level, problem: item.msg ?? "" }
-  // 同一检测项多条问题：问题、位置、代码、做法都按条给（换行分隔），助手一次把这个检测项改完
-  const lines = (xs: (string | null | undefined)[]) => xs.filter((x): x is string => !!x).join("\n")
+  const issue = item.issue
+  if (!issue) return { ruleId: item.id, name: item.name, origin: "本地判定", level, problem: item.msg ?? "" }
   return {
     ruleId: item.id,
     name: item.name,
-    origin: first.source === "build" ? "本地判定" : first.source === "AIG_SCAN" ? "AIG 安全扫描" : "平台检测",
+    origin: issue.source === "build" ? "本地判定" : issue.source === "AIG_SCAN" ? "AIG 安全扫描" : "平台检测",
     level,
-    problem: lines(issues.map((x) => x.message)) || item.msg || "",
-    suggestion: lines([...new Set(issues.map((x) => x.suggestion))]) || undefined,
-    location: lines(issues.map((x) => x.location)) || undefined,
-    snippet: lines(issues.map((x) => x.sourceSnippet)) || undefined,
+    problem: issue.message,
+    suggestion: issue.suggestion || undefined,
+    location: issue.location || undefined,
+    snippet: issue.sourceSnippet ?? undefined,
   }
 }
