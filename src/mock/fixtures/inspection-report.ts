@@ -300,14 +300,14 @@ export type InspectionScenario = "none" | "pass" | "passWarn" | "fail" | "incomp
 
 interface ScenarioDef {
   state: Exclude<InspectionScenario, "none">
-  report?: "pass" | "passWarn" | "fail" | "incomplete" | "dupRule"
+  report?: "pass" | "passWarn" | "fail" | "incomplete"
 }
 
 export const INSPECTION_SCENARIOS: Record<string, ScenarioDef> = {
   // 全通过
   sk_delivery: { state: "pass" },
   sk_credit: { state: "pass" },
-  sk_sales_order_query: { state: "passWarn", report: "pass" },
+  sk_sales_order_query: { state: "pass" },
   // 通过，但有提示项：一个来自平台 P1／P2，一个来自 Build 本地判定
   sk_sales_stats: { state: "passWarn" },
   sk_expense: { state: "passWarn", report: "pass" },
@@ -320,61 +320,6 @@ export const INSPECTION_SCENARIOS: Record<string, ScenarioDef> = {
   sk_contract: { state: "incomplete" },
   // 通过，但有提示项：运行依赖被放在规范外目录（如 config/），提交检测前置提示，不阻断
   sk_roll_dice: { state: "passWarn", report: "pass" },
-  // 平台对同一检测项报了多条（两个文件各一处）；按「一个检测项一条 issue」界面只该合成一行
-  sk_supplier: { state: "fail", report: "dupRule" },
-}
-
-/** 平台把同一检测项报成多条（不同文件各一处）：走查问题 6 的复现数据 */
-export const DUP_RULE_REPORT: PlatformReport = {
-  ok: true,
-  data: {
-    status: "done",
-    passed: false,
-    reportId: "rpt-20261215-dup07",
-    report: {
-      reportId: "rpt-20261215-dup07",
-      artifactType: "skill",
-      artifactName: "supplier-onboarding-check",
-      artifactVersion: "1.0.0",
-      layer: 1,
-      verdict: "BLOCK",
-      score: 62.0,
-      grade: "C",
-      dimensionScores: { STRUCTURE: 10.0, METADATA: 8.0, SECURITY: 4.0 },
-      p0Count: 2,
-      p1Count: 0,
-      p2Count: 0,
-      timestamp: "2026-12-18T09:41:23.005Z",
-      issues: [
-        {
-          ruleId: "SKL-ALLOWED-TOOLS-FORMAT",
-          ruleName: "允许工具格式",
-          severity: "P0",
-          dimension: "METADATA",
-          message: "allowed-tools 写法不规范（类型或列表项非法）。",
-          location: "SKILL.md:6",
-          suggestion: "改成字符串列表或逗号分隔字符串。",
-          specRef: "phase=metadata",
-          sourceFile: "SKILL.md",
-          sourceSnippet: "allowed-tools: [mcp_scm_query, , mcp_scm_submit]",
-          source: "local",
-        },
-        {
-          ruleId: "SKL-ALLOWED-TOOLS-FORMAT",
-          ruleName: "允许工具格式",
-          severity: "P0",
-          dimension: "METADATA",
-          message: "allowed-tools 写法不规范（类型或列表项非法）。",
-          location: "references/fields.md:18",
-          suggestion: "改成字符串列表或逗号分隔字符串。",
-          specRef: "phase=metadata",
-          sourceFile: "references/fields.md",
-          sourceSnippet: "allowed-tools: [mcp_scm_query, mcp_scm_submit]",
-          source: "local",
-        },
-      ],
-    },
-  },
 }
 
 export function scenarioOf(skill: Skill): InspectionScenario {
@@ -386,7 +331,6 @@ const SCENARIO_REPORTS: Record<NonNullable<ScenarioDef["report"]>, PlatformRepor
   passWarn: WARN_REPORT,
   fail: MOCK_REPORT,
   incomplete: INCOMPLETE_REPORT,
-  dupRule: DUP_RULE_REPORT,
 }
 
 /**
@@ -515,19 +459,6 @@ export const presetBuildOutcomes: Record<string, Record<string, BuildOutcome>> =
       status: "warn",
       msg: "技能主目录包含规范外目录 config/，该目录不进提交包",
       fix: "把运行依赖的配置移到 references/ 并同步正文引用；config/ 会留在原位置，不随包导出",
-    },
-  },
-  // 供应商准入核查：平台对同一检测项报两条（走查问题 6 复现用），不含提示项，避免与问题 1 混淆
-  sk_supplier: {},
-  // 销售订单查询：平台全通过，只有提交时的资源归属提示（走查问题 1 复现用）
-  // 归属是提示级、不阻断：期望「通过，有提示」且可提交；当前实现只弹一段提示语、不进报告
-  sk_sales_order_query: {
-    "tool-attribution": {
-      status: "warn",
-      msg: "工具 realtime_stock_query 在「供应链库存 MCP」与「灵基MCP（平台）」两个服务下同名，实际调用到哪一个不确定",
-      fix: "在声明里写明工具所属服务（如 scm_inventory_mcp.realtime_stock_query），或改用不重名的工具",
-      location: "SKILL.md:12",
-      snippet: "allowed-tools: realtime_stock_query, sales_order_progress",
     },
   },
 }
