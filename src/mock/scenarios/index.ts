@@ -34,9 +34,9 @@ export function pickScenario(ctx: ScenarioContext): Scenario {
     const reply = ctx.prompt.trim()
     if (/不|先不|暂不|算了|跳过/.test(reply) && !/不错/.test(reply)) return { todos: [], steps: [{ text: "好的，暂不评测。之后需要时直接说「发起评测」即可。" }] }
   }
-  if (ctx.sessionId && /要|是|好|行|可以|嗯|对|ok|OK|评测|运行|开始|跑/.test(ctx.prompt)) {
+  if (ctx.sessionId && /要|是|好|行|可以|嗯|对|ok|OK|评测|用例|运行|开始|跑/.test(ctx.prompt)) {
     const project = agentProjects.bySession(ctx.sessionId)
-    const scenario = project && agentEvalScenario(project)
+    const scenario = project && agentEvalScenario(project, /先看|查看|预览|只生成/.test(ctx.prompt))
     if (scenario) return scenario
   }
   const preparation = artifactConfigScenario(ctx)

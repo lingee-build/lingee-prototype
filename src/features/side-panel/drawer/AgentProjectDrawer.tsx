@@ -1,6 +1,6 @@
 import { Markdown } from "@/ui"
 import { useAgentProjects } from "@/mock/agent-projects"
-import { ArchDiagram, FlowDiagram, decodeArch } from "@/ui/render-card/AgentDiagramCards"
+import { ArchDiagram, ScenarioFlows, decodeArch } from "@/ui/render-card/AgentDiagramCards"
 
 const TONE = {
   pending: { text: "待确认", color: "#C2700A", bg: "rgba(255,153,0,0.10)" },
@@ -9,7 +9,7 @@ const TONE = {
 
 /**
  * 需求设计文档边栏：点击对话中的文档卡时打开，只读查看；确认在左侧提问区完成。
- * 文档正文是 Markdown，「⑤ 架构方案」「⑥ 核心流程」处用 <!--ARCH--> / <!--FLOW--> 占位，渲染为图。
+ * 文档正文是 Markdown，「二、整体架构」「四、核心流程」处用 <!--ARCH--> / <!--FLOW--> 占位，渲染为图。
  */
 export function AgentProjectDrawer(props: { id: string; working: boolean }) {
   const p = useAgentProjects((s) => s.items[props.id])
@@ -31,7 +31,7 @@ export function AgentProjectDrawer(props: { id: string; working: boolean }) {
           part === "<!--ARCH-->" ? (
             arch && <div key={i} className="my-3"><ArchDiagram data={arch} /></div>
           ) : part === "<!--FLOW-->" ? (
-            <div key={i} className="my-3"><FlowDiagram steps={p.flow ?? []} /></div>
+            <div key={i} className="my-3"><ScenarioFlows flows={arch?.flows} fallback={p.flow ?? []} /></div>
           ) : (
             <Markdown key={i} text={part} />
           ),

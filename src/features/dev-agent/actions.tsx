@@ -54,6 +54,12 @@ export function useDevAgentActions(onChanged?: () => void) {
       dialog.close()
       navigate(`/dev/agent/${encodeURIComponent(agent.id)}/evaluation`, { state: { evaluationOnboarding: true } })
     },
+    /** 打开文件：直接在访达中打开智能体 / 团队的本地目录。本地开发服务器会真实打开演示目录，静态部署时退回提示 */
+    openFiles(agent: Agent) {
+      fetch(`/__open-local?id=${encodeURIComponent(agent.id)}`)
+        .then((r) => { if (!r.ok) throw new Error() })
+        .catch(() => window.alert(`在访达中打开：~/Lingee/workspace/agents/${agent.id}`))
+    },
     records(agent: Agent) {
       dialog.show(() => <PublishRecordsDialog agent={agent} />)
     },

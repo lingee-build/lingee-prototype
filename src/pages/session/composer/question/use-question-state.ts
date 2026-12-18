@@ -17,7 +17,11 @@ export function useQuestionState(questions: QuestionInfo[]) {
   const setAnswer = (index: number, update: (current: string[]) => string[]) =>
     setAnswers((all) => all.map((x, i) => (i === index ? update(x) : x)))
 
-  const answered = (index: number) => skipped[index] || answers[index].some((x) => x.trim())
+  const answered = (index: number) => {
+    const q = questions[index]
+    if (q.required && q.options.some(o => o.followUp && answers[index].includes(o.label)) && !followUp[index].trim()) return false
+    return skipped[index] || answers[index].some(x => x.trim())
+  }
   const unanswered = questions.map((_, i) => i).filter((i) => !answered(i))
 
   return {

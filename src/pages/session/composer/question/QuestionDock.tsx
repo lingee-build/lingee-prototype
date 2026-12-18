@@ -51,6 +51,7 @@ export function QuestionDock(props: { request: QuestionRequest; onSubmit: (answe
   }
   // 跳过当前题；跳过的是最后一道未答题时直接提交
   const skip = () => {
+    if (questions[state.tab]?.required) return
     const remaining = state.unanswered.filter((i) => i !== state.tab)
     state.skip(state.tab)
     if (remaining.length === 0) return props.onSubmit(state.answers.map((x, i) => (i === state.tab ? [] : x)))
@@ -138,9 +139,9 @@ export function QuestionDock(props: { request: QuestionRequest; onSubmit: (answe
               {t("ui.question.selectAllRecommended")}
             </Button>
           )}
-          <Button variant="ghost" size="large" onClick={skip}>
+          {!questions[state.tab]?.required && <Button variant="ghost" size="large" onClick={skip}>
             {t("ui.common.skip")}
-          </Button>
+          </Button>}
           <div data-slot="question-confirm-area" onMouseEnter={() => setHoverConfirm(true)} onMouseLeave={() => setHoverConfirm(false)}>
             <div data-slot="question-footer-actions">
               <Button
@@ -209,9 +210,12 @@ export function QuestionDock(props: { request: QuestionRequest; onSubmit: (answe
                   }}
                 />
                 {option.followUp && state.answers[qi].includes(option.label) && (
-                  <div data-slot="question-follow-up">
+                  <div data-slot="question-follow-up"
+                    className={q.required ? "mx-3 mt-1 rounded-xl border border-[var(--neutral-200)] px-3 py-2 focus-within:border-[var(--primary-500)]" : undefined}>
                     <textarea
                       data-slot="question-custom-input"
+                      className={q.required ? "block w-full text-[14px]" : undefined}
+                      autoFocus={q.required}
                       placeholder={option.followUp}
                       value={state.followUp[qi]}
                       rows={1}

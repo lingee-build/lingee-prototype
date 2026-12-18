@@ -145,6 +145,7 @@ export interface QuestionOption {
 }
 
 export interface QuestionInfo {
+  required?: boolean
   question: string
   options: QuestionOption[]
   multiple?: boolean

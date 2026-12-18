@@ -219,3 +219,14 @@ details[open] > .changelog-version-heading .changelog-chevron { transform: rotat
   color: var(--success-600);
   border: 1px solid var(--success-100);
 }
+
+/* 只读开关（查看态）：淡化颜色，开 / 关仍可区分，不可点击 */
+[data-component="switch"][data-readonly] {
+  cursor: not-allowed;
+}
+[data-component="switch"][data-readonly] [data-slot="switch-control"] {
+  background-color: #E4E6EC;
+}
+[data-component="switch"][data-readonly][data-checked] [data-slot="switch-control"] {
+  background-color: #B7C1FF;
+}

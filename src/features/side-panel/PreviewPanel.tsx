@@ -7,7 +7,7 @@ import { fileService } from "@/services"
 import { usePanel } from "@/stores/panel"
 import { DrawerView } from "./drawer/DrawerView"
 import { WorkflowHeader } from "@/features/workflow/WorkflowHeader"
-import { clamp, startResize, useWorkflowLayout } from "@/features/workflow/layout-store"
+import { clamp, defaultAgentChat, isAgentDrawer, limitAgentChat, startResize, useWorkflowLayout } from "@/features/workflow/layout-store"
 import "@/vendor/kcode-ui/components/resize-handle.css"
 import { FileTreePane } from "./FileTreePane"
 import { ReviewView } from "./ReviewView"
@@ -22,12 +22,38 @@ export function PreviewPanel(props: { projectId: string; sessionId?: string; wor
   // 新任务页没有审查视图
   const view = panel.view === "review" && !props.sessionId ? undefined : panel.view
   const diffs = useQuery({ queryKey: ["diff", props.sessionId], queryFn: () => fileService.diff(props.sessionId ?? ""), enabled: !!props.sessionId })
+  const agent = view === "drawer" && isAgentDrawer(panel.drawer?.kind)
   const workflow = view === "drawer" && panel.drawer?.kind === "workflow"
 
   return (
     <>
       {view && (
         <div className="relative shrink-0 w-px h-full bg-[var(--neutral-100)]">
+          {agent && !panel.sessionCollapsed && (
+            <div
+              data-component="resize-handle"
+              data-direction="horizontal"
+              className="group touch-none outline-none after:bg-[var(--primary-200)]"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="调整右侧面板宽度"
+              title="左右拖动调整宽度，双击恢复默认"
+              tabIndex={0}
+              onDoubleClick={() => useWorkflowLayout.getState().set({ agentChat: defaultAgentChat })}
+              onKeyDown={e => {
+                const rect = e.currentTarget.parentElement?.parentElement?.getBoundingClientRect()
+                if (!rect || !["ArrowLeft", "ArrowRight"].includes(e.key)) return
+                e.preventDefault()
+                const x = e.currentTarget.getBoundingClientRect().left + 4 + (e.key === "ArrowLeft" ? -24 : 24)
+                useWorkflowLayout.getState().set({ agentChat: limitAgentChat((x - rect.left) / rect.width, rect.width) })
+              }}
+              onPointerDown={e => startResize(e, e.currentTarget.parentElement?.parentElement,
+                (x, rect) => limitAgentChat((x - rect.left) / rect.width, rect.width),
+                agentChat => useWorkflowLayout.getState().set({ agentChat }))}
+            >
+              <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[3px] h-9 rounded-full bg-[var(--neutral-300)] group-hover:bg-[var(--primary-500)] group-focus-visible:bg-[var(--primary-500)]" />
+            </div>
+          )}
           {/* 工作流：会话与画布之间的分隔线可以左右拖动（会话最窄 320px，画布区最窄 560px），双击恢复 1:1:1 */}
           {workflow && !panel.sessionCollapsed && (
             <div
