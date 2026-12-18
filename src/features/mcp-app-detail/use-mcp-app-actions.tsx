@@ -40,7 +40,7 @@ export function useMcpAppActions(onChanged: () => void) {
     if (!entry || !app) return
     const fields = entry.items.map((x) => x.checkId).join(", ")
     void editSession({
-      title: `修复「${app.appName}」上传前校验`,
+      title: t("proto.mcpAppUi.fixReviewTitle", { name: app.appName }),
       projectId: app.projectId,
       target: { mcpapp: app.appCode },
       requireProject: true,
@@ -83,7 +83,7 @@ export function useMcpAppActions(onChanged: () => void) {
     submit(app: McpApp) {
       // 随智能体审核中：原提交人可以单独再次提交，覆盖审核中的这一项；其他人不能
       const bundle = pendingBundleOf(`component:${app.appCode}`)
-      if (bundle && bundle.submitter !== currentDisplayName()) return void showToast({ variant: "error", title: `「${app.appName}」已随【${bundle.agentName}】智能体提交审核，不能单独提交` })
+      if (bundle && bundle.submitter !== currentDisplayName()) return void showToast({ variant: "error", title: t("proto.mcpAppUi.bundleSubmitted", { app: app.appName, agent: bundle.agentName }) })
       void run("submit", () => new Promise<void>((resolve) => openMcpAppConfirm(app, "submit", { onResult: () => resolve(), onGoFix: goFix, onChanged })))
     },
 

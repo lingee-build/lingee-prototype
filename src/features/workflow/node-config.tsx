@@ -1,11 +1,11 @@
 import { useState } from "react"
 import { BrandButton, Dialog, Icon, IconButton, Input, Switch, useDialog } from "@/ui"
 import { cx } from "@/lib/cx"
-import { useT } from "@/i18n"
+import { tSync, useT, type Translate } from "@/i18n"
 import { accounts } from "@/mock/fixtures/accounts"
 import { devStore } from "@/mock/dev-store"
 import { DEFAULT_BRANCH, LOOP_CMPS, newId, RULE_OPS, type WfFieldType, type WfFormField, type WfGraph, type WfLoopStep, type WfLoopVar, type WfNode, type WfNodeConfig, type WfParam, type WfRule } from "@/mock/fixtures/workflow-graphs"
-import { addParallelBranch, appendToBranch, branchPath, joinOf, nextOptions, outletsOf, parallelOf, patchEdge, patchNode, refOptions, removeOutlet, removeParallelBranch, setNext } from "./graph-ops"
+import { addParallelBranch, appendToBranch, branchPath, joinOf, nextOptions, nodeLabel, outletsOf, parallelOf, patchEdge, patchNode, refOptions, removeOutlet, removeParallelBranch, setNext } from "./graph-ops"
 import { AddButton, Check, CodeField, FieldLabel, InlineText, ReadonlyField, RemoveButton, Section, Select, TextField, type SelectOption } from "./fields"
 
 /* ---------- 可选能力（原型内置） ---------- */
@@ -23,21 +23,21 @@ export const MCP_SERVERS: Array<{ name: string; tools: Array<{ name: string; des
 ]
 
 /** 智能体候选：远程版本已移除子智能体配置，保留工作流可选能力。 */
-export function agentOptions() {
+export function agentOptions(t: Translate = tSync) {
   const local = devStore.agents.map((a) => a.name)
   const excluded: string[] = []
-  return { options: [...new Set([...BASE_AGENTS, ...local])].map((x) => ({ value: x, label: x, desc: "已发布智能体" })), excluded }
+  return { options: [...new Set([...BASE_AGENTS, ...local])].map((x) => ({ value: x, label: x, desc: t("proto.workflowUi.agent.published") })), excluded }
 }
 
 const skillOptions = (): SelectOption[] => [...new Set([...BASE_SKILLS, ...devStore.skills.map((s) => s.displayName)])].map((x) => ({ value: x, label: x }))
 
 /** 办理用户：发起人（默认）+ 成员；模板里存岗位名的也列出来 */
-export function assigneeOptions(current?: string): SelectOption[] {
-  const list: SelectOption[] = [{ value: "initiator", label: "发起人（默认）" }, ...accounts.slice(0, 6).map((a) => ({ value: a.displayName, label: a.displayName }))]
-  if (current && !list.some((x) => x.value === current)) list.push({ value: current, label: current, desc: "岗位" })
+export function assigneeOptions(current?: string, t: Translate = tSync): SelectOption[] {
+  const list: SelectOption[] = [{ value: "initiator", label: t("proto.workflowUi.human.initiatorDefault") }, ...accounts.slice(0, 6).map((a) => ({ value: a.displayName, label: a.displayName }))]
+  if (current && !list.some((x) => x.value === current)) list.push({ value: current, label: current, desc: t("proto.workflowUi.human.position") })
   return list
 }
-export const assigneeLabel = (value?: string) => (!value || value === "initiator" ? "发起人" : value)
+export const assigneeLabel = (value?: string) => (!value || value === "initiator" ? tSync("proto.workflowUi.human.initiator") : value)
 
 /** 节点是否在某条并行分支内（分支内的连接由并行节点维护） */
 export function inParallelBranch(graph: WfGraph, nodeId: string) {
@@ -142,7 +142,7 @@ export function StartConfig(props: ConfigProps) {
             </div>
           ))}
         </div>
-        <AddButton label={t("proto.wfn.start.addParam")} onClick={() => setConfig({ params: [...params, { name: `字段${params.length + 1}`, type: "string", example: "", required: false, desc: "" }] }, t("proto.wfn.start.params"))} />
+        <AddButton label={t("proto.wfn.start.addParam")} onClick={() => setConfig({ params: [...params, { name: t("proto.workflowUi.default.paramName", { index: params.length + 1 }), type: "string", example: "", required: false, desc: "" }] }, t("proto.wfn.start.params"))} />
         <p className="workflow-hint">{t("proto.wfn.start.paramsHint")}</p>
       </Section>
     </>
@@ -154,7 +154,7 @@ export function StartConfig(props: ConfigProps) {
 export function AgentConfig(props: ConfigProps) {
   const t = useT()
   const { c, setConfig } = useConfig(props)
-  const agents = agentOptions()
+  const agents = agentOptions(t)
   const single = c.mode === "single"
   const candidates = c.candidates ?? []
 
@@ -353,7 +353,7 @@ export function ConditionConfig(props: ConfigProps) {
             </div>
           </div>
         ))}
-        <AddButton label={t("proto.wfn.cond.addBranch")} onClick={() => setConfig({ branches: [...branches, { id: newId("br"), label: `分支 ${branches.length + 1}`, logic: "and", rules: [{ left: "", op: "is", right: "" }] }] }, what)} />
+        <AddButton label={t("proto.wfn.cond.addBranch")} onClick={() => setConfig({ branches: [...branches, { id: newId("br"), label: t("proto.workflowUi.default.branchName", { index: branches.length + 1 }), logic: "and", rules: [{ left: "", op: "is", right: "" }] }] }, what)} />
       </Section>
       <Section title={t("proto.wfn.cond.default")}>
         <TargetSelect {...props} branch={DEFAULT_BRANCH} invalid />
@@ -505,7 +505,7 @@ export function HumanConfig(props: ConfigProps) {
         onChange={(handleMode) => setConfig({ handleMode: handleMode as "single" | "parallel" | "sequential" }, t("proto.wfn.human.mode"))}
       />
       <p className="workflow-hint -mt-2">{t("proto.wfn.human.modeHint")}</p>
-      <Select label={t("proto.wfn.human.assignee")} value={c.assignee ?? "initiator"} options={assigneeOptions(c.assignee)} onChange={(assignee) => setConfig({ assignee }, t("proto.wfn.human.assignee"))} />
+      <Select label={t("proto.wfn.human.assignee")} value={c.assignee ?? "initiator"} options={assigneeOptions(c.assignee, t)} onChange={(assignee) => setConfig({ assignee }, t("proto.wfn.human.assignee"))} />
       <p className="workflow-hint -mt-2">{t("proto.wfn.human.assigneeHint")}</p>
       <TextField label={t("proto.wfn.human.guide")} multiline value={c.guide ?? ""} onCommit={(guide) => setConfig({ guide }, t("proto.wfn.human.guide"))} />
 
@@ -553,7 +553,7 @@ export function HumanConfig(props: ConfigProps) {
           <FieldCard key={i} field={f} onChange={(next) => setFields(fields.map((x, j) => (j === i ? next : x)))} onRemove={() => setFields(fields.filter((_, j) => j !== i))} />
         ))}
         <div className="flex items-center gap-1">
-          <AddButton label={t("proto.wfn.human.addField")} onClick={() => setFields([...fields, { key: `field_${fields.length + 1}`, label: `字段 ${fields.length + 1}`, type: "text", editable: true, required: false }])} />
+          <AddButton label={t("proto.wfn.human.addField")} onClick={() => setFields([...fields, { key: `field_${fields.length + 1}`, label: t("proto.workflowUi.default.fieldLabel", { index: fields.length + 1 }), type: "text", editable: true, required: false }])} />
           <button type="button" className="workflow-add" onClick={() => dialog.show(() => <FormPreview node={props.node} />)}>
             <Icon name="eye" size="small" />
             {t("proto.wfn.human.preview")}
@@ -578,7 +578,7 @@ export function HumanConfig(props: ConfigProps) {
             </div>
           </div>
         ))}
-        <AddButton label={t("proto.wfn.human.addAction")} onClick={() => setConfig({ actions: [...actions, { id: newId("act"), name: `动作 ${actions.length + 1}` }] }, what)} />
+        <AddButton label={t("proto.wfn.human.addAction")} onClick={() => setConfig({ actions: [...actions, { id: newId("act"), name: t("proto.workflowUi.default.actionName", { index: actions.length + 1 }) }] }, what)} />
       </Section>
 
       <Section title={t("proto.wfn.human.deadline")}>
@@ -652,7 +652,7 @@ function FieldCard(props: { field: WfFormField; onChange: (field: WfFormField) =
           {children.map((child, i) => (
             <FieldCard key={i} nested={f.type === "group" ? "group" : "table"} field={child} onChange={(next) => set({ children: children.map((x, j) => (j === i ? next : x)) })} onRemove={() => set({ children: children.filter((_, j) => j !== i) })} />
           ))}
-          <AddButton label={t("proto.wfn.field.addChild")} onClick={() => set({ children: [...children, { key: `item_${children.length + 1}`, label: `子字段 ${children.length + 1}`, type: "text", editable: true, required: false }] })} />
+          <AddButton label={t("proto.wfn.field.addChild")} onClick={() => set({ children: [...children, { key: `item_${children.length + 1}`, label: t("proto.workflowUi.default.childLabel", { index: children.length + 1 }), type: "text", editable: true, required: false }] })} />
         </div>
       )}
     </div>
@@ -697,9 +697,10 @@ export function HumanForm(props: { node: WfNode; values: Record<string, string>;
 }
 
 function FormFieldInput(props: { field: WfFormField; value: string; onChange: (value: string) => void }) {
+  const t = useT()
   const f = props.field
   const label = (
-    <FieldLabel required={f.required && f.editable} hint={f.editable ? undefined : "只读"}>
+    <FieldLabel required={f.required && f.editable} hint={f.editable ? undefined : t("proto.workflowUi.form.readonlyHint")}>
       {f.label}
     </FieldLabel>
   )
@@ -708,7 +709,7 @@ function FormFieldInput(props: { field: WfFormField; value: string; onChange: (v
     return (
       <div className="flex flex-col gap-1.5">
         {label}
-        <div className="workflow-readonly">{props.value || "来自上游"}</div>
+        <div className="workflow-readonly">{props.value || t("proto.workflowUi.form.fromUpstream")}</div>
         {hint}
       </div>
     )
@@ -722,7 +723,7 @@ function FormFieldInput(props: { field: WfFormField; value: string; onChange: (v
   if (f.type === "radio")
     return (
       <div className="flex flex-col gap-1.5">
-        <Select label={f.label} required={f.required} value={props.value} placeholder="请选择" options={(f.options ?? []).map((o) => ({ value: o, label: o }))} onChange={props.onChange} />
+        <Select label={f.label} required={f.required} value={props.value} placeholder={t("proto.workflowUi.form.choose")} options={(f.options ?? []).map((o) => ({ value: o, label: o }))} onChange={props.onChange} />
         {hint}
       </div>
     )
@@ -759,7 +760,7 @@ function FormFieldInput(props: { field: WfFormField; value: string; onChange: (v
               <span key={child.key}>{child.label}</span>
             ))}
           </div>
-          <p className="workflow-hint px-2 py-1">{f.editable ? "办理时可增删明细行" : "明细来自上游，只读展示"}</p>
+          <p className="workflow-hint px-2 py-1">{f.editable ? t("proto.workflowUi.form.tableEditable") : t("proto.workflowUi.form.tableReadonly")}</p>
         </div>
       </div>
     )
@@ -878,7 +879,7 @@ export function LoopConfig(props: ConfigProps) {
           </Section>
         </>
       )}
-      <Section title={t("proto.wfn.loop.body")} action={<AddButton label={t("proto.wf.add")} onClick={() => setConfig({ body: [...body, { id: newId("b"), title: `步骤 ${body.length + 1}`, type: "agent", ref: "" }] }, t("proto.wfn.loop.body"))} />}>
+      <Section title={t("proto.wfn.loop.body")} action={<AddButton label={t("proto.wf.add")} onClick={() => setConfig({ body: [...body, { id: newId("b"), title: t("proto.workflowUi.default.stepTitle", { index: body.length + 1 }), type: "agent", ref: "" }] }, t("proto.wfn.loop.body"))} />}>
         {body.map((step, i) => (
           <div key={step.id} className="workflow-card">
             <div className="flex items-center gap-1">
@@ -891,17 +892,13 @@ export function LoopConfig(props: ConfigProps) {
                 <Select
                   size="small"
                   value={step.type}
-                  options={[
-                    { value: "agent", label: "智能体" },
-                    { value: "tool", label: "MCP 工具" },
-                    { value: "code", label: "代码" },
-                  ]}
+                  options={(["agent", "tool", "code"] as const).map((x) => ({ value: x, label: nodeLabel(x, t) }))}
                   onChange={(type) => setStep(i, { type: type as WfLoopStep["type"], ref: type === "code" ? "Python" : "" })}
                 />
               </div>
               {step.type !== "code" && (
                 <div className="min-w-0 flex-1">
-                  <Select size="small" value={step.ref} placeholder={t("proto.wf.field.chooseCapability")} options={step.type === "agent" ? agentOptions().options : tools} onChange={(ref) => setStep(i, { ref })} invalid={!step.ref} />
+                  <Select size="small" value={step.ref} placeholder={t("proto.wf.field.chooseCapability")} options={step.type === "agent" ? agentOptions(t).options : tools} onChange={(ref) => setStep(i, { ref })} invalid={!step.ref} />
                 </div>
               )}
             </div>

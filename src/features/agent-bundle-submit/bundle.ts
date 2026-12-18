@@ -1,6 +1,7 @@
 import { create } from "zustand"
 import type { Agent, McpApp, Skill } from "@/mock/fixtures/dev"
 import { skillReadiness } from "@/features/skill-publish-scope/SkillPublishScopeDialog"
+import { tSync } from "@/i18n"
 
 /**
  * 智能体一并提交（企业分发）：收集依赖、判定每项资源的处理方式（原型模拟）。
@@ -33,18 +34,18 @@ export interface BundleItem {
 }
 
 export const ROLE_LABEL: Record<ItemRole, string> = {
-  submit: "本次提交",
-  refPublished: "已发布 · 仅引用",
-  refReviewing: "审核中 · 仅引用",
-  blocked: "无法提交",
+  submit: "proto.agentBundle.role.submit",
+  refPublished: "proto.agentBundle.role.refPublished",
+  refReviewing: "proto.agentBundle.role.refReviewing",
+  blocked: "proto.agentBundle.role.blocked",
 }
-export const KIND_LABEL: Record<ItemKind, string> = { agent: "智能体", skill: "技能", component: "业务组件" }
+export const KIND_LABEL: Record<ItemKind, string> = { agent: "proto.agentBundle.kind.agent", skill: "proto.agentBundle.kind.skill", component: "proto.agentBundle.kind.component" }
 
 const componentRole = (app: McpApp | undefined, ref: string): Pick<BundleItem, "role" | "note" | "fix"> => {
-  if (!app) return { role: "blocked", note: `业务组件「${ref}」不存在，请重新关联或从技能中移除引用`, fix: "remove" }
+  if (!app) return { role: "blocked", note: tSync("proto.agentBundle.note.componentMissing", { ref }), fix: "remove" }
   if (app.mcpStatus === "PUBLISHED" && (!app.onlineVersion || app.onlineVersion === app.version)) return { role: "refPublished" }
-  if (app.buildStatus !== "success") return { role: "blocked", note: "业务组件未构建，构建并测试通过后才能提交", fix: "build" }
-  if (!app.tested) return { role: "blocked", note: "业务组件未测试，测试通过后才能提交", fix: "build" }
+  if (app.buildStatus !== "success") return { role: "blocked", note: tSync("proto.agentBundle.note.notBuilt"), fix: "build" }
+  if (!app.tested) return { role: "blocked", note: tSync("proto.agentBundle.note.notTested"), fix: "build" }
   return { role: "submit" }
 }
 
@@ -55,7 +56,7 @@ const componentRole = (app: McpApp | undefined, ref: string): Pick<BundleItem, "
  */
 function reviewingRole(key: string, name: string, kind: ItemKind, self: string): Pick<BundleItem, "role" | "note" | "owner" | "overrides"> {
   const owner = pendingBundleOf(key)
-  if (owner && owner.agentId !== self) return { role: "blocked", owner: owner.agentName, note: `【${name}】${KIND_LABEL[kind]}已经在【${owner.agentName}】智能体的审核单据中，先得让之前的单据审核通过` }
+  if (owner && owner.agentId !== self) return { role: "blocked", owner: owner.agentName, note: tSync("proto.agentBundle.note.inOtherBundle", { name, kind: tSync(KIND_LABEL[kind]), owner: owner.agentName }) }
   return { role: "submit", overrides: true }
 }
 
@@ -73,10 +74,10 @@ export function resolveBundle(agent: Agent, skills: Skill[], apps: McpApp[]): Bu
     let note: string | undefined
     if (ref.builtin || ref.source === "marketplace") {
       role = "refPublished"
-      note = "来自技能市场"
+      note = tSync("proto.agentBundle.note.fromMarketplace")
     } else if (!skill) {
       role = "blocked"
-      note = "技能不存在，请重新关联或从智能体中移除"
+      note = tSync("proto.agentBundle.note.skillMissing")
     } else {
       const ready = skillReadiness(skill)
       role = ready === "ready" ? "refPublished" : "submit"
@@ -154,12 +155,12 @@ export interface ScanIssue {
   suggestion: string
 }
 export type ScanCat = "spec" | "security" | "tool" | "info"
-export const SCAN_LABEL: Record<ScanCat, string> = { spec: "规范扫描", security: "安全扫描", tool: "工具存在性", info: "info.json 规范" }
+export const SCAN_LABEL: Record<ScanCat, string> = { spec: "proto.agentBundle.scan.spec", security: "proto.agentBundle.scan.security", tool: "proto.agentBundle.scan.tool", info: "proto.agentBundle.scan.info" }
 export const scanCats = (kind: ItemKind): ScanCat[] => (kind === "agent" ? ["spec", "security"] : kind === "skill" ? ["spec", "security", "tool"] : ["info", "security"])
 export const SCAN_ITEM: Record<ItemKind, Partial<Record<ScanCat, string>>> = {
-  agent: { spec: "智能体配置规范", security: "敏感信息与危险代码扫描" },
-  skill: { spec: "技能包规范（SKILL.md）", security: "敏感信息与危险代码扫描", tool: "声明的工具在 Build 开发环境中存在" },
-  component: { info: "info.json 必填项与 appCode 一致", security: "前端产物敏感信息与危险代码扫描" },
+  agent: { spec: "proto.agentBundle.scanItem.agentSpec", security: "proto.agentBundle.scanItem.secret" },
+  skill: { spec: "proto.agentBundle.scanItem.skillSpec", security: "proto.agentBundle.scanItem.secret", tool: "proto.agentBundle.scanItem.tool" },
+  component: { info: "proto.agentBundle.scanItem.info", security: "proto.agentBundle.scanItem.componentSecret" },
 }
 
 /** 演示检测结果（只检测技能）；修复后再提交视为通过 */
@@ -168,12 +169,12 @@ export function runBundleScan(items: BundleItem[], skills: Skill[], fixed: boole
   const issues: ScanIssue[] = []
   for (const item of items) {
     if (item.kind === "skill" && skills.find((x) => x.id === item.id)?.inspect === "fail") {
-      issues.push({ key: item.key, cat: "spec", problem: "技能检查未通过：存在不符合技能规范的必修项。", suggestion: "对该技能执行「检查」，按提示修复后重新提交。" })
+      issues.push({ key: item.key, cat: "spec", problem: tSync("proto.agentBundle.issue.skillFailed.problem"), suggestion: tSync("proto.agentBundle.issue.skillFailed.suggestion") })
     }
     // 演示：「客户信用评估」首次检测命中规范 + 安全问题
     if (item.kind === "skill" && item.id === "sk_credit") {
-      issues.push({ key: item.key, cat: "spec", problem: "SKILL.md 的 description 缺少触发说明。", suggestion: "补充何时使用该技能。" })
-      issues.push({ key: item.key, cat: "security", problem: "scripts/credit.py 中包含明文 AccessKey。", suggestion: "删除密钥，改为通过连接器授权获取凭据。" })
+      issues.push({ key: item.key, cat: "spec", problem: tSync("proto.agentBundle.issue.specTrigger.problem"), suggestion: tSync("proto.agentBundle.issue.specTrigger.suggestion") })
+      issues.push({ key: item.key, cat: "security", problem: tSync("proto.agentBundle.issue.secret.problem"), suggestion: tSync("proto.agentBundle.issue.secret.suggestion") })
     }
   }
   return issues

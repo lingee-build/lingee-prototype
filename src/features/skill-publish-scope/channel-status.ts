@@ -1,4 +1,5 @@
 import type { Skill } from "@/mock/fixtures/dev"
+import { tSync } from "@/i18n"
 
 /**
  * 本地变更判断（按通道内容比对）：当前内容与该通道远端记录（含撤回）比对，不一致即有未同步修改；
@@ -33,17 +34,17 @@ export function submitKindOf(skill: Skill, route: "enterprise" | "personal"): Su
 }
 
 const ENT_BASIS: Record<Exclude<Skill["enterpriseStatus"], "saved">, string> = {
-  submitted: "上次提交",
-  published: "已发布版本",
-  rejected: "驳回版本",
-  withdrawn: "撤回时版本",
+  submitted: "proto.skillPublish.basis.submitted",
+  published: "proto.skillPublish.basis.published",
+  rejected: "proto.skillPublish.basis.rejected",
+  withdrawn: "proto.skillPublish.basis.withdrawn",
 }
 /** 企业通道各状态词（状态行统一词条用） */
 const ENT_DESC: Record<Exclude<Skill["enterpriseStatus"], "saved">, string> = {
-  submitted: "审核中",
-  published: "已发布",
-  rejected: "已驳回",
-  withdrawn: "已撤回",
+  submitted: "proto.skillPublish.state.submitted",
+  published: "proto.skillPublish.state.published",
+  rejected: "proto.skillPublish.state.rejected",
+  withdrawn: "proto.skillPublish.state.withdrawn",
 }
 
 export type ChannelStatus = { text: string }
@@ -55,15 +56,15 @@ export type ChannelStatus = { text: string }
  */
 export function channelStatusOf(skill: Skill, route: "enterprise" | "personal"): ChannelStatus {
   if (route === "personal") {
-    if (!skill.personalInstalled) return { text: "个人待提交" }
+    if (!skill.personalInstalled) return { text: tSync("proto.skillPublish.status.personalPending") }
     return skill.perChanged
-      ? { text: "个人已提交，较已提交版本有变化" }
-      : { text: "个人已提交，较已提交版本无变化" }
+      ? { text: tSync("proto.skillPublish.status.personalChanged") }
+      : { text: tSync("proto.skillPublish.status.personalUnchanged") }
   }
-  if (skill.enterpriseStatus === "saved") return { text: "企业待提交" }
-  const desc = ENT_DESC[skill.enterpriseStatus]
-  const basis = ENT_BASIS[skill.enterpriseStatus]
+  if (skill.enterpriseStatus === "saved") return { text: tSync("proto.skillPublish.status.enterprisePending") }
+  const desc = tSync(ENT_DESC[skill.enterpriseStatus])
+  const basis = tSync(ENT_BASIS[skill.enterpriseStatus])
   return skill.entChanged
-    ? { text: `企业${desc}，较${basis}有变化` }
-    : { text: `企业${desc}，较${basis}无变化` }
+    ? { text: tSync("proto.skillPublish.status.enterpriseChanged", { state: desc, basis }) }
+    : { text: tSync("proto.skillPublish.status.enterpriseUnchanged", { state: desc, basis }) }
 }

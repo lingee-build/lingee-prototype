@@ -124,12 +124,12 @@ export function SkillDevPage() {
     onSubmit: (skill) => {
       // 随智能体审核中：原提交人可以单独再次提交，覆盖审核中的这一项；其他人不能
       const bundle = pendingBundleOf(`skill:${skill.name}`)
-      if (bundle && bundle.submitter !== currentDisplayName()) return void showToast({ variant: "error", title: `「${skill.displayName}」已随【${bundle.agentName}】智能体提交审核，不能单独提交` })
+      if (bundle && bundle.submitter !== currentDisplayName()) return void showToast({ variant: "error", title: t("proto.settingsUi.skillDev.errorInBundleSubmit", { name: skill.displayName, agent: bundle.agentName }) })
       dialog.show(() => <SkillSubmitPathDialog skill={skill} onConfirm={(route) => openBatch({ mode: "submit", route, skills: [skill], skipSelect: true })} />)
     },
     onWithdraw: (skill) => {
       const bundle = pendingBundleOf(`skill:${skill.name}`)
-      if (bundle) return void showToast({ variant: "error", title: `「${skill.displayName}」随【${bundle.agentName}】智能体一起审核中，需要整单撤回` })
+      if (bundle) return void showToast({ variant: "error", title: t("proto.settingsUi.skillDev.errorInBundleWithdraw", { name: skill.displayName, agent: bundle.agentName }) })
       dialog.show(() => (
         <ConfirmDialog
           title={t("kcode.skillPreview.withdraw.confirmTitle")}

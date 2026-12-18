@@ -22,6 +22,7 @@ import { useEvaluation, requestCancelRun, failedRunResults, verdictLabel, isActi
 import { saveAttachment } from "@/services/evaluation-attachments"
 import type { Session, SyncEvent } from "@/mock/types"
 import { respondToEvaluation } from "./conversation-response"
+import { useT } from "@/i18n"
 
 /** 评测只绑定对象和右侧内容；消息、输入、附件、模型及流式反馈复用开发会话。 */
 export function EvaluationChat({ onNewConversation, objectId, name, sessionId, operation, currentRun, onRepair, onSession, onRun, onRerun, onLocate, onViewRun, onReports, readOnly, disabled, hidden, viewDraft }: {
@@ -33,6 +34,7 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
   onReports: () => void; onRun: (all: boolean, ids?: string[], sessionId?: string) => void; onViewRun: (run: EvalRun) => void; readOnly: boolean; disabled: boolean; hidden?: boolean
 }) {
   const hasCases = useEvaluation(s => !!s.cases[objectId]?.length)
+  const t = useT()
   const saved = useEvaluationConversations(s => sessionId ? s.items[sessionId] : undefined)
   const conversation = saved?.objectId === objectId ? saved : undefined
   const liveSession = useSync(s => s.sessions.find(item => item.id === conversation?.session.id))
@@ -42,11 +44,11 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
   const sending = useRef(false)
   const target = objectId.startsWith("skill:") ? devStore.skills.find(s => `skill:${s.id}` === objectId) : devStore.agents.find(a => `agent:${a.id}` === objectId)
   const projectId = target?.projectId || ""
-  const session: Session = liveSession || conversation?.session || { id: `evaluation-${objectId}`, projectId, title: `评测 ${name}`, status: "idle", time: { created: 0, updated: 0 } }
+  const session: Session = liveSession || conversation?.session || { id: `evaluation-${objectId}`, projectId, title: t("proto.evalUi.chat.sessionTitle", { name }), status: "idle", time: { created: 0, updated: 0 } }
   const messages = liveMessages || conversation?.messages || []
   async function ensureSession() {
     if (conversation) return liveSession || conversation.session
-    if (!target) throw new Error("评测对象不可用")
+    if (!target) throw new Error(t("proto.evalUi.chat.targetUnavailable"))
     const current=await sessionService.create(projectId,session.title)
     saveEvaluationConversation({session:current,objectId,objectName:name,messages:[],request:"",rule:"",files:[],drafts:[],adopted:{},lastVisited:Date.now()})
     useSync.getState().apply({type:"session.updated",session:current});onSession(current.id)
@@ -54,14 +56,14 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
   }
   async function submit(text: string, files: File[] = []) {
     text = text.replace(/^\/(?:evaluation-builder|evaluation-assistant|evaluation-case-designer)\s*/, "").trim()
-    if (sending.current || session.status === "running") throw new Error("正在回复，请稍后再发送")
-    if (disabled) { setError("请先保存或取消右侧编辑，再继续对话。"); throw new Error("当前不可修改") }
+    if (sending.current || session.status === "running") throw new Error(t("proto.evalUi.chat.replying"))
+    if (disabled) { setError(t("proto.evalUi.chat.saveFirst")); throw new Error(t("proto.evalUi.chat.notWritable")) }
     // 输入草稿只保留内容；目标以发送时页面为准，显式 ER 由解析器优先处理。
     const activeContext = { runId: currentRun?.id, operation, readOnly }
     sending.current = true; setError("")
     try {
-      if (!target || !useSync.getState().projects.some(p => p.id === projectId)) throw new Error("对象所属项目不可用，请恢复后重试。")
-      const active = conversation?.session || await sessionService.create(projectId, `评测 ${name}`)
+      if (!target || !useSync.getState().projects.some(p => p.id === projectId)) throw new Error(t("proto.evalUi.chat.projectUnavailable"))
+      const active = conversation?.session || await sessionService.create(projectId, t("proto.evalUi.chat.sessionTitle", { name }))
       const next: EvaluationConversation = structuredClone(conversation || { session: active, objectId, objectName: name, messages: [], request: "", rule: "", files: [], drafts: [], adopted: {} })
       delete next.runId
       next.drafts = structuredClone(useEvaluation.getState().cases[objectId] || [])
@@ -82,7 +84,7 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
       const scope = reportIntent ? reportRun?.results || [] : next.drafts
       const referenced = scope.filter(item => codes.includes(item.code || ""))
       const missing = codes.filter(code => !referenced.some(item => item.code === code))
-      const referenceError = reportError || (missing.length ? `未找到评测用例 ${missing.join("、")}，请确认当前对象${reportIntent ? "及本次报告" : ""}中的编码。` : undefined)
+      const referenceError = reportError || (missing.length ? t(reportIntent ? "proto.evalUi.chat.caseNotFoundInReport" : "proto.evalUi.chat.caseNotFound", { codes: missing.join(t("proto.evalUi.listSeparator")) }) : undefined)
       let action: (() => void) | undefined
       let response: { text: string; changed: boolean }
       const reply = (text: string) => ({ text, changed: false })
@@ -159,30 +161,30 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
         if (!current) return
         const state = useSync.getState()
         const updated = { ...current, session: state.sessions.find(s => s.id === active.id) || active, messages: state.messages[active.id] || [] }
-        if (!useEvaluationConversations.getState().put(updated)) setError("会话记录保存失败，请恢复本地存储后重试。")
+        if (!useEvaluationConversations.getState().put(updated)) setError(t("proto.evalUi.chat.saveFailed"))
       }
       sessionService.prompt(active.id, text, emit, usePrompt.getState().modelId, {
         todos: [], pacing: { textChunk: 12, textDelayMs: 16, textHoldMs: 0, toolDelayMs: 0, stepPauseMs: 0 },
-        steps: [{ tools: [{ tool: "skill", title: "evaluation-builder", detail: `评测对象：${name}`, output: response.changed ? "用例已保存到当前列表" : runIntent ? "运行请求已处理" : reportIntent ? "已读取评测结果" : "等待补充评测需求" }], text: response.text }],
+        steps: [{ tools: [{ tool: "skill", title: "evaluation-builder", detail: t("proto.evalUi.chat.toolTarget", { name }), output: response.changed ? t("proto.evalUi.chat.toolCasesSaved") : runIntent ? t("proto.evalUi.chat.toolRunHandled") : reportIntent ? t("proto.evalUi.chat.toolReportRead") : t("proto.evalUi.chat.toolWaiting") }], text: response.text }],
       })
       action?.()
-    } catch (e) { setError(e instanceof Error ? e.message : "保存失败，请重试。"); throw e }
+    } catch (e) { setError(e instanceof Error ? e.message : t("proto.evalUi.chat.saveFailedRetry")); throw e }
     finally { sending.current = false }
   }
-  return <section aria-hidden={hidden} inert={hidden} data-collapsed={hidden || undefined} className="eval-native-session @container" aria-label="开发会话">
+  return <section aria-hidden={hidden} inert={hidden} data-collapsed={hidden || undefined} className="eval-native-session @container" aria-label={t("proto.evalUi.chat.devSession")}>
     <div className="flex-1 min-h-0 overflow-hidden">
       <MessageTimeline session={session} messages={messages} titleDescription={conversation?.testSources?.length ? <div className="mt-2 flex flex-wrap items-center gap-2 text-12-regular text-text-weak" data-testid="evaluation-test-sources">
         {conversation.testSources.map(source => <Link key={source.sessionId} className="inline-flex items-center gap-2 rounded border border-border-weak-base px-2 py-1 hover:bg-surface-base-hover" title={source.title}
-          to={`/p/${encodeURIComponent(source.projectId)}/session/${encodeURIComponent(source.sessionId)}?message=${encodeURIComponent(source.anchorMessageId)}`}><Icon name="arrow-left" size="xs" />本地测试会话</Link>)}
+          to={`/p/${encodeURIComponent(source.projectId)}/session/${encodeURIComponent(source.sessionId)}?message=${encodeURIComponent(source.anchorMessageId)}`}><Icon name="arrow-left" size="xs" />{t("proto.evalUi.chat.localTestSession")}</Link>)}
       </div> : undefined} titleMenu={<EvaluationSessionMenu session={session} messages={messages} objectId={objectId} ensureSession={ensureSession} onNew={onNewConversation} onRename={actions.renameSession}/>} />
     </div>
     <SessionPromptDock>
       {error && <p role="alert" className="eval-field-error">{error}</p>}
-      {(readOnly || disabled) && <p role="status" className="eval-muted">{disabled ? "请先完成右侧编辑或导入。" : "当前为历史用例快照，可继续分析报告；修改用例请返回当前用例页。"}</p>}
-      {!hasCases && !disabled && !readOnly && operation === "cases" && reviewPrompt(objectId) && <div className="eval-review-starter"><span>试试这个场景</span><Button variant="secondary" disabled={session.status === "running"} onClick={()=>{void submit(reviewPrompt(objectId)).catch(()=>{})}}>{reviewPrompt(objectId)}</Button></div>}
+      {(readOnly || disabled) && <p role="status" className="eval-muted">{disabled ? t("proto.evalUi.chat.finishEditing") : t("proto.evalUi.chat.historicalSnapshot")}</p>}
+      {!hasCases && !disabled && !readOnly && operation === "cases" && reviewPrompt(objectId) && <div className="eval-review-starter"><span>{t("proto.evalUi.chat.tryScenario")}</span><Button variant="secondary" disabled={session.status === "running"} onClick={()=>{void submit(reviewPrompt(objectId)).catch(()=>{})}}>{reviewPrompt(objectId)}</Button></div>}
       <Composer viewDraft={viewDraft} key={objectId} defaultSkill="evaluation-builder" placeholder={operation === "cases"
-        ? hasCases ? "描述你想修改或补充的评测用例…" : "描述业务场景，生成评测用例…"
-        : currentRun ? "针对当前报告提问，例如：哪些用例未通过？" : "描述你想了解的评测结果，例如：对比最近两次报告"} projectId={projectId} sessionId={session.id} working={session.status === "running"} onSubmit={submit} onAbort={() => { if (sessionId) sessionService.abort(sessionId) }} onCreateProject={() => void actions.createProject()} />
+        ? hasCases ? t("proto.evalUi.chat.placeholderEdit") : t("proto.evalUi.chat.placeholderGenerate")
+        : currentRun ? t("proto.evalUi.chat.placeholderAskReport") : t("proto.evalUi.chat.placeholderAskResults")} projectId={projectId} sessionId={session.id} working={session.status === "running"} onSubmit={submit} onAbort={() => { if (sessionId) sessionService.abort(sessionId) }} onCreateProject={() => void actions.createProject()} />
     </SessionPromptDock>
   </section>
 }

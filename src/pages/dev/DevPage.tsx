@@ -38,7 +38,7 @@ export function Component() {
       <LegacyFrame view="collab" title={t("proto.nav.collab")} onSpaceSettings={(name) => navigate(`/dev/collab/space/${SPACES.find((s) => s.name === name)?.id ?? SPACES[0].id}`)} />
     ) : (
       <div className="size-full flex items-center justify-center">
-        <Empty description={`${t(mode === PLUGIN_NAV.id ? PLUGIN_NAV.labelKey : "ui.empty.description")} · 原型待建`} />
+        <Empty description={t("proto.devAgentUi.page.notBuilt", { label: t(mode === PLUGIN_NAV.id ? PLUGIN_NAV.labelKey : "ui.empty.description") })} />
       </div>
     )
 

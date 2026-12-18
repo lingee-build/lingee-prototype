@@ -19,12 +19,11 @@ type InstallState =
   | { phase: "done" }
 
 /** local 模式演示选择：点「选择文件夹 / 选择文件」后填入的数据（模拟服务端读 SKILL.md） */
-const DEMO_PICK: InstallInput & { path: string } = {
+const DEMO_PICK: Omit<InstallInput, "projectName"> & { path: string } = {
   name: "mo-solution-design",
   displayName: "mo-solution-design",
   desc: "生成企业级解决方案 PPT 大纲，适用于产品、客户、行业解决方案与培训演示场景。",
   projectId: "downloads",
-  projectName: "本地目录",
   path: "/Users/kingdee/Downloads/mo-solution-design",
 }
 
@@ -105,7 +104,7 @@ export function InstallPersonalSkillDialog(props: { source: InstallSource }) {
         projectName: project?.name ?? t("proto.personalInstall.unknownProject"),
       }
     }
-    return hasSource ? DEMO_PICK : null
+    return hasSource ? { ...DEMO_PICK, projectName: t("proto.personalInstall.localDir") } : null
   }
 
   /** 来源的技能名：project 来源即技能名；local 来源选完后固定为演示技能名 */

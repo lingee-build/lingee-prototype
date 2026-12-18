@@ -1,22 +1,39 @@
 /** 开发智能体演示用的静态目录：开发工具、角色、团队空间、非本人创建的开发智能体（均为模拟数据） */
+import { tSync } from "@/i18n"
 
+export type DevToolGroup = "dev" | "erp" | "quality"
 export interface DevTool {
   id: string
-  name: string
-  desc: string
-  group: "开发" | "ERP" | "质量"
+  group: DevToolGroup
 }
 
 /** Build 原生开发工具（模拟）。开发智能体启用后，运行时仍按使用者权限与环境安全策略校验 */
 export const DEV_TOOLS: DevTool[] = [
-  { id: "skill-create", name: "标准技能创建", desc: "按金蝶标准技能目录生成 SKILL.md、脚本与参考文件", group: "开发" },
-  { id: "file-rw", name: "文件读写", desc: "读写当前工作目录内、使用者有权访问的文件", group: "开发" },
-  { id: "script-exec", name: "脚本执行", desc: "在沙箱环境执行 Python / Shell 脚本", group: "开发" },
-  { id: "erp-ontology", name: "ERP 业务本体查询", desc: "查询单据、字段、业务规则等本体定义", group: "ERP" },
-  { id: "spec-check", name: "规范检测", desc: "检测技能 / 代码是否符合团队开发规范", group: "质量" },
-  { id: "test-run", name: "测试执行", desc: "执行用例并输出通过率与失败原因", group: "质量" },
+  { id: "skill-create", group: "dev" },
+  { id: "file-rw", group: "dev" },
+  { id: "script-exec", group: "dev" },
+  { id: "erp-ontology", group: "erp" },
+  { id: "spec-check", group: "quality" },
+  { id: "test-run", group: "quality" },
 ]
-export const devToolName = (id: string) => DEV_TOOLS.find((x) => x.id === id)?.name ?? id
+/** 开发工具的界面文案（名称 / 说明 / 分组）走字典，id 之外的展示文本不落库 */
+const TOOL_KEYS: Record<string, { name: string; desc: string }> = {
+  "skill-create": { name: "proto.devAgentUi.tool.skillCreate.name", desc: "proto.devAgentUi.tool.skillCreate.desc" },
+  "file-rw": { name: "proto.devAgentUi.tool.fileRw.name", desc: "proto.devAgentUi.tool.fileRw.desc" },
+  "script-exec": { name: "proto.devAgentUi.tool.scriptExec.name", desc: "proto.devAgentUi.tool.scriptExec.desc" },
+  "erp-ontology": { name: "proto.devAgentUi.tool.erpOntology.name", desc: "proto.devAgentUi.tool.erpOntology.desc" },
+  "spec-check": { name: "proto.devAgentUi.tool.specCheck.name", desc: "proto.devAgentUi.tool.specCheck.desc" },
+  "test-run": { name: "proto.devAgentUi.tool.testRun.name", desc: "proto.devAgentUi.tool.testRun.desc" },
+}
+export const devToolName = (id: string) => {
+  const keys = TOOL_KEYS[id]
+  return keys ? tSync(keys.name) : (DEV_TOOLS.find((x) => x.id === id)?.id ?? id)
+}
+export const devToolDesc = (id: string) => {
+  const keys = TOOL_KEYS[id]
+  return keys ? tSync(keys.desc) : ""
+}
+export const devToolGroup = (group: DevToolGroup) => tSync(`proto.devAgentUi.toolGroup.${group}`)
 
 export type DemoRole = "dev" | "teamAdmin" | "console"
 export const ROLES: Array<{ id: DemoRole; name: string; person: string; desc: string }> = [
@@ -41,7 +58,7 @@ export const SPACES: TeamSpace[] = [
   // 当前用户是成员但不是管理员的空间：发布到这里需要空间管理员审核
   { id: "scm", name: "供应链交付空间", adminName: "周凯", admins: [], members: ["teamAdmin"] },
 ]
-export const spaceName = (id?: string) => SPACES.find((x) => x.id === id)?.name ?? "个人空间"
+export const spaceName = (id?: string) => SPACES.find((x) => x.id === id)?.name ?? tSync("proto.devAgentUi.space.personal")
 
 export interface ExternalAgent {
   id: string

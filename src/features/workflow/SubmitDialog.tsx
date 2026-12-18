@@ -14,7 +14,7 @@ export function SubmitDialog(props: { workflow: Workflow; graph: WfGraph; submit
   const t = useT()
   const dialog = useDialog()
   const changes = diff(props.submitted, props.graph)
-  const [note, setNote] = useState(changes.length ? changes.join("；") : t("proto.wf.submit.noChange"))
+  const [note, setNote] = useState(changes.length ? changes.join(t("proto.workflowUi.list.semicolon")) : t("proto.wf.submit.noChange"))
   const [scope, setScope] = useState("self")
   const [busy, setBusy] = useState(false)
   const writes = writeSteps(props.graph)

@@ -14,6 +14,11 @@ const SUB_TRIGGER =
 const ITEM = "flex h-11 cursor-pointer items-center gap-2 rounded-[16px] px-2 text-[var(--neutral-700)]"
 const LABEL = "min-w-0 flex-1 truncate text-left text-[14px] font-[400] leading-[18px]"
 const SCHEMES: ColorScheme[] = ["system", "light", "dark"]
+/** 原型演示租户：value 保持稳定用于状态比较，展示文案走字典 */
+const TENANTS = [
+  { value: "金蝶软件（中国）有限公司", labelKey: "proto.shell.tenantKingdee" },
+  { value: "灵基演示租户", labelKey: "proto.shell.tenantDemo" },
+]
 
 /** 侧边栏底部的用户入口：点数用量 / 语言 / 主题 / 配置管理 / 退出登录 */
 export function UserMenu() {
@@ -114,21 +119,21 @@ export function UserMenu() {
             <DropdownMenu.Sub gutter={10}>
               <DropdownMenu.SubTrigger className={SUB_TRIGGER}>
                 <Icon name="building" size="small" className="text-[var(--neutral-600)]" />
-                <span className={LABEL}>切换租户</span>
+                <span className={LABEL}>{t("proto.shell.switchTenant")}</span>
                 <Icon name="chevron-right-16" size="small" />
               </DropdownMenu.SubTrigger>
               <DropdownMenu.Portal>
                 <DropdownMenu.SubContent style={{ minWidth: 240 }}>
-                  {["金蝶软件（中国）有限公司", "灵基演示租户"].map((tenantName) => (
-                    <DropdownMenu.Item key={tenantName} className="flex cursor-pointer items-center gap-2" onSelect={() => {
-                      useSync.setState((s) => ({ user: s.user ? { ...s.user, tenantName } : undefined }))
+                  {TENANTS.map((tenant) => (
+                    <DropdownMenu.Item key={tenant.value} className="flex cursor-pointer items-center gap-2" onSelect={() => {
+                      useSync.setState((s) => ({ user: s.user ? { ...s.user, tenantName: tenant.value } : undefined }))
                       navigate("/dev/agent")
                     }}>
-                      <span className="flex-1">{tenantName}</span>
-                      {user?.tenantName === tenantName && <Icon name="check" size="small" />}
+                      <span className="flex-1">{t(tenant.labelKey)}</span>
+                      {user?.tenantName === tenant.value && <Icon name="check" size="small" />}
                     </DropdownMenu.Item>
                   ))}
-                  <p className="px-2 py-1 text-[11px] text-text-weak">原型演示：复用项目数据，分别记录升级状态</p>
+                  <p className="px-2 py-1 text-[11px] text-text-weak">{t("proto.shell.tenantHint")}</p>
                 </DropdownMenu.SubContent>
               </DropdownMenu.Portal>
             </DropdownMenu.Sub>

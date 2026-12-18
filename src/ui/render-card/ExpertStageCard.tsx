@@ -1,5 +1,6 @@
 import { useAgentProjects, type ProjectStage } from "@/mock/agent-projects"
 import { TextShimmer } from "../text-shimmer/TextShimmer"
+import { useT } from "@/i18n"
 
 const AVATARS = Object.values(import.meta.glob("@/vendor/kcode-ui/assets/avatars/*.png", { eager: true, import: "default" })) as string[]
 
@@ -17,6 +18,7 @@ const ORDER: ProjectStage[] = ["understand", "design", "build", "eval", "done"]
  * 原型扩展：config 带 project / stage 时，状态随构建成果的阶段推进实时变为「已完成」。
  */
 export function ExpertStageCard(props: { config: Record<string, string> }) {
+  const t = useT()
   const { config } = props
   const project = useAgentProjects((s) => (config.project ? s.items[config.project] : undefined))
   const raw = (() => {
@@ -27,7 +29,7 @@ export function ExpertStageCard(props: { config: Record<string, string> }) {
     return at > mine ? "complete" : "running"
   })()
   const section = raw === "complete" ? "completed" : raw === "failed" || raw === "error" ? "error" : "running"
-  const label = raw === "complete" ? "已完成" : raw === "failed" || raw === "error" ? "失败" : "进行中"
+  const label = raw === "complete" ? t("proto.shell.statusComplete") : raw === "failed" || raw === "error" ? t("proto.shell.statusFailed") : t("proto.shell.statusRunning")
   const role = config.role ?? ""
   return (
     <div data-component="expert-card">

@@ -1,36 +1,55 @@
-import { autoLayout, DEFAULT_BRANCH, defaultNode, fieldLabel, newId, NODE_H, NODE_W, producesOf, RULE_OPS, type WfEdge, type WfGraph, type WfNode, type WfNodeType, type WfRule } from "@/mock/fixtures/workflow-graphs"
+import { autoLayout, DEFAULT_BRANCH, defaultNode, fieldLabel, newId, NODE_H, NODE_TYPE_ORDER, NODE_W, producesOf, RULE_OPS, type WfEdge, type WfGraph, type WfNode, type WfNodeType, type WfRule } from "@/mock/fixtures/workflow-graphs"
 import { snapshot } from "@/stores/workflow-docs"
+import { translate, tSync, type Translate } from "@/i18n"
 
 const edgeId = (source: string, target: string) => `e_${source}_${target}_${Math.random().toString(36).slice(2, 6)}`
 
-export const NODE_LABEL: Record<WfNodeType, string> = {
-  start: "开始",
-  end: "结束",
-  agent: "智能体",
-  tool: "MCP 工具",
-  code: "代码",
-  condition: "条件",
-  parallel: "并行",
-  join: "并行汇入",
-  loop: "循环",
-  human: "人工输入",
+const ALL_NODE_TYPES: WfNodeType[] = ["start", "end", ...NODE_TYPE_ORDER]
+
+const NODE_LABEL_KEYS: Record<WfNodeType, string> = {
+  start: "proto.workflowUi.node.start",
+  end: "proto.workflowUi.node.end",
+  agent: "proto.workflowUi.node.agent",
+  tool: "proto.workflowUi.node.tool",
+  code: "proto.workflowUi.node.code",
+  condition: "proto.workflowUi.node.condition",
+  parallel: "proto.workflowUi.node.parallel",
+  join: "proto.workflowUi.node.join",
+  loop: "proto.workflowUi.node.loop",
+  human: "proto.workflowUi.node.human",
 }
 
-/** 节点库里每种节点的一句话说明 */
-export const NODE_DESC: Partial<Record<WfNodeType, string>> = {
-  agent: "调用智能体或单次模型处理任务",
-  tool: "调用 MCP 服务提供的工具",
-  code: "运行一段 Python 函数",
-  condition: "按条件选择分支，首个命中生效",
-  parallel: "多条分支同时执行",
-  join: "等待并行分支全部完成后继续",
-  human: "交给办理人填写表单并选择动作",
-  loop: "按集合逐项或按条件重复执行",
+const NODE_DESC_KEYS: Partial<Record<WfNodeType, string>> = {
+  agent: "proto.workflowUi.nodeDesc.agent",
+  tool: "proto.workflowUi.nodeDesc.tool",
+  code: "proto.workflowUi.nodeDesc.code",
+  condition: "proto.workflowUi.nodeDesc.condition",
+  parallel: "proto.workflowUi.nodeDesc.parallel",
+  join: "proto.workflowUi.nodeDesc.join",
+  human: "proto.workflowUi.nodeDesc.human",
+  loop: "proto.workflowUi.nodeDesc.loop",
 }
+
+/** 节点类型名称：组件里传 t，纯逻辑里默认按当前语言取 */
+export const nodeLabel = (type: WfNodeType, t: Translate = tSync) => t(NODE_LABEL_KEYS[type])
+
+/** 节点库里每种节点的一句话说明 */
+export const nodeDesc = (type: WfNodeType, t: Translate = tSync) => {
+  const key = NODE_DESC_KEYS[type]
+  return key ? t(key) : undefined
+}
+
+/**
+ * 中文节点名（固定 zh，不随界面语言变化）。
+ * 仅供演示剧本拼中文对话正文（src/mock/scenarios 的模拟会话）；界面上请用 nodeLabel()。
+ */
+export const NODE_LABEL: Record<WfNodeType, string> = Object.fromEntries(
+  ALL_NODE_TYPES.map((type) => [type, translate("zh", NODE_LABEL_KEYS[type])]),
+) as Record<WfNodeType, string>
 
 /** 新节点默认名称：同类型已有时追加序号 */
 export function nextTitle(graph: WfGraph, type: WfNodeType) {
-  const base = type === "tool" ? "调用工具" : NODE_LABEL[type]
+  const base = type === "tool" ? tSync("proto.workflowUi.node.newTool") : nodeLabel(type)
   let title = base
   for (let i = 2; graph.nodes.some((n) => n.title === title); i++) title = `${base} ${i}`
   return title
@@ -49,10 +68,10 @@ export function outletsOf(graph: WfGraph, node: WfNode): Outlet[] {
   const c = node.config
   if (node.type === "end") return []
   if (node.type === "parallel") return out.map((e) => ({ id: e.id, label: e.label ?? "", edge: e }))
-  if (node.type === "condition") return [...(c.branches ?? []).map((b) => ({ id: b.id, label: b.label, edge: find(b.id) })), { id: DEFAULT_BRANCH, label: "默认", edge: find(DEFAULT_BRANCH) }]
+  if (node.type === "condition") return [...(c.branches ?? []).map((b) => ({ id: b.id, label: b.label, edge: find(b.id) })), { id: DEFAULT_BRANCH, label: tSync("proto.workflowUi.edge.default"), edge: find(DEFAULT_BRANCH) }]
   if (node.type === "human") return (c.actions ?? []).map((a) => ({ id: a.id, label: a.name, edge: find(a.id) }))
-  if (node.type === "agent" && c.intent) return (c.candidates ?? []).map((x, i) => ({ id: x.id, label: x.guide || `候选 ${i + 1}`, edge: find(x.id) }))
-  return [{ label: "下一步", edge: out[0] }]
+  if (node.type === "agent" && c.intent) return (c.candidates ?? []).map((x, i) => ({ id: x.id, label: x.guide || tSync("proto.workflowUi.node.candidate", { index: i + 1 }), edge: find(x.id) }))
+  return [{ label: tSync("proto.workflowUi.node.next"), edge: out[0] }]
 }
 
 /** 画布连线上显示的名称 */
@@ -61,7 +80,7 @@ export function edgeLabel(graph: WfGraph, edge: WfEdge) {
   if (!source) return undefined
   if (source.type === "parallel") return edge.label
   if (!edge.branch) return undefined
-  if (edge.branch === DEFAULT_BRANCH) return "默认"
+  if (edge.branch === DEFAULT_BRANCH) return tSync("proto.workflowUi.edge.default")
   return outletsOf(graph, source).find((o) => o.id === edge.branch)?.label
 }
 
@@ -95,7 +114,7 @@ const outEdgeFor = (node: WfNode, target: string): WfEdge => {
   const id = edgeId(node.id, target)
   if (node.type === "condition") return { id, source: node.id, target, branch: DEFAULT_BRANCH }
   if (node.type === "human") return { id, source: node.id, target, branch: node.config.actions?.[0]?.id }
-  if (node.type === "parallel") return { id, source: node.id, target, label: "分支 1" }
+  if (node.type === "parallel") return { id, source: node.id, target, label: tSync("proto.workflowUi.default.branchName", { index: 1 }) }
   return { id, source: node.id, target }
 }
 
@@ -157,7 +176,7 @@ export function connect(graph: WfGraph, source: string, target: string): WfGraph
   if (graph.edges.some((e) => e.source === source && e.target === target) || reaches(graph, target, source)) return undefined
   if (s.type === "parallel") {
     const count = graph.edges.filter((e) => e.source === source).length
-    return { ...graph, edges: [...graph.edges, { id: edgeId(source, target), source, target, label: `分支 ${count + 1}` }] }
+    return { ...graph, edges: [...graph.edges, { id: edgeId(source, target), source, target, label: tSync("proto.workflowUi.default.branchName", { index: count + 1 }) }] }
   }
   const c = s.config
   const multi = s.type === "condition" || s.type === "human" || (s.type === "agent" && c.intent)
@@ -167,9 +186,9 @@ export function connect(graph: WfGraph, source: string, target: string): WfGraph
   const id = newId("br")
   const patch =
     s.type === "condition"
-      ? { branches: [...(c.branches ?? []), { id, label: `分支 ${(c.branches?.length ?? 0) + 1}`, logic: "and" as const, rules: [{ left: "", op: "is" as const, right: "" }] }] }
+      ? { branches: [...(c.branches ?? []), { id, label: tSync("proto.workflowUi.default.branchName", { index: (c.branches?.length ?? 0) + 1 }), logic: "and" as const, rules: [{ left: "", op: "is" as const, right: "" }] }] }
       : s.type === "human"
-        ? { actions: [...(c.actions ?? []), { id, name: `动作 ${(c.actions?.length ?? 0) + 1}` }] }
+        ? { actions: [...(c.actions ?? []), { id, name: tSync("proto.workflowUi.default.actionName", { index: (c.actions?.length ?? 0) + 1 }) }] }
         : { candidates: [...(c.candidates ?? []), { id, guide: "" }] }
   return setNext(patchNode(graph, source, { config: patch }), source, id, target)
 }
@@ -243,7 +262,7 @@ export function addParallelBranch(graph: WfGraph, parallelId: string) {
   return {
     graph: autoLayout({
       nodes: [...graph.nodes, node],
-      edges: [...graph.edges, { id: edgeId(parallelId, node.id), source: parallelId, target: node.id, label: `分支 ${count + 1}` }, { id: edgeId(node.id, join.id), source: node.id, target: join.id }],
+      edges: [...graph.edges, { id: edgeId(parallelId, node.id), source: parallelId, target: node.id, label: tSync("proto.workflowUi.default.branchName", { index: count + 1 }) }, { id: edgeId(node.id, join.id), source: node.id, target: join.id }],
     }),
     node,
   }
@@ -275,17 +294,17 @@ export function upstream(graph: WfGraph, id: string): WfNode[] {
 
 /** 引用选项：上游每个节点的每个输出字段，显示为「节点 · 字段」 */
 export function refOptions(graph: WfGraph, id: string) {
-  return upstream(graph, id).flatMap((n) => producesOf(n).map((f) => ({ value: `${n.id}.${f}`, label: `${n.title} · ${fieldLabel(n, f)}`, desc: n.type === "start" ? "业务输入" : NODE_LABEL[n.type] })))
+  return upstream(graph, id).flatMap((n) => producesOf(n).map((f) => ({ value: `${n.id}.${f}`, label: `${n.title} · ${fieldLabel(n, f)}`, desc: n.type === "start" ? tSync("proto.workflowUi.ref.businessInput") : nodeLabel(n.type) })))
 }
 
 export function refLabel(graph: WfGraph, ref?: string) {
   if (!ref) return ""
   const [nodeId, ...rest] = ref.split(".")
   const node = graph.nodes.find((n) => n.id === nodeId)
-  return node ? `${node.title} · ${fieldLabel(node, rest.join("."))}` : `${ref}（已失效）`
+  return node ? `${node.title} · ${fieldLabel(node, rest.join("."))}` : tSync("proto.workflowUi.ref.invalid", { ref })
 }
 
-export const ruleText = (graph: WfGraph, rule: WfRule) => `${refLabel(graph, rule.left) || "未选择"} ${RULE_OPS.find((x) => x.value === rule.op)?.label ?? ""} ${rule.right || "—"}`
+export const ruleText = (graph: WfGraph, rule: WfRule) => `${refLabel(graph, rule.left) || tSync("proto.workflowUi.rule.unchosen")} ${RULE_OPS.find((x) => x.value === rule.op)?.label ?? ""} ${rule.right || "—"}`
 
 export interface Issue {
   nodeId?: string
@@ -302,38 +321,38 @@ export function validate(graph: WfGraph, level: "light" | "full"): Issue[] {
   const issues: Issue[] = []
   for (const node of graph.nodes) {
     const c = node.config
-    if (!node.title.trim()) issues.push({ nodeId: node.id, message: `有一个${NODE_LABEL[node.type]}节点没有名称` })
-    if (node.type === "agent" && c.mode !== "single" && !c.agentRef) issues.push({ nodeId: node.id, message: `「${node.title}」未绑定智能体` })
-    if (node.type === "tool" && (!c.mcpServer || !c.mcpTool)) issues.push({ nodeId: node.id, message: `「${node.title}」未选择 MCP 服务或工具` })
+    if (!node.title.trim()) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.noTitle", { type: nodeLabel(node.type) }) })
+    if (node.type === "agent" && c.mode !== "single" && !c.agentRef) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.agentNotBound", { title: node.title }) })
+    if (node.type === "tool" && (!c.mcpServer || !c.mcpTool)) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.toolNotChosen", { title: node.title }) })
   }
   if (level === "light") return issues
 
-  if (!graph.nodes.some((n) => !["start", "end"].includes(n.type))) issues.push({ message: "至少需要一个步骤" })
+  if (!graph.nodes.some((n) => !["start", "end"].includes(n.type))) issues.push({ message: tSync("proto.workflowUi.issue.needStep") })
   for (const node of graph.nodes) {
     const c = node.config
-    if (node.type !== "start" && !graph.edges.some((e) => e.target === node.id)) issues.push({ nodeId: node.id, message: `「${node.title}」未连接到开始路径` })
+    if (node.type !== "start" && !graph.edges.some((e) => e.target === node.id)) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.notOnStartPath", { title: node.title }) })
     for (const outlet of outletsOf(graph, node))
-      if (!outlet.edge) issues.push({ nodeId: node.id, message: outlet.id ? `「${node.title}」的出口「${outlet.label}」未连接` : `「${node.title}」缺少后续连接` })
+      if (!outlet.edge) issues.push({ nodeId: node.id, message: outlet.id ? tSync("proto.workflowUi.issue.outletUnconnected", { title: node.title, outlet: outlet.label }) : tSync("proto.workflowUi.issue.noNext", { title: node.title }) })
     if (node.type === "start")
-      for (const p of c.params ?? []) if (p.required && !p.desc.trim()) issues.push({ nodeId: node.id, message: `必填入参「${p.name}」缺少参数说明` })
+      for (const p of c.params ?? []) if (p.required && !p.desc.trim()) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.paramNoDesc", { name: p.name }) })
     const valid = new Set(refOptions(graph, node.id).map((o) => o.value))
     for (const input of [...(c.inputs ?? []), ...(c.results ?? [])])
-      if (input.source && !valid.has(input.source)) issues.push({ nodeId: node.id, message: `「${node.title}」的输入「${input.name}」引用已失效` })
+      if (input.source && !valid.has(input.source)) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.inputRefInvalid", { title: node.title, name: input.name }) })
     if (node.type === "condition")
-      for (const b of c.branches ?? []) if (!b.rules.length || b.rules.some((r) => !r.left)) issues.push({ nodeId: node.id, message: `「${node.title}」的分支「${b.label}」条件不完整` })
-    if (node.type === "agent" && c.intent && !c.candidates?.length) issues.push({ nodeId: node.id, message: `「${node.title}」没有候选出口` })
+      for (const b of c.branches ?? []) if (!b.rules.length || b.rules.some((r) => !r.left)) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.branchIncomplete", { title: node.title, branch: b.label }) })
+    if (node.type === "agent" && c.intent && !c.candidates?.length) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.noCandidates", { title: node.title }) })
     if (node.type === "parallel") {
-      if (graph.edges.filter((e) => e.source === node.id).length < 2) issues.push({ nodeId: node.id, message: `「${node.title}」至少需要两条分支` })
-      if (!joinOf(graph, node.id)) issues.push({ nodeId: node.id, message: `「${node.title}」没有对应的并行汇入` })
+      if (graph.edges.filter((e) => e.source === node.id).length < 2) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.needTwoBranches", { title: node.title }) })
+      if (!joinOf(graph, node.id)) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.noJoin", { title: node.title }) })
     }
     if (node.type === "human") {
-      if (!c.fields?.length) issues.push({ nodeId: node.id, message: `「${node.title}」没有表单字段` })
-      if (!c.actions?.length) issues.push({ nodeId: node.id, message: `「${node.title}」没有动作` })
+      if (!c.fields?.length) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.noFields", { title: node.title }) })
+      if (!c.actions?.length) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.noActions", { title: node.title }) })
     }
     if (node.type === "loop") {
-      if (c.loopMode !== "condition" && !c.collection) issues.push({ nodeId: node.id, message: `「${node.title}」未选择集合输入` })
-      if (c.loopMode === "condition" && !c.exitLeft) issues.push({ nodeId: node.id, message: `「${node.title}」未设置退出条件` })
-      if (!c.body?.length) issues.push({ nodeId: node.id, message: `「${node.title}」内部流程没有步骤` })
+      if (c.loopMode !== "condition" && !c.collection) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.noCollection", { title: node.title }) })
+      if (c.loopMode === "condition" && !c.exitLeft) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.noExitCondition", { title: node.title }) })
+      if (!c.body?.length) issues.push({ nodeId: node.id, message: tSync("proto.workflowUi.issue.noBody", { title: node.title }) })
     }
   }
   return issues
@@ -349,29 +368,29 @@ export function dependencies(graph: WfGraph) {
   const add = (name: string | undefined, kind: string) => name && !list.some((x) => x.name === name) && list.push({ name, kind })
   for (const n of graph.nodes) {
     if (n.type === "agent" && n.config.mode !== "single") {
-      add(n.config.agentRef, "智能体")
-      add(n.config.skillRef, "技能")
+      add(n.config.agentRef, tSync("proto.workflowUi.dep.agent"))
+      add(n.config.skillRef, tSync("proto.workflowUi.dep.skill"))
     }
-    if (n.type === "tool") add(toolName(n), "MCP 工具")
-    for (const s of n.config.body ?? []) if (s.type !== "code") add(s.ref, s.type === "agent" ? "智能体" : "MCP 工具")
+    if (n.type === "tool") add(toolName(n), tSync("proto.workflowUi.dep.tool"))
+    for (const s of n.config.body ?? []) if (s.type !== "code") add(s.ref, s.type === "agent" ? tSync("proto.workflowUi.dep.agent") : tSync("proto.workflowUi.dep.tool"))
   }
   return list
 }
 
 /** 两版定义的差异，用于提交清单的变更说明 */
 export function diff(before: WfGraph | undefined, after: WfGraph): string[] {
-  if (!before) return ["首次提交"]
+  if (!before) return [tSync("proto.workflowUi.diff.first")]
   const lines: string[] = []
   const prev = new Map(before.nodes.map((n) => [n.id, n]))
   const next = new Map(after.nodes.map((n) => [n.id, n]))
-  for (const n of after.nodes) if (!prev.has(n.id)) lines.push(`新增节点「${n.title}」`)
-  for (const n of before.nodes) if (!next.has(n.id)) lines.push(`删除节点「${n.title}」`)
+  for (const n of after.nodes) if (!prev.has(n.id)) lines.push(tSync("proto.workflowUi.diff.added", { title: n.title }))
+  for (const n of before.nodes) if (!next.has(n.id)) lines.push(tSync("proto.workflowUi.diff.removed", { title: n.title }))
   for (const n of after.nodes) {
     const p = prev.get(n.id)
-    if (p && snapshot({ nodes: [p], edges: [] }) !== snapshot({ nodes: [n], edges: [] })) lines.push(n.type === "start" ? "调整流程入参" : `修改节点「${n.title}」`)
+    if (p && snapshot({ nodes: [p], edges: [] }) !== snapshot({ nodes: [n], edges: [] })) lines.push(n.type === "start" ? tSync("proto.workflowUi.diff.params") : tSync("proto.workflowUi.diff.modified", { title: n.title }))
   }
   const edgeKey = (g: WfGraph) => JSON.stringify(g.edges.map(({ id: _id, ...e }) => e).sort((a, b) => `${a.source}${a.target}`.localeCompare(`${b.source}${b.target}`)))
-  if (edgeKey(before) !== edgeKey(after)) lines.push("调整节点连接或出口")
+  if (edgeKey(before) !== edgeKey(after)) lines.push(tSync("proto.workflowUi.diff.edges"))
   return lines
 }
 

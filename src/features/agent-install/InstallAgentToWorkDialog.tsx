@@ -18,7 +18,7 @@ type Phase = "confirm" | "checking" | "failed" | "passed" | "submitting" | "succ
 type ItemStatus = "pending" | "running" | "pass" | "fail"
 
 /** 步骤条：确认内容 → 检测 → 提交（检测失败停在第 2 步） */
-const STEPS = ["确认内容", "检测", "提交"]
+const STEPS = ["proto.agentInstall.work.stepConfirm", "proto.agentInstall.work.stepCheck", "proto.agentInstall.work.stepSubmit"]
 const PHASE_STEP: Record<Phase, number> = { confirm: 1, checking: 2, failed: 2, passed: 2, submitting: 3, success: 4 }
 
 const ITEM_MS = 260
@@ -31,9 +31,6 @@ interface Target {
   kind: "agent" | "skill"
   cats: CheckCategory[]
 }
-
-const ITEM_LABEL = (target: Target, cat: CheckCategory) =>
-  cat === "spec" ? (target.kind === "agent" ? "智能体配置规范" : "技能包规范（SKILL.md）") : cat === "security" ? "敏感信息与危险代码扫描" : "声明的工具在 Build 开发环境中存在"
 
 const keyOf = (targetId: string, cat: CheckCategory) => `${targetId}:${cat}`
 
@@ -161,10 +158,10 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
 
   const goFix = () => {
     markFixed(agent.id)
-    const list = issues.map((x, i) => `${i + 1}. [${CATEGORY_LABEL[x.category]}]${x.skillName ? `「${x.skillName}」` : ""}${x.problem}`).join("\n")
+    const list = issues.map((x, i) => `${i + 1}. [${t(CATEGORY_LABEL[x.category])}]${x.skillName ? `「${x.skillName}」` : ""}${x.problem}`).join("\n")
     close()
     void editSession({
-      title: `修复【${agent.name}】提交检测问题`,
+      title: t("proto.agentInstall.work.fixTitle", { name: agent.name }),
       draft: `/ai-partner-creator 编辑【${agent.name}】：修复个人自用时检测出的问题：\n${list}`,
       projectId: agent.projectId,
       target: { agent: agent.id },
@@ -181,7 +178,7 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
     </div>
   )
   const kindTag = (target: Target) => (
-    <span className="shrink-0 rounded-[4px] bg-[var(--surface-base)] px-1 text-[10px] leading-4 text-text-weak">{target.kind === "agent" ? "智能体" : "技能"}</span>
+    <span className="shrink-0 rounded-[4px] bg-[var(--surface-base)] px-1 text-[10px] leading-4 text-text-weak">{target.kind === "agent" ? t("proto.agentInstall.work.typeAgent") : t("proto.agentInstall.work.typeSkill")}</span>
   )
 
   const failTargets = targets.filter((x) => issuesOf(x).length > 0)
@@ -203,7 +200,7 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
       <div className="relative flex flex-col w-full px-5 pt-5 pb-5">
         <button
           type="button"
-          aria-label="关闭"
+          aria-label={t("proto.agentInstall.work.close")}
           className="absolute top-4 right-4 z-[2] size-8 flex items-center justify-center rounded-[8px] cursor-pointer border-none bg-transparent hover:bg-[var(--surface-base)] disabled:cursor-default disabled:opacity-50"
           onClick={() => close()}
           disabled={busy}
@@ -211,12 +208,12 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
           <Icon name="close" size="small" className="size-4 text-text-base" />
         </button>
 
-        <div className="pr-8 mb-4 text-[18px] font-medium leading-[28px] text-text-strong shrink-0">提交智能体 · 个人自用</div>
+        <div className="pr-8 mb-4 text-[18px] font-medium leading-[28px] text-text-strong shrink-0">{t("proto.agentInstall.work.title")}</div>
 
         {/* 步骤条：样式与技能提交向导一致 */}
         <div className="flex items-center mb-5 shrink-0">
-          {STEPS.map((label, i) => (
-            <div className="contents" key={label}>
+          {STEPS.map((stepKey, i) => (
+            <div className="contents" key={stepKey}>
               {i > 0 && <div className={cx("flex-1 h-0.5 mx-1.5 mb-[18px] rounded-full", current > i ? "bg-[#B7C1FF]" : "bg-[rgba(0,0,0,0.08)]")} />}
               <div className="flex flex-col items-center gap-1.5 shrink-0">
                 <div
@@ -229,7 +226,7 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
                 >
                   {current > i + 1 ? "✓" : i + 1}
                 </div>
-                <span className={cx("text-[12px] whitespace-nowrap", current === i + 1 ? "text-[#495DFF] font-medium" : "text-text-weak")}>{label}</span>
+                <span className={cx("text-[12px] whitespace-nowrap", current === i + 1 ? "text-[#495DFF] font-medium" : "text-text-weak")}>{t(stepKey)}</span>
               </div>
             </div>
           ))}
@@ -245,9 +242,9 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
                   <img src={publicUrl(agent.avatar || pickAvatar(agent.id))} alt="" className="size-6 shrink-0" />
                   <span className="ml-2 flex min-w-0 flex-1 items-center gap-1.5 py-2">
                     <span className="truncate text-[14px] font-medium text-text-strong">{agent.name}</span>
-                    <TypeTag>智能体</TypeTag>
+                    <TypeTag>{t("proto.agentInstall.work.typeAgent")}</TypeTag>
                     {agent.skills.length > 0 && (
-                      <button type="button" aria-label={treeOpen ? "收起" : "展开"} onClick={() => setTreeOpen(!treeOpen)} className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded border-none bg-transparent p-0 hover:bg-[var(--surface-base)]">
+                      <button type="button" aria-label={treeOpen ? t("proto.agentInstall.work.collapse") : t("proto.agentInstall.work.expand")} onClick={() => setTreeOpen(!treeOpen)} className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded border-none bg-transparent p-0 hover:bg-[var(--surface-base)]">
                         <Icon name="chevron-down" size="small" className="size-3 text-[#A0A4AE] transition-transform" style={{ transform: treeOpen ? "rotate(180deg)" : "none" }} />
                       </button>
                     )}
@@ -271,24 +268,24 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
                       <DynamicSkillIcon name={s.name} size={24} />
                       <span className="ml-2 flex min-w-0 flex-1 items-center gap-1.5 py-2">
                         <span className="truncate text-[13px] text-text-strong">{s.name}</span>
-                        <TypeTag>技能</TypeTag>
-                        {isMarket(s) && <span className="shrink-0 rounded-[4px] bg-[var(--orange-50)] px-1 text-[10px] leading-4 text-[var(--orange-600)]">市场 · 取最新版本</span>}
+                        <TypeTag>{t("proto.agentInstall.work.typeSkill")}</TypeTag>
+                        {isMarket(s) && <span className="shrink-0 rounded-[4px] bg-[var(--orange-50)] px-1 text-[10px] leading-4 text-[var(--orange-600)]">{t("proto.agentInstall.work.marketLatest")}</span>}
                       </span>
                       <WillSubmit />
                     </div>
                   )
                 })}
               </div>
-              {agent.skills.length > 0 && <span className="text-[12px] text-text-weak">技能随智能体一起提交，不在 Work 生成独立技能</span>}
+              {agent.skills.length > 0 && <span className="text-[12px] text-text-weak">{t("proto.agentInstall.work.skillsFollowAgent")}</span>}
 
               {exists && (
                 <div className="flex items-start gap-2 rounded-[10px] border border-[var(--warning-300)] bg-[var(--warning-50)] px-3 py-2">
                   <Icon name="warning-circle" size="small" className="mt-0.5 shrink-0 text-[var(--warning-600)]" />
                   <div className="flex flex-col gap-1">
-                    <span className="text-13-medium text-[var(--warning-700)]">Work 中已有「{agent.name}」，提交后将替换为当前版本。</span>
+                    <span className="text-13-medium text-[var(--warning-700)]">{t("proto.agentInstall.work.existsWarn", { name: agent.name })}</span>
                     <label className="flex cursor-pointer items-center gap-1.5 text-13-regular text-text-base">
                       <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.currentTarget.checked)} />
-                      我已了解，确认覆盖
+                      {t("proto.agentInstall.work.overwriteConfirm")}
                     </label>
                   </div>
                 </div>
@@ -301,12 +298,12 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
           {(phase === "checking" || phase === "failed" || phase === "passed") && (
             <div className="flex flex-col gap-3">
               {phase === "checking" ? (
-                <ProgressHeader label="检测中…" value={progress} />
+                <ProgressHeader label={t("proto.agentInstall.work.checking")} value={progress} />
               ) : (
                 <span className={cx("text-[13px]", phase === "failed" ? "text-[#D93036]" : "text-text-base")}>
                   {phase === "failed"
-                    ? `${failTargets.length} 个技能未通过，修复后重新提交${wasInstalled.current ? "，Work 中原有的智能体未被覆盖，可继续使用" : ""}`
-                    : targets.length ? `${targets.length} 个技能全部通过` : "本次没有需要检测的技能"}
+                    ? t(wasInstalled.current ? "proto.agentInstall.work.failedWithExisting" : "proto.agentInstall.work.failed", { count: failTargets.length })
+                    : targets.length ? t("proto.agentInstall.work.allPassed", { count: targets.length }) : t("proto.agentInstall.work.noSkillToCheck")}
                 </span>
               )}
               {targets.length > 0 && (
@@ -321,17 +318,17 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
                           {iconOf(target, 24)}
                           <span className="flex min-w-0 flex-1 items-center gap-1.5">
                             <span className="truncate text-[13px] text-text-strong">{target.name}</span>
-                            <TypeTag>技能</TypeTag>
+                            <TypeTag>{t("proto.agentInstall.work.typeSkill")}</TypeTag>
                             {reasons.length > 0 && <Icon name="chevron-down" size="small" className="size-3 shrink-0 text-[#A0A4AE] transition-transform" style={{ transform: open ? "rotate(180deg)" : "none" }} />}
                           </span>
                           <span className="flex w-[60px] shrink-0 items-center justify-end gap-1.5 text-[12px]" style={{ color: st === "fail" ? "#D93036" : st === "pass" ? "#16a34a" : "#80848F" }}>
                             {st === "running" ? <Icon name="loading" size="small" className="size-3 animate-spin text-[#495DFF]" /> : <span className="size-1.5 rounded-full" style={{ background: st === "fail" ? "#E5484D" : st === "pass" ? "#22c55e" : "#B4B8C2" }} />}
-                            {{ running: "检测中", pass: "通过", fail: "未通过", pending: "等待" }[st]}
+                            {t(`proto.agentInstall.status.${st}`)}
                           </span>
                         </div>
                         {open && reasons.length > 0 && (
                           <div className="mb-1 ml-[38px] mr-1.5 flex flex-col gap-1 rounded-[8px] bg-[var(--surface-base)] px-3 py-2">
-                            {reasons.map((x, i) => <span key={i} className="text-[12px] leading-[18px] text-text-base">{CATEGORY_LABEL[x.category]}：{x.problem}</span>)}
+                            {reasons.map((x, i) => <span key={i} className="text-[12px] leading-[18px] text-text-base">{t(CATEGORY_LABEL[x.category])}：{x.problem}</span>)}
                           </div>
                         )}
                       </div>
@@ -345,7 +342,7 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
           {/* 提交中：同技能提交中——进度条 + 逐项结果 */}
           {phase === "submitting" && (
             <>
-              <ProgressHeader label={`正在提交：${agent.name}`} value={progress} />
+              <ProgressHeader label={t("proto.agentInstall.work.submitting", { name: agent.name })} value={progress} />
               <div className="flex flex-col gap-2">
                 {members.map((target, i) => (
                   <Row key={target.id}>
@@ -370,8 +367,8 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
               <div className="flex size-12 items-center justify-center rounded-full bg-[var(--success-50)]">
                 <Icon name="circle-check" size="medium" className="size-6 text-[var(--success-500)]" />
               </div>
-              <span className="text-[16px] font-medium text-text-strong">{wasInstalled.current ? "覆盖提交成功" : "提交成功"}</span>
-              <span className="text-[13px] text-[var(--neutral-500)]">「{agent.name}」{agent.skills.length > 0 && `及 ${agent.skills.length} 个关联技能`}已提交到 Work，可在「智能体 - 我开发的」中使用。</span>
+              <span className="text-[16px] font-medium text-text-strong">{t(wasInstalled.current ? "proto.agentInstall.work.successTitleOverwrite" : "proto.agentInstall.work.successTitle")}</span>
+              <span className="text-[13px] text-[var(--neutral-500)]">{t(agent.skills.length > 0 ? "proto.agentInstall.work.successDescWithSkills" : "proto.agentInstall.work.successDesc", { name: agent.name, count: agent.skills.length })}</span>
             </div>
           )}
         </div>
@@ -381,7 +378,7 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
             <>
               {cancelButton}
               <BrandButton variant="primary" size="normal" disabled={exists && !overwrite} onClick={() => void start()}>
-                {exists ? "覆盖并提交" : "下一步"}
+                {t(exists ? "proto.agentInstall.work.coverAndSubmit" : "proto.agentInstall.work.next")}
               </BrandButton>
             </>
           )}
@@ -391,14 +388,14 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
                 {t("kcode.skillDev.action.cancel")}
               </BrandButton>
               <BrandButton variant="primary" size="normal" disabled>
-                {phase === "checking" ? "检测中…" : t("kcode.skillDev.batch.dialog.uploading")}
+                {phase === "checking" ? t("proto.agentInstall.work.checking") : t("kcode.skillDev.batch.dialog.uploading")}
               </BrandButton>
             </>
           )}
           {phase === "passed" && (
             <>
               {cancelButton}
-              <BrandButton variant="primary" size="normal" onClick={submit}>提交</BrandButton>
+              <BrandButton variant="primary" size="normal" onClick={submit}>{t("proto.agentInstall.work.submitButton")}</BrandButton>
             </>
           )}
           {phase === "failed" && (
@@ -422,7 +419,7 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
                   navigate("/work/agent?tab=developed")
                 }}
               >
-                前往 Work
+                {t("proto.agentInstall.work.goWork")}
               </BrandButton>
             </>
           )}
@@ -439,9 +436,10 @@ function TypeTag(props: { children: ReactNode }) {
 }
 
 function WillSubmit() {
+  const t = useT()
   return (
     <span className="flex w-[60px] shrink-0 items-center justify-end gap-1.5 text-[12px] text-[#495DFF]">
-      <span className="size-1.5 rounded-full bg-[#495DFF]" />将提交
+      <span className="size-1.5 rounded-full bg-[#495DFF]" />{t("proto.agentInstall.work.willSubmit")}
     </span>
   )
 }

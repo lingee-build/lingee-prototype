@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { ConfirmDialog, showToast, useDialog } from "@/ui"
+import { useT } from "@/i18n"
 import { agentService } from "@/services"
 import type { Agent } from "@/mock/fixtures/dev"
 import { AgentDetailDialog } from "@/features/agent-config/AgentDetailDialog"
@@ -16,6 +17,7 @@ import { useEditSession } from "@/features/dev-page/use-edit-session"
 
 /** 开发智能体操作：详情 / 发布 / 调试 / 使用 / 切换用途。均读取最新草稿，避免使用卡片上的旧数据 */
 export function useDevAgentActions(onChanged?: () => void) {
+  const t = useT()
   const dialog = useDialog()
   const client = useQueryClient()
   const startDevSession = useStartDevSession()
@@ -63,23 +65,23 @@ export function useDevAgentActions(onChanged?: () => void) {
     /** 卸载：移除源资产；审核中不可卸载，已发布的范围一并下架 */
     uninstall(agent: Agent) {
       const s = useDevAgents.getState()
-      const label = agent.purpose === "devTeam" ? "开发智能体团队" : "开发智能体"
-      if (s.records.some((r) => r.agentId === agent.id && r.pending?.state === "reviewing")) return void showToast({ variant: "warning", title: "审核中，暂不可卸载" })
+      const isTeam = agent.purpose === "devTeam"
+      if (s.records.some((r) => r.agentId === agent.id && r.pending?.state === "reviewing")) return void showToast({ variant: "warning", title: t("proto.devAgentUi.action.uninstallBlocked") })
       const live = s.records.some((r) => r.agentId === agent.id && r.scope !== "personal" && r.activeVersion && !r.revoked)
       dialog.show(() => (
         <ConfirmDialog
           variant="danger"
-          title={`卸载${label}「${agent.name}」？`}
-          description={live ? "该资产已发布，卸载后将从空间 / 租户下架，已安装的用户不能再开启新会话。此操作不可恢复。" : "卸载后将删除该资产及其配置，此操作不可恢复。"}
-          confirmText="卸载"
-          cancelText="取消"
+          title={t(isTeam ? "proto.devAgentUi.action.uninstallTitleTeam" : "proto.devAgentUi.action.uninstallTitleAgent", { name: agent.name })}
+          description={live ? t("proto.devAgentUi.action.uninstallDescLive") : t("proto.devAgentUi.action.uninstallDescDraft")}
+          confirmText={t("proto.devAgentUi.action.uninstallConfirm")}
+          cancelText={t("common.cancel")}
           onConfirm={() => {
             s.records.filter((r) => r.agentId === agent.id).forEach((r) => s.revoke(r.id))
             s.uninstall(agent.id)
             void agentService.remove(agent.id).then(() => {
               dialog.close()
               changed()
-              showToast({ variant: "success", title: "已卸载" })
+              showToast({ variant: "success", title: t("proto.devAgentUi.installed.uninstalled") })
             })
           }}
         />
@@ -94,7 +96,7 @@ export function useDevAgentActions(onChanged?: () => void) {
       const s = useDevAgents.getState()
       const isTeam = devStore.agents.find((a) => a.id === id)?.purpose === "devTeam"
       const hit = isTeam ? { source: "agentTeam" as const } : availableAgents(s, mineSync()).find((x) => x.agentId === id)
-      if (!hit) return void showToast({ variant: "warning", title: "当前不可用" })
+      if (!hit) return void showToast({ variant: "warning", title: t("proto.devAgentUi.action.notAvailable") })
       dialog.close()
       startDevSession(id, hit.source, "personal")
     },
@@ -107,13 +109,13 @@ export function useDevAgentActions(onChanged?: () => void) {
       dialog.show(() => (
         <ConfirmDialog
           tone="info"
-          title={`切换为${next === "dev" ? "开发智能体" : "业务智能体"}？`}
-          description={next === "dev" ? "切换后将在 Build 中使用并按个人 / 空间 / 租户范围发布。请重新检查开发工具与依赖配置。" : "切换后将发布到 Work 使用。开发工具与开发上下文配置将不再生效，请重新检查技能与知识配置。"}
-          confirmText="确认切换"
-          cancelText="取消"
+          title={t(next === "dev" ? "proto.devAgentUi.action.switchTitleDev" : "proto.devAgentUi.action.switchTitleBusiness")}
+          description={next === "dev" ? t("proto.devAgentUi.action.switchToDev") : t("proto.devAgentUi.action.switchToBusiness")}
+          confirmText={t("proto.devAgentUi.action.switchConfirm")}
+          cancelText={t("common.cancel")}
           onConfirm={() =>
             void agentService.patch(agent.id, { purpose: next, devTools: next === "dev" ? agent.devTools ?? [] : agent.devTools }).then(() => {
-              showToast({ variant: "success", title: "已切换用途，请重新检查不兼容配置" })
+              showToast({ variant: "success", title: t("proto.devAgentUi.action.switched") })
               changed()
             })
           }

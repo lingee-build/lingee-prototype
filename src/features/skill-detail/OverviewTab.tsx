@@ -31,7 +31,7 @@ export function OverviewTab(props: { skill: Skill; detail: SkillDetail }) {
         <div className="agent-config-surface text-[14px] leading-[22px] text-text-base whitespace-pre-wrap break-words">{skill.desc}</div>
       </section>
       <section className="flex flex-col gap-3">
-        <h3 className="agent-config-section-title">发布信息</h3>
+        <h3 className="agent-config-section-title">{t("proto.skillDetail.releaseInfo")}</h3>
         <div className="agent-config-surface text-[14px] leading-[22px] text-text-base">
           <SkillScopeInfo skill={skill} />
         </div>
@@ -44,7 +44,7 @@ export function OverviewTab(props: { skill: Skill; detail: SkillDetail }) {
               type="button"
               className="min-w-0 font-mono text-[13px] text-[var(--primary-600)] break-all text-left hover:underline cursor-pointer inline-flex items-center gap-1 border-none bg-transparent p-0"
               title={t("kcode.project.openFolder")}
-              onClick={() => window.alert(`打开文件夹：${detail.location}`)}
+              onClick={() => window.alert(t("proto.skillDetail.openFolderAlert", { path: detail.location ?? "" }))}
             >
               {detail.location}
             </button>
@@ -68,7 +68,7 @@ export function OverviewTab(props: { skill: Skill; detail: SkillDetail }) {
           </div>
         </section>
       )}
-      <ChangelogSection changelog={changelog} pendingLabel="本地修改" />
+      <ChangelogSection changelog={changelog} pendingLabel={t("proto.skillDetail.localChanges")} />
     </div>
   )
 }

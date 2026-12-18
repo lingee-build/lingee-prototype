@@ -47,7 +47,7 @@ export function McpAppDevPage() {
           <BrandButton
             variant="secondary"
             size="normal"
-            icon="submit-upload"
+            icon="import-24"
             iconSize="xs"
             className="[&_[data-component=icon]]:!w-[14px] [&_[data-component=icon]]:!h-[14px] [--brand-button-secondary-hover:#6D80FF]"
             onClick={() => dialog.show(() => <McpAppUploadDialog onUploaded={refresh} />)}

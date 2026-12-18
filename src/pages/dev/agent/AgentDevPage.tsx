@@ -16,7 +16,7 @@ import { DevImportDialog } from "@/features/dev-agent/DevImportDialog"
 import { BrandButton, Icon, Tooltip } from "@/ui"
 import { useDevAgentActions } from "@/features/dev-agent/actions"
 import { publicUrl } from "@/lib/public-url"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import type { Agent } from "@/mock/fixtures/dev"
 import { agentService } from "@/services"
 import { AgentDetailDialog } from "@/features/agent-config/AgentDetailDialog"
@@ -30,7 +30,7 @@ import { ReleaseBackupCreateEntry } from "@/features/release-backup/ReleaseBacku
 
 const TABS = ["all", "saved", "submitted", "published", "rejected"]
 /** 开发智能体 / 团队的状态筛选：未提交 / 审核中 / 空间发布 / 租户发布 / 已驳回 */
-const DEV_FILTERS = [{ value: "all", label: "全部状态" }, ...Object.entries(DEV_LIFECYCLE_LABEL).map(([value, label]) => ({ value, label }))]
+const devFilters = (t: Translate) => [{ value: "all", label: t("proto.devAgentUi.filter.all") }, ...Object.entries(DEV_LIFECYCLE_LABEL).map(([value, labelKey]) => ({ value, label: t(labelKey) }))]
 
 /**
  * 页签筛选口径（与线上一致）：
@@ -67,9 +67,9 @@ export function AgentDevPage() {
     <DevPageLayout
       title={t("kcode.agentDev.pageTitle")}
       searchWrapperStyle={{ background: "color-mix(in srgb, var(--surface-raised-stronger-non-alpha) 64%, transparent)" }}
-      tabs={agentTabs()}
-      filter={<FilterSelect ariaLabel="状态筛选" value={data.tab} onChange={data.setTab}
-        options={purpose === "business" ? TABS.map((value) => ({ value, label: value === "all" ? "全部状态" : t(`kcode.agentDev.tab.${value}`) })) : DEV_FILTERS} />}
+      tabs={agentTabs(t)}
+      filter={<FilterSelect ariaLabel={t("proto.devAgentUi.filter.status")} value={data.tab} onChange={data.setTab}
+        options={purpose === "business" ? TABS.map((value) => ({ value, label: value === "all" ? t("proto.devAgentUi.filter.all") : t(`kcode.agentDev.tab.${value}`) })) : devFilters(t)} />}
       tab={purpose}
       onTabChange={(v) => { setPurpose(v as Purpose); data.setTab("all") }}
       searchValue={data.query}
@@ -77,7 +77,7 @@ export function AgentDevPage() {
       onRefresh={data.refresh}
       searchPlaceholder={t("kcode.agentDev.search")}
       addBeforeAction={<>
-        {purpose === "business" ? <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <AgentMigrationImportDialog onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton> : <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <DevImportDialog kind={purpose} onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton>}
+        {purpose === "business" ? <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <AgentMigrationImportDialog onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>{t("proto.devAgentUi.import.submit")}</BrandButton> : <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <DevImportDialog kind={purpose} onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>{t("proto.devAgentUi.import.submit")}</BrandButton>}
         <ReleaseBackupCreateEntry
           createLabel={t("kcode.agentDev.add")}
           type="agent"
@@ -111,12 +111,12 @@ export function AgentDevPage() {
               name={agent.name}
               desc={agent.desc}
               status={isDevLike(agent) ? LIFE_TILE[devLifecycle(records, agent.id)] : agent.status}
-              statusLabel={isDevLike(agent) ? DEV_LIFECYCLE_LABEL[devLifecycle(records, agent.id)] : undefined}
+              statusLabel={isDevLike(agent) ? t(DEV_LIFECYCLE_LABEL[devLifecycle(records, agent.id)]) : undefined}
               isChanged={isDevLike(agent) ? false : agent.isChanged}
               footer={agent.tags?.length ? <span className="flex w-full items-center gap-1">
                 <span className={isDevLike(agent) ? "flex min-w-0 flex-nowrap gap-1 overflow-hidden" : "flex min-w-0 flex-wrap gap-1"}>{(agent.tags ?? []).slice(0, isDevLike(agent) ? 2 : 3).map((t) => <CapsuleTag key={t} className={isDevLike(agent) ? "shrink truncate whitespace-nowrap min-w-0" : undefined}>{t}</CapsuleTag>)}{!isDevLike(agent) && (agent.tags?.length ?? 0) > 3 && <CapsuleTag>+{agent.tags!.length - 3}</CapsuleTag>}</span>
               </span> : undefined}
-              nameExtra={isDevLike(agent) ? <Tooltip value="发起对话" placement="top"><button type="button" aria-label="发起对话" data-testid="tile-chat"
+              nameExtra={isDevLike(agent) ? <Tooltip value={t("proto.devAgentUi.startChat")} placement="top"><button type="button" aria-label={t("proto.devAgentUi.startChat")} data-testid="tile-chat"
                 onClick={(e) => { e.stopPropagation(); startDev(agent.id, agent.purpose === "devTeam" ? "agentTeam" : "personal", "personal") }}
                 className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent text-[#495DFF] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-[rgba(73,93,255,0.08)]"><Icon name="chat" size="small" /></button></Tooltip> : undefined}
               backendStatus={agent.backendStatus}

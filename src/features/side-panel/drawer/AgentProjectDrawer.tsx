@@ -1,10 +1,11 @@
 import { Markdown } from "@/ui"
+import { useT } from "@/i18n"
 import { useAgentProjects } from "@/mock/agent-projects"
 import { ArchDiagram, FlowDiagram, decodeArch } from "@/ui/render-card/AgentDiagramCards"
 
 const TONE = {
-  pending: { text: "待确认", color: "#C2700A", bg: "rgba(255,153,0,0.10)" },
-  confirmed: { text: "已确认", color: "#16855B", bg: "rgba(22,133,91,0.08)" },
+  pending: { labelKey: "proto.shell.statusPending", color: "#C2700A", bg: "rgba(255,153,0,0.10)" },
+  confirmed: { labelKey: "proto.shell.statusConfirmed", color: "#16855B", bg: "rgba(22,133,91,0.08)" },
 }
 
 /**
@@ -12,6 +13,7 @@ const TONE = {
  * 文档正文是 Markdown，「⑤ 架构方案」「⑥ 核心流程」处用 <!--ARCH--> / <!--FLOW--> 占位，渲染为图。
  */
 export function AgentProjectDrawer(props: { id: string; working: boolean }) {
+  const t = useT()
   const p = useAgentProjects((s) => s.items[props.id])
   if (!p) return null
   const tone = p.requirement.status === "confirmed" ? TONE.confirmed : TONE.pending
@@ -20,9 +22,9 @@ export function AgentProjectDrawer(props: { id: string; working: boolean }) {
   return (
     <div className="flex h-full flex-col" data-testid="agent-doc-drawer">
       <div className="px-6 pt-3 pb-3 flex items-center gap-2 shrink-0">
-        <span className="text-[20px] font-[600] leading-[24px] text-text-strong">需求设计文档</span>
+        <span className="text-[20px] font-[600] leading-[24px] text-text-strong">{t("proto.shell.docTitle")}</span>
         <span className="inline-flex items-center h-5 px-1.5 rounded-[4px] text-[12px]" style={{ color: tone.color, background: tone.bg }}>
-          {tone.text}
+          {t(tone.labelKey)}
         </span>
       </div>
       <div className="px-6 pb-2 text-[12px] leading-[20px] text-text-weak shrink-0">docs/{p.id}/requirements-design.md</div>

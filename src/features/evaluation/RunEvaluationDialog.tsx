@@ -81,7 +81,7 @@ export function RunEvaluationDialog({ objectId, qualityOnly, cases, sourceRun, n
     setError("")
     try {
       const executions = [resolved.execution, ...additional.filter(id=>id!==resolved.execution.id).map(id=>resolveEvaluationModels({execution:id,judging:selection.judging},useSync.getState().models)?.execution)]
-      if (executions.some(model=>!model)) throw new Error("所选执行模型已不可用，请重新选择。")
+      if (executions.some(model=>!model)) throw new Error(t("proto.evalUi.start.executionUnavailable"))
       await onStart(resolved, {concurrency, executions: executions as EvalModelSnapshot[], parameters: mcpSource ? { data: placeholders.data ?? {}, mcpSource } : placeholders.parameters})
     }
     catch (error) { setError(error instanceof Error ? error.message : t("proto.eval.models.startFailed")) }
@@ -90,7 +90,7 @@ export function RunEvaluationDialog({ objectId, qualityOnly, cases, sourceRun, n
   return <Radix.Root open modal onOpenChange={open => { if (!open) close() }}>
     <Radix.Portal>
       <Radix.Overlay data-component="dialog-overlay" className="eval-run-overlay" />
-      <Dialog fit title={"确认开始评测"} width={`min(${placeholders.affected.length ? 720 : 560}px, calc(100vw - 32px))`} className="eval-run-dialog" onClose={close} onEscapeKeyDown={event => {
+      <Dialog fit title={t("proto.evalUi.start.title")} width={`min(${placeholders.affected.length ? 720 : 560}px, calc(100vw - 32px))`} className="eval-run-dialog" onClose={close} onEscapeKeyDown={event => {
         const syntax = document.querySelector<HTMLDialogElement>('.eval-syntax-drawer[open]')
         if (syntax) { event.preventDefault(); syntax.close(); return }
         if (document.querySelector('.eval-run-dialog .eval-placeholder-field [aria-expanded="true"]')) {
@@ -104,34 +104,34 @@ export function RunEvaluationDialog({ objectId, qualityOnly, cases, sourceRun, n
         <form className="eval-run-setup" data-editor-fullscreen={editorFullscreen ? "" : undefined} onSubmit={start} aria-busy={starting}>
           <div className="eval-run-scroll">
           <dl className="eval-run-context">
-            <div><dt>被测产物</dt><dd>{name}</dd></div>
-            <div><dt>执行用例数</dt><dd>{!sourceRun && count === totalCaseCount ? "全量用例" : `${qualityOnly ? "待补评用例" : scope} · ${count} 条用例`}</dd></div>
-            <div><dt>用例版本</dt><dd>{sourceRun?.code || "当前版本"}</dd></div>
+            <div><dt>{t("proto.evalUi.start.target")}</dt><dd>{name}</dd></div>
+            <div><dt>{t("proto.evalUi.start.caseCount")}</dt><dd>{!sourceRun && count === totalCaseCount ? t("proto.evalUi.start.allCases") : `${qualityOnly ? t("proto.evalUi.start.qualityCases") : scope} · ${t("proto.eval.models.count", { count })}`}</dd></div>
+            <div><dt>{t("proto.evalUi.start.caseVersion")}</dt><dd>{sourceRun?.code || t("proto.evalUi.start.currentVersion")}</dd></div>
           </dl>
-          {(qualityOnly || rerun) && <p className="eval-run-note">{qualityOnly ? "沿用原业务证据，只为缺少有效分数的用例补评。" : "使用来源报告的用例快照与最新已保存的对象内容。"}</p>}
+          {(qualityOnly || rerun) && <p className="eval-run-note">{qualityOnly ? t("proto.evalUi.start.qualityOnlyNote") : t("proto.evalUi.start.rerunNote")}</p>}
           {!!missingCount && <p className="eval-run-note" role="status">{t("proto.eval.models.deletedCases", { count: missingCount })}</p>}
           <div className="eval-run-settings">
           {rerun ? (["execution", "judging"] as const).map(role => <div className="eval-model-field" key={role}>
             <span>{t(`proto.eval.models.${role}`)}</span><span className="eval-run-locked-value">{evaluationModelText(originalModels?.[role])}</span>
           </div>) : (["execution", "judging"] as const).map(role => <EvaluationModelSelect key={role}
-            label={role==="execution"?"执行模型":"判定模型"}
+            label={role==="execution"?t("proto.eval.models.execution"):t("proto.eval.models.judging")}
             multiple={role==="execution" ? [selection.execution,...additional].filter(Boolean) : undefined}
             onMultipleChange={ids=>{modelSelectionEdited.current=true;setSelection(current=>({...current,execution:ids[0]||""}));setAdditional(ids.slice(1))}}
             value={selection[role]} models={models} disabled={starting || !ready}
             defaultId={defaults[role]} defaultLabel={t(`proto.eval.models.${role}Default`)}
             error={modelError(selection[role])}
             onChange={id => { modelSelectionEdited.current=true; setSelection(current => ({ ...current, [role]: id })); setError("") }} />)}
-          <div className="eval-model-field eval-concurrency-field"><label htmlFor="eval-concurrency">并发数</label><div className="eval-concurrency-stepper"><button type="button" aria-label="减少并发数" disabled={starting||concurrency<=1} onClick={()=>setConcurrency(n=>n-1)}>−</button><input id="eval-concurrency" aria-label="并发数" inputMode="numeric" value={concurrency} disabled={starting} onChange={e=>setConcurrency(Math.max(1,Math.min(5,Math.trunc(Number(e.target.value))||1)))}/><button type="button" aria-label="增加并发数" disabled={starting||concurrency>=5} onClick={()=>setConcurrency(n=>n+1)}>+</button></div></div>
+          <div className="eval-model-field eval-concurrency-field"><label htmlFor="eval-concurrency">{t("proto.evalUi.start.concurrency")}</label><div className="eval-concurrency-stepper"><button type="button" aria-label={t("proto.evalUi.start.decreaseConcurrency")} disabled={starting||concurrency<=1} onClick={()=>setConcurrency(n=>n-1)}>−</button><input id="eval-concurrency" aria-label={t("proto.evalUi.start.concurrency")} inputMode="numeric" value={concurrency} disabled={starting} onChange={e=>setConcurrency(Math.max(1,Math.min(5,Math.trunc(Number(e.target.value))||1)))}/><button type="button" aria-label={t("proto.evalUi.start.increaseConcurrency")} disabled={starting||concurrency>=5} onClick={()=>setConcurrency(n=>n+1)}>+</button></div></div>
 
           </div>
-          {(rerun || additional.length > 0 || selection.judging === selection.execution) && <div className="eval-run-model-notice"><Icon name="info-fill" size="small" /><div>{additional.length > 0 && <p>已选 {additional.length + 1} 个执行模型，将分别运行并生成 {additional.length + 1} 份报告。各模型共享本次评测的并发上限。</p>}{selection.judging === selection.execution && <p id="evaluation-model-judge-hint">执行与判定使用同一模型，可能有相似的判断偏差。建议换用其他模型判定。</p>}{rerun && <p>沿用来源报告的执行模型和判定模型，本次不可修改。</p>}</div></div>}
+          {(rerun || additional.length > 0 || selection.judging === selection.execution) && <div className="eval-run-model-notice"><Icon name="info-fill" size="small" /><div>{additional.length > 0 && <p>{t("proto.evalUi.start.multipleModels", { count: additional.length + 1 })}</p>}{selection.judging === selection.execution && <p id="evaluation-model-judge-hint">{t("proto.evalUi.start.sameModelHint")}</p>}{rerun && <p>{t("proto.evalUi.start.rerunLocked")}</p>}</div></div>}
           {!qualityOnly && <div className="eval-model-field eval-mcp-source-field">
-            <label id="eval-mcp-source-label" htmlFor="eval-mcp-source">SaaS 连接器</label>
-            {sourceRun ? <div className="eval-run-locked-value eval-mcp-source-name" role="group" aria-labelledby="eval-mcp-source-label">{mcpSource || "未记录"}</div> : <DropdownMenu placement="bottom-start" gutter={6}>
+            <label id="eval-mcp-source-label" htmlFor="eval-mcp-source">{t("proto.evalUi.start.mcpSource")}</label>
+            {sourceRun ? <div className="eval-run-locked-value eval-mcp-source-name" role="group" aria-labelledby="eval-mcp-source-label">{mcpSource || t("proto.evalUi.start.notRecorded")}</div> : <DropdownMenu placement="bottom-start" gutter={6}>
               <DropdownMenu.Trigger id="eval-mcp-source" className="eval-model-trigger" disabled={starting || !!sourceRun || !sources.length}
                 aria-labelledby="eval-mcp-source-label eval-mcp-source-value" aria-describedby="evaluation-mcp-source-hint"
                 aria-invalid={attempted && sources.length > 1 && !mcpSource}>
-                <span id="eval-mcp-source-value" className="eval-mcp-source-name" data-placeholder={!mcpSource ? "" : undefined}>{mcpSource || "请选择 SaaS 连接器"}</span>
+                <span id="eval-mcp-source-value" className="eval-mcp-source-name" data-placeholder={!mcpSource ? "" : undefined}>{mcpSource || t("proto.evalUi.start.chooseMcpSource")}</span>
                 <Icon name="chevron-down" size="small" />
               </DropdownMenu.Trigger>
               <DropdownMenu.Portal><DropdownMenu.Content className="kcode-model-selector__popover eval-model-popover eval-mcp-source-popover">
@@ -144,7 +144,7 @@ export function RunEvaluationDialog({ objectId, qualityOnly, cases, sourceRun, n
               </DropdownMenu.Content></DropdownMenu.Portal>
             </DropdownMenu>}
             <p id="evaluation-mcp-source-hint" role="status" className={attempted && sources.length > 1 && !mcpSource ? "eval-field-error" : "eval-muted"}>
-              {!sources.length ? "当前沙箱没有适用于此评测对象的服务来源。" : attempted && !mcpSource ? "请选择 SaaS 连接器" : "仅用于本次运行。"}
+              {!sources.length ? t("proto.evalUi.start.noMcpSource") : attempted && !mcpSource ? t("proto.evalUi.start.chooseMcpSource") : t("proto.evalUi.start.mcpSourceHint")}
             </p>
           </div>}
           {!qualityOnly && <EvaluationPlaceholderSetup setup={placeholders} attempted={attempted} fullscreen={editorFullscreen} onFullscreen={() => setEditorFullscreen(value => !value)} />}
@@ -152,9 +152,9 @@ export function RunEvaluationDialog({ objectId, qualityOnly, cases, sourceRun, n
           {error && <p className="eval-field-error" role="alert">{error}</p>}
           </div>
           <div className="eval-run-dialog-actions"><div className="eval-paired-actions">
-            <button className="eval-dialog-cancel" type="button" disabled={starting} onClick={close}>取消</button>
+            <button className="eval-dialog-cancel" type="button" disabled={starting} onClick={close}>{t("proto.eval.cancel")}</button>
             <BrandButton variant="primary" type="submit" disabled={starting || !ready || !count || !models.length || !qualityOnly && !placeholders.valid}>
-              {starting ? "正在开始…" : "开始评测"}
+              {starting ? t("proto.evalUi.start.starting") : t("proto.evalUi.start.submit")}
             </BrandButton>
           </div></div>
         </form>

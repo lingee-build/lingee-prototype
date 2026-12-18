@@ -102,8 +102,8 @@ export function Component() {
   const sessionCollapsed = usePanel((s) => s.sessionCollapsed) && previewOpen
   const session = sessions.find((x) => x.id === sessionId)
   // 本地测试会话标题左侧的返回入口：回到被测对象的开发页（沿用现有行为，PRD《会话方式发起》功能点 3 的「取消 / 返回」）
-  const localTestBack = session?.localTest?.objectId.startsWith("mcpapp:") ? { to: "/dev/mcpapp", label: "返回业务组件" }
-    : session?.localTest?.objectId.startsWith("skill:") ? { to: "/dev/skill", label: "返回技能开发" }
+  const localTestBack = session?.localTest?.objectId.startsWith("mcpapp:") ? { to: "/dev/mcpapp", label: "proto.session.backToMcpApp" }
+    : session?.localTest?.objectId.startsWith("skill:") ? { to: "/dev/skill", label: "proto.session.backToSkillDev" }
     : undefined
   const upgraded = useUpgradeStore((s) => s.upgraded)
   useEffect(() => {
@@ -151,7 +151,7 @@ export function Component() {
     try {
       const existing = Object.values(useEvaluationConversations.getState().items).find(value =>
         value.objectId === objectId && value.testSources?.some(source => source.sessionId === session.id))
-      const evaluation = existing?.session ?? await sessionService.create(projectId, `评测 ${object}`)
+      const evaluation = existing?.session ?? await sessionService.create(projectId, t("proto.session.evaluationTitle", { name: object }))
       if (!existing) createdId = evaluation.id
       const messages = loaded?.map(message => ({
         ...message, parts: message.parts.filter(part => part.type === "text" || part.type === "tool" && (part.tool === "mcp" || part.tool === "question")),
@@ -163,7 +163,7 @@ export function Component() {
       navigate(`/dev/${kind}/${encodeURIComponent(id)}/evaluation?conversation=${encodeURIComponent(evaluation.id)}`)
     } catch (error) {
       if (createdId) await sessionService.remove(createdId)
-      showToast({ variant: "error", title: error instanceof Error ? error.message : "无法打开评测会话" })
+      showToast({ variant: "error", title: error instanceof Error ? error.message : t("proto.session.openEvaluationFailed") })
     } finally {
       openingEvaluation.current = false
       setEvaluationOpening(false)
@@ -199,13 +199,13 @@ export function Component() {
   }, [sessionId, projectId, editing.kdskill, editing.agent, editing.mcpapp, editing.workflow])
 
   if (!ready || openingExecution) return <div className="size-full bg-background-page" />
-  if (sessionId && !session) return <p role="status" className="p-8">会话已删除或不存在。</p>
+  if (sessionId && !session) return <p role="status" className="p-8">{t("proto.session.deleted")}</p>
   if (!projects.some((x) => x.id === projectId)) return <Navigate to="/" replace />
 
 
   const evaluationObject = (sessionId && evaluationSessions[sessionId]?.objectId) || search.get("evaluation")
 
-  if (evaluationObject && deletedObjects?.[evaluationObject]) return <p role="status" className="p-8">被测对象及其评测数据已删除。</p>
+  if (evaluationObject && deletedObjects?.[evaluationObject]) return <p role="status" className="p-8">{t("proto.session.objectDeleted")}</p>
   if (evaluationObject) return <EvaluationSession key={sessionId || evaluationObject} projectId={projectId} sessionId={sessionId} objectId={evaluationObject} />
 
   return (
@@ -229,24 +229,24 @@ export function Component() {
               loaded ? (
                 <MessageTimeline session={session} messages={timeline ?? loaded}
                   titlePrefix={localTestBack ? (
-                    <button type="button" aria-label={localTestBack.label} data-testid="local-test-back" onClick={() => navigate(localTestBack.to)}
+                    <button type="button" aria-label={t(localTestBack.label)} data-testid="local-test-back" onClick={() => navigate(localTestBack.to)}
                       className="mr-1.5 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent hover:bg-surface-base-hover">
                       <Icon name="chevron-left" size="small" />
                     </button>
                   ) : editAgent ? (
-                    <button type="button" aria-label="返回" data-testid="edit-back" onClick={() => navigate("/dev/agent", { state: { purpose: devStore.agents.find((a) => a.id === editAgent)?.purpose ?? "business" } })}
+                    <button type="button" aria-label={t("proto.session.back")} data-testid="edit-back" onClick={() => navigate("/dev/agent", { state: { purpose: devStore.agents.find((a) => a.id === editAgent)?.purpose ?? "business" } })}
                       className="mr-1.5 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent hover:bg-surface-base-hover">
                       <Icon name="chevron-left" size="small" />
                     </button>
                   ) : undefined}
                   preserveLineBreaks={!!sourceReport}
                   evaluationBusy={evaluationOpening} onEvaluate={session.localTest ? id => void openEvaluationFromTest(id) : undefined}
-                  titleActions={repairTarget ? <div className={previewOpen ? "" : "pr-28"}><Button variant="ghost" className="eval-session-action" icon="arrow-left" onClick={() => returnUrl && navigate(returnUrl)}>返回评测</Button></div> : undefined}
-                  titleDescription={sourceReport ? <button type="button" className="eval-execution-report-back" onClick={()=>navigate(sourceReport)}><Icon name="arrow-left" size="xs"/>返回评测报告</button> : repairTarget ? <div className="eval-repair-reference">
-                    <span>本次修复依据：{repairRun ? <button type="button" className="text-text-brand hover:underline cursor-pointer" onClick={openRepairReport} aria-label={`查看报告 ${repairRun.code}`}>{repairRun.code}</button> : "报告不可用"}</span>
-                    {(repairItems[sessionId!]?.runIds || []).filter(id => id !== repairTarget.runId).length > 0 && <span>此前依据：{(repairItems[sessionId!]?.runIds || []).filter(id => id !== repairTarget.runId).map(id => useEvaluation.getState().runs[`${repairTarget.objectType}:${repairTarget.objectId}`]?.find(r => r.id === id)?.code || "报告不可用").join("、")}</span>}
+                  titleActions={repairTarget ? <div className={previewOpen ? "" : "pr-28"}><Button variant="ghost" className="eval-session-action" icon="arrow-left" onClick={() => returnUrl && navigate(returnUrl)}>{t("proto.session.backToEvaluation")}</Button></div> : undefined}
+                  titleDescription={sourceReport ? <button type="button" className="eval-execution-report-back" onClick={()=>navigate(sourceReport)}><Icon name="arrow-left" size="xs"/>{t("proto.session.backToEvaluationReport")}</button> : repairTarget ? <div className="eval-repair-reference">
+                    <span>{t("proto.session.repairBasis")}{repairRun ? <button type="button" className="text-text-brand hover:underline cursor-pointer" onClick={openRepairReport} aria-label={t("proto.session.viewReport", { code: repairRun.code ?? "" })}>{repairRun.code}</button> : t("proto.session.reportUnavailable")}</span>
+                    {(repairItems[sessionId!]?.runIds || []).filter(id => id !== repairTarget.runId).length > 0 && <span>{t("proto.session.previousBasis")}{(repairItems[sessionId!]?.runIds || []).filter(id => id !== repairTarget.runId).map(id => useEvaluation.getState().runs[`${repairTarget.objectType}:${repairTarget.objectId}`]?.find(r => r.id === id)?.code || t("proto.session.reportUnavailable")).join(t("proto.session.listSeparator"))}</span>}
                   </div> : boundAgent ? <div className="eval-repair-reference" data-testid="session-dev-agent">
-                    <span>{boundAgent.source === "agentTeam" ? `开发智能体团队：${boundAgent.name}` : boundAgent.source === "system" ? `智能体：${boundAgent.name}` : `开发智能体：${boundAgent.name} · v${boundAgent.version} · ${SOURCE_LABEL[boundAgent.source]}`}{boundAgent.source === "team" ? `（${spaceName(boundAgent.spaceId)}）` : ""}</span>
+                    <span>{boundAgent.source === "agentTeam" ? t("proto.session.agentTeam", { name: boundAgent.name }) : boundAgent.source === "system" ? t("proto.session.agent", { name: boundAgent.name }) : t("proto.session.devAgentMeta", { name: boundAgent.name, version: boundAgent.version, source: t(SOURCE_LABEL[boundAgent.source]) })}{boundAgent.source === "team" ? ` (${spaceName(boundAgent.spaceId)})` : ""}</span>
                   </div> : undefined}
                 />
               ) : (
@@ -263,7 +263,7 @@ export function Component() {
               {sessionId ? (
                 <Composer
                   defaultSkill={repairTarget?.objectType === "skill" ? "skill-builder" : repairTarget?.objectType === "agent" ? "agent-builder" : undefined}
-                  placeholder={repairTarget ? "分析失败原因，或补充你的修复要求…" : session?.localTest
+                  placeholder={repairTarget ? t("proto.session.repairPlaceholder") : session?.localTest
                     ? t(session.localTest.objectId.startsWith("skill:") ? "prompt.placeholder.localTestSkill"
                       : session.localTest.objectId.startsWith("mcpapp:") ? "prompt.placeholder.localTestMcpApp"
                       : "prompt.placeholder.localTestAgent")

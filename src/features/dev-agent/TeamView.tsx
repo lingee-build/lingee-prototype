@@ -1,6 +1,6 @@
-import "@/features/agent-config/agent-config.css"
 import { useState, type ReactNode } from "react"
 import { Icon, SegmentedControl } from "@/ui"
+import { tSync, useT } from "@/i18n"
 import { cx } from "@/lib/cx"
 import { publicUrl } from "@/lib/public-url"
 import type { Agent, DevTeamFlow } from "@/mock/fixtures/dev"
@@ -27,9 +27,9 @@ export interface TeamModel {
 }
 
 /** 没有配置流程的团队：按成员顺序生成一条默认流程 */
-const defaultFlow = (members: string[], duties: Record<string, string>, name = "默认流程"): DevTeamFlow => ({
-  name, desc: "按成员顺序依次执行，上一阶段的交付物交给下一阶段",
-  stages: members.map((m) => ({ name: duties[m]?.split(/[，,]/)[0] || "执行阶段", desc: duties[m] || "完成本阶段任务并交付给下一阶段", agentId: m })),
+const defaultFlow = (members: string[], duties: Record<string, string>, name = tSync("proto.devAgentUi.team.flowDefaultName")): DevTeamFlow => ({
+  name, desc: tSync("proto.devAgentUi.team.flowDefaultDesc"),
+  stages: members.map((m) => ({ name: duties[m]?.split(/[，,]/)[0] || tSync("proto.devAgentUi.team.stageDefault"), desc: duties[m] || tSync("proto.devAgentUi.team.stageDutyDefault"), agentId: m })),
 })
 
 export function teamModelOf(agent: Agent, version?: string): TeamModel {
@@ -45,9 +45,9 @@ export function externalTeamModel(id: string): TeamModel | undefined {
   const t = DEV_TEAMS.find((x) => x.id === id)
   if (!t) return
   return {
-    id, name: t.name, desc: t.desc, badge: t.badge ?? "企业自建", version: "1.0.0", tags: t.tags, captain: t.members[0], members: t.members,
+    id, name: t.name, desc: t.desc, badge: t.badge ?? tSync("proto.devAgentUi.team.badgeEnterprise"), version: "1.0.0", tags: t.tags, captain: t.members[0], members: t.members,
     triggers: [`让${t.name}完成一次${t.tags[0] ?? "开发"}任务`, "按团队流程拆解并执行这个需求"],
-    flows: [defaultFlow(t.members, {}, t.tags[0] ?? "默认流程")],
+    flows: [defaultFlow(t.members, {}, t.tags[0] ?? tSync("proto.devAgentUi.team.flowDefaultName"))],
   }
 }
 
@@ -60,6 +60,7 @@ const Section = (props: { title: string; children: ReactNode }) => (
 )
 
 function Overview(props: { m: TeamModel; status?: ReactNode; onTrigger?: (q: string) => void; hideHead?: boolean }) {
+  const t = useT()
   const { lookup } = useAgentLookup()
   return (
     <div className="agent-basic-info flex flex-col gap-4" data-testid="team-overview">
@@ -76,14 +77,14 @@ function Overview(props: { m: TeamModel; status?: ReactNode; onTrigger?: (q: str
         </div>
       </div>}
       <DescQuestions desc={props.m.desc} questions={props.m.triggers} onChat={props.onTrigger} />
-      <Section title="成员">
+      <Section title={t("proto.devAgentUi.team.sectionMembers")}>
         {props.m.members.map((id) => {
           const a = lookup(id)
           return (
             <div key={id} className="flex items-center gap-3 py-2.5" data-testid="team-member">
               {a && <img src={publicUrl(a.avatar)} alt="" className="size-11 rounded-full" />}
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="flex items-center gap-2 text-[15px] font-semibold text-text-strong">{a?.name ?? id}{props.m.captain === id && <span className="rounded-[4px] bg-[rgba(73,93,255,0.08)] px-1.5 text-[12px] font-normal leading-[20px] text-[#495DFF]">组长</span>}</span>
+                <span className="flex items-center gap-2 text-[15px] font-semibold text-text-strong">{a?.name ?? id}{props.m.captain === id && <span className="rounded-[4px] bg-[rgba(73,93,255,0.08)] px-1.5 text-[12px] font-normal leading-[20px] text-[#495DFF]">{t("proto.devAgentUi.team.captain")}</span>}</span>
                 <span className="truncate text-[13px] text-text-weak">{a?.desc}</span>
               </div>
             </div>
@@ -96,6 +97,7 @@ function Overview(props: { m: TeamModel; status?: ReactNode; onTrigger?: (q: str
 }
 
 function Flows(props: { m: TeamModel }) {
+  const t = useT()
   const { lookup } = useAgentLookup()
   const [i, setI] = useState(0)
   const flow = props.m.flows[Math.min(i, props.m.flows.length - 1)]
@@ -105,7 +107,7 @@ function Flows(props: { m: TeamModel }) {
         {props.m.flows.map((f, k) => (
           <button key={f.name} type="button" onClick={() => setI(k)}
             className={cx("cursor-pointer rounded-[20px] border bg-transparent px-4 py-1.5 text-[14px]", k === i ? "border-[#495DFF] font-medium text-[#495DFF]" : "border-transparent text-text-strong")}>
-            {f.name}<span className="ml-2 text-[12px] font-normal text-text-weak">{f.stages.length}个阶段</span>
+            {f.name}<span className="ml-2 text-[12px] font-normal text-text-weak">{t("proto.devAgentUi.team.stageCount", { count: f.stages.length })}</span>
           </button>
         ))}
       </div>
@@ -119,7 +121,7 @@ function Flows(props: { m: TeamModel }) {
               <span className="relative mt-1.5 size-3 shrink-0 rounded-full border-2 border-[#495DFF] bg-[var(--white-100,#fff)]" />
               <div className="flex min-w-0 flex-col gap-1.5">
                 <span className="flex items-center gap-2 text-[16px] font-semibold text-text-strong">{s.name}
-                  <span className="flex items-center gap-1 rounded-[6px] bg-[rgba(73,93,255,0.06)] px-1.5 text-[12px] font-normal leading-[20px] text-[#495DFF]"><Icon name="ai-partner" size="small" />AI 开发智能体执行</span>
+                  <span className="flex items-center gap-1 rounded-[6px] bg-[rgba(73,93,255,0.06)] px-1.5 text-[12px] font-normal leading-[20px] text-[#495DFF]"><Icon name="ai-partner" size="small" />{t("proto.devAgentUi.team.aiRuns")}</span>
                 </span>
                 <span className="text-[13px] leading-[20px] text-text-weak">{s.desc}</span>
                 <span className="flex w-fit items-center gap-1.5 rounded-[18px] bg-[var(--neutral-50)] py-1 pl-1 pr-3 text-[13px] text-text-strong">
@@ -136,11 +138,12 @@ function Flows(props: { m: TeamModel }) {
 
 /** 开发智能体团队展示：概览 / 开发流程（/ 评测）。详情弹窗、编辑页右侧、开发能力管理共用 */
 export function TeamView(props: { m: TeamModel; status?: ReactNode; hideHead?: boolean; head?: ReactNode; evaluation?: ReactNode; initialTab?: string; onTrigger?: (q: string) => void }) {
+  const t = useT()
   const [tab, setTab] = useState(props.initialTab === "eval" && props.evaluation ? "eval" : "overview")
   return (
     <div className="agent-config-panel agent-detail-cards flex flex-col gap-5">
       <div className="light-segmented flex items-center justify-between gap-3">
-        <SegmentedControl value={tab} onChange={setTab} items={[{ value: "overview", label: "概览" }, { value: "flow", label: "开发流程" }, ...(props.evaluation ? [{ value: "eval", label: "评测" }] : [])]} />
+        <SegmentedControl value={tab} onChange={setTab} items={[{ value: "overview", label: t("proto.devAgentUi.team.tabOverview") }, { value: "flow", label: t("proto.devAgentUi.team.tabFlow") }, ...(props.evaluation ? [{ value: "eval", label: t("proto.devAgentUi.team.tabEval") }] : [])]} />
         {props.head && <span className="flex shrink-0 items-center gap-2">{props.head}</span>}
       </div>
       {tab === "overview" && <Overview m={props.m} status={props.status} onTrigger={props.onTrigger} hideHead={props.hideHead} />}

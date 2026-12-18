@@ -27,7 +27,7 @@ export function useCardActions(projectId: string): CardClick {
     if (kind === "evaluation-cases") {
       const [type, id] = (config.id || "").split(":")
       const target = type === "skill" ? devStore.skills.find(s => s.id === id && s.projectId === projectId) : type === "agent" ? devStore.agents.find(a => a.id === id && a.projectId === projectId) : undefined
-      if (!target) return showToast({ variant: "error", title: "评测对象不可用" })
+      if (!target) return showToast({ variant: "error", title: t("proto.shell.evalTargetUnavailable") })
       return navigate(`/dev/${type}/${id}/evaluation`)
     }
     if (kind === "kdskill" || kind === "kdskill-local-test") {
@@ -72,7 +72,7 @@ export function useCardActions(projectId: string): CardClick {
     }
     if (kind === "kd-agent-project") {
       const project = agentProjects.get(config.id ?? "")
-      if (!project) return showToast({ variant: "error", title: "开发成果不存在" })
+      if (!project) return showToast({ variant: "error", title: t("proto.shell.devResultMissing") })
       return toggleDrawer({ kind: "agentProject", id: project.id, title: project.name })
     }
     if (kind === "kdapp-preview-start") return showToast({ description: `${t("kcode.mcpApp.action.preview")}：${config.url ?? ""}` })

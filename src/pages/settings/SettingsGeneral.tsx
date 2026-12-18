@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from "react"
 import { DropdownMenu, Icon, Input, Switch, showToast } from "@/ui"
-import { useT } from "@/i18n"
+import { LOCALES as UI_LOCALES, useLocaleStore, useT } from "@/i18n"
 import { cx } from "@/lib/cx"
 
 /**
@@ -15,28 +15,9 @@ const BUILD_TIME_ISO = "2026-11-16T08:00:00.000Z"
 const BUILD_TIME_COMPACT = "20261116160000"
 const PLATFORM = { platform: "web", version: "1.4.2", checkUpdate: true }
 
-// ---- mock：线上来自 language 上下文的界面语言清单（zh.ts 的 language.* 文案）----
-const LOCALES = ["en", "zh", "zht", "ko", "de", "es", "fr", "da", "ja", "pl", "ru", "bs", "ar", "no", "br", "th", "tr"] as const
-/** 线上 utils/accept-language.ts 的 Locale → BCP 47 映射（只取主标签） */
-const LOCALE_TO_ACCEPT_LANGUAGE: Record<(typeof LOCALES)[number], string> = {
-  en: "en-US",
-  zh: "zh-CN",
-  zht: "zh-TW",
-  ko: "ko-KR",
-  de: "de-DE",
-  es: "es-ES",
-  fr: "fr-FR",
-  da: "da-DK",
-  ja: "ja-JP",
-  pl: "pl-PL",
-  ru: "ru-RU",
-  bs: "bs-BA",
-  ar: "ar-SA",
-  no: "nb-NO",
-  br: "pt-BR",
-  th: "th-TH",
-  tr: "tr-TR",
-}
+// ---- 界面语言：原型只实现中文 / 英文；用户偏好语言（BCP 47）同样只列这两种 ----
+const USER_LOCALES = ["zh", "en"] as const
+const LOCALE_TO_ACCEPT_LANGUAGE: Record<(typeof USER_LOCALES)[number], string> = { zh: "zh-CN", en: "en-US" }
 
 /** 线上 utils/sound.ts 的 SOUND_OPTIONS（原型无音频资源，仅保清单与文案） */
 const SOUND_OPTIONS = [
@@ -219,7 +200,7 @@ export function SettingsGeneral(props: { hideHeader?: boolean }) {
   const t = useT()
 
   // ---- mock：语言 / 主题上下文 ----
-  const [locale, setLocale] = useState<(typeof LOCALES)[number]>("zh")
+  const { locale, setLocale } = useLocaleStore()
   const [userLocalePreference, setUserLocalePreference] = useState("")
   const [colorScheme, setColorScheme] = useState<"system" | "light" | "dark">("system")
   const [themeId, setThemeId] = useState("nova")
@@ -381,10 +362,10 @@ export function SettingsGeneral(props: { hideHeader?: boolean }) {
     { value: "dark", label: t("theme.scheme.dark") },
   ]
 
-  const languageOptions: SelectOption[] = LOCALES.map((l) => ({ value: l, label: t(`language.${l}`) }))
+  const languageOptions: SelectOption[] = UI_LOCALES.map((l) => ({ value: l, label: t(`language.${l}`) }))
   const userLocaleOptions: SelectOption[] = [
     { value: "", label: t("settings.general.row.userLocale.auto") },
-    ...LOCALES.map((l) => ({ value: LOCALE_TO_ACCEPT_LANGUAGE[l], label: `${t(`language.${l}`)} (${LOCALE_TO_ACCEPT_LANGUAGE[l]})` })),
+    ...USER_LOCALES.map((l) => ({ value: LOCALE_TO_ACCEPT_LANGUAGE[l], label: `${t(`language.${l}`)} (${LOCALE_TO_ACCEPT_LANGUAGE[l]})` })),
   ]
 
   const soundOptions: SelectOption[] = [
@@ -454,7 +435,7 @@ export function SettingsGeneral(props: { hideHeader?: boolean }) {
               dataAction="settings-language"
               options={languageOptions}
               current={locale}
-              onSelect={(option) => option && setLocale(option.value as (typeof LOCALES)[number])}
+              onSelect={(option) => option && setLocale(option.value as (typeof UI_LOCALES)[number])}
             />
           </SettingsRow>
         )}

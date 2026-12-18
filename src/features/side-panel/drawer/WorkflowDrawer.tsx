@@ -145,7 +145,7 @@ export function WorkflowDrawer(props: { id: string }) {
           run={run}
           onCommit={(next, change, focus) => commit(next, change, focus)}
           onClose={() => editor.select(undefined)}
-          onAsk={(node) => usePrompt.getState().setDraft(`/${WORKFLOW_CREATOR} 修改「${node.title}」：`, sessionId)}
+          onAsk={(node) => usePrompt.getState().setDraft(`/${WORKFLOW_CREATOR} ${t("proto.shell.modifyWorkflowTitle", { title: node.title })}`, sessionId)}
           onOpenFile={openFile}
         />
       )}

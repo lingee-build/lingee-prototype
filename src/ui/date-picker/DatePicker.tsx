@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Popover } from "radix-ui"
+import { useLocaleStore, useT } from "@/i18n"
 
 const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 const parse = (value: string) => new Date(`${value}T12:00:00`)
@@ -8,6 +9,9 @@ const parse = (value: string) => new Date(`${value}T12:00:00`)
 export function DatePicker({ value, onChange, label, min, max }: {
   value: string; onChange: (value: string) => void; label: string; min?: string; max?: string
 }) {
+  const t = useT()
+  const locale = useLocaleStore((s) => s.locale)
+  const intlLocale = locale === "zh" ? "zh-CN" : "en-US"
   const [open, setOpen] = useState(false)
   const [month, setMonth] = useState(new Date())
   const first = new Date(month.getFullYear(), month.getMonth(), 1, 12)
@@ -24,17 +28,17 @@ export function DatePicker({ value, onChange, label, min, max }: {
       <div data-slot="popover-body"><div data-component="date-picker">
         <div data-slot="date-picker-body">
           <div data-slot="date-picker-header">
-            <button type="button" data-slot="date-picker-nav" aria-label="上个月" onClick={() => setMonth(new Date(first.getFullYear(), first.getMonth() - 1, 1))}>‹</button>
-            <span data-slot="date-picker-title">{first.getFullYear()}年{first.getMonth() + 1}月</span>
-            <button type="button" data-slot="date-picker-nav" aria-label="下个月" onClick={() => setMonth(new Date(first.getFullYear(), first.getMonth() + 1, 1))}>›</button>
+            <button type="button" data-slot="date-picker-nav" aria-label={t("proto.shell.prevMonth")} onClick={() => setMonth(new Date(first.getFullYear(), first.getMonth() - 1, 1))}>‹</button>
+            <span data-slot="date-picker-title">{new Intl.DateTimeFormat(intlLocale, { year: "numeric", month: "long" }).format(first)}</span>
+            <button type="button" data-slot="date-picker-nav" aria-label={t("proto.shell.nextMonth")} onClick={() => setMonth(new Date(first.getFullYear(), first.getMonth() + 1, 1))}>›</button>
           </div>
-          <div data-slot="date-picker-weekdays">{[..."日一二三四五六"].map(d => <span key={d} data-slot="date-picker-weekday">{d}</span>)}</div>
+          <div data-slot="date-picker-weekdays">{Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(intlLocale, { weekday: "narrow" }).format(new Date(2024, 0, 7 + i))).map(d => <span key={d} data-slot="date-picker-weekday">{d}</span>)}</div>
           <div data-slot="date-picker-grid">{days.map(d => {
             const date = key(d)
             return <button key={date} type="button" data-slot="date-picker-day" aria-label={date} aria-pressed={date === value} disabled={disabled(date)} data-selected={date === value ? "" : undefined} data-today={date === today ? "" : undefined} data-outside={d.getMonth() !== first.getMonth() ? "" : undefined} onClick={() => pick(date)}>{d.getDate()}</button>
           })}</div>
         </div>
-        <div data-slot="date-picker-footer"><button type="button" data-slot="date-picker-today" disabled={disabled(today)} onClick={() => pick(today)}>今天</button></div>
+        <div data-slot="date-picker-footer"><button type="button" data-slot="date-picker-today" disabled={disabled(today)} onClick={() => pick(today)}>{t("proto.shell.today")}</button></div>
       </div></div>
     </Popover.Content></Popover.Portal>
   </Popover.Root>

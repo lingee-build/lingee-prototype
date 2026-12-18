@@ -1,8 +1,10 @@
 import { observeReportViewport } from './report-viewport'
 import { useEffect, useRef, useState } from 'react'
+import { useT } from '@/i18n'
 
 /** Build 的不透明源沙箱协议；仅补充恢复键盘焦点的权限，不开放同源访问。 */
 export function ReportPreview({html,focusCaseIndex=-1,focusSession,onSession}:{html:string;focusCaseIndex?:number;focusSession?:string;onSession?:(id:string)=>void}) {
+  const t = useT()
   const [initial]=useState(html)
   const displayed = useRef(initial)
   const frame=useRef<HTMLIFrameElement>(null)
@@ -27,5 +29,5 @@ export function ReportPreview({html,focusCaseIndex=-1,focusSession,onSession}:{h
     const listener=(e:MessageEvent)=>{if(e.source===frame.current?.contentWindow && e.data?.type === 'evaluation-preview-applied' && e.data.updateId === updateId.current) clearTimeout(fallback.current); if(e.source===frame.current?.contentWindow && e.data?.type==='evaluation-session-open' && typeof e.data.sessionId==='string')onSession?.(e.data.sessionId)}
     window.addEventListener('message',listener);return()=>window.removeEventListener('message',listener)
   },[onSession])
-  return <iframe ref={frame} className="eval-report-frame" title="评测报告" sandbox="allow-scripts" allow="focus-without-user-activation *" srcDoc={initial} onLoad={()=>setReady(true)}/>
+  return <iframe ref={frame} className="eval-report-frame" title={t("proto.eval.report")} sandbox="allow-scripts" allow="focus-without-user-activation *" srcDoc={initial} onLoad={()=>setReady(true)}/>
 }

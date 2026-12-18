@@ -3,7 +3,7 @@ import { Icon, Search } from "@/ui"
 import { useT } from "@/i18n"
 import type { WfGraph, WfNode } from "@/mock/fixtures/workflow-graphs"
 import { NODE_ICON } from "./Canvas"
-import { NODE_LABEL, toolName } from "./graph-ops"
+import { nodeLabel, toolName } from "./graph-ops"
 
 /** 头部操作栏里的节点搜索：按名称、类型、绑定的能力匹配，选中后画布定位到节点 */
 export function NodeSearch(props: { graph: WfGraph; onPick: (node: WfNode) => void }) {
@@ -12,8 +12,8 @@ export function NodeSearch(props: { graph: WfGraph; onPick: (node: WfNode) => vo
   const [open, setOpen] = useState(false)
   const q = query.trim().toLowerCase()
   const hits = useMemo(
-    () => (q ? props.graph.nodes.filter((n) => `${n.title} ${NODE_LABEL[n.type]} ${n.config.agentRef ?? ""} ${toolName(n)}`.toLowerCase().includes(q)).slice(0, 8) : []),
-    [props.graph, q],
+    () => (q ? props.graph.nodes.filter((n) => `${n.title} ${nodeLabel(n.type, t)} ${n.config.agentRef ?? ""} ${toolName(n)}`.toLowerCase().includes(q)).slice(0, 8) : []),
+    [props.graph, q, t],
   )
   const pick = (node: WfNode) => {
     props.onPick(node)
@@ -41,7 +41,7 @@ export function NodeSearch(props: { graph: WfGraph; onPick: (node: WfNode) => vo
                 <Icon name={NODE_ICON[n.type]} size="small" />
               </span>
               <span className="min-w-0 flex-1 truncate text-[13px] text-text-strong">{n.title}</span>
-              <span className="shrink-0 text-[12px] text-[var(--text-weaker)]">{NODE_LABEL[n.type]}</span>
+              <span className="shrink-0 text-[12px] text-[var(--text-weaker)]">{nodeLabel(n.type, t)}</span>
             </button>
           ))}
           {!hits.length && <p className="workflow-hint px-3 py-2">{t("proto.wfn.searchEmpty")}</p>}

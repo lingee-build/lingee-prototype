@@ -43,7 +43,7 @@ export function Component() {
         </h1>
         </>} />
       ) : (
-        <p className="p-8 text-text-weak" role="status">{deleted ? "被测对象及其评测数据已删除，无法查看或重新运行。" : t(isPending ? "proto.eval.loading" : "proto.eval.notFound")}</p>
+        <p className="p-8 text-text-weak" role="status">{deleted ? t("proto.evalUi.targetDeleted") : t(isPending ? "proto.eval.loading" : "proto.eval.notFound")}</p>
       )}
     </section>
   )

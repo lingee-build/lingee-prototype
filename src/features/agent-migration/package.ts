@@ -1,4 +1,5 @@
 import JSZip from "jszip"
+import { tSync } from "@/i18n"
 import type { Agent, AgentSkill, Skill, McpApp } from "@/mock/fixtures/dev"
 import { skillDetailOf } from "@/mock/fixtures/skill-detail"
 
@@ -17,33 +18,33 @@ const yamlField = (content: string, key: string) => (new RegExp(`^${key}:\\s*(.*
 
 /** 原型只保存解析后的展示数据，ZIP 内实际文件不会写入本地项目。 */
 export async function readMigrationPackage(file: File, projectId: string): Promise<Bundle> {
-  if (!file.name.toLowerCase().endsWith(".zip") || file.size > 10 * 1024 * 1024) throw new Error("请选择不超过 10 MB 的 ZIP 文件。")
+  if (!file.name.toLowerCase().endsWith(".zip") || file.size > 10 * 1024 * 1024) throw new Error(tSync("proto.agentMigration.err.tooLarge"))
   let zip: JSZip
   const head = new Uint8Array(await file.slice(0, 4).arrayBuffer())
   const sig = String.fromCharCode(...head)
   if (!sig.startsWith("PK")) {
-    const kind = sig.startsWith("Rar!") ? "RAR" : sig.startsWith("7z") ? "7z" : head[0] === 0x1f && head[1] === 0x8b ? "gzip" : sig.startsWith("<") ? "网页（下载未完成或下载链接不对）" : "非 ZIP"
-    throw new Error(`该文件实际是 ${kind} 格式，只是扩展名为 .zip。请重新用 ZIP 格式压缩后上传。`)
+    const kind = sig.startsWith("Rar!") ? "RAR" : sig.startsWith("7z") ? "7z" : head[0] === 0x1f && head[1] === 0x8b ? "gzip" : sig.startsWith("<") ? tSync("proto.agentMigration.kind.web") : tSync("proto.agentMigration.kind.notZip")
+    throw new Error(tSync("proto.agentMigration.err.wrongFormat", { kind }))
   }
   try { zip = await JSZip.loadAsync(file) } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     console.error("[迁移包] JSZip 解析失败", e)
-    if (/encrypt/i.test(msg)) throw new Error("不支持带密码的 ZIP，请去掉密码后重新压缩。")
-    throw new Error(`无法读取 ZIP 文件：${msg}`)
+    if (/encrypt/i.test(msg)) throw new Error(tSync("proto.agentMigration.err.encrypted"))
+    throw new Error(tSync("proto.agentMigration.err.read", { msg }))
   }
   const entries = Object.values(zip.files).filter(f => !f.dir)
-  if (entries.some(f => f.unsafeOriginalName && f.unsafeOriginalName !== f.name)) throw new Error("压缩包包含不安全的文件路径。")
+  if (entries.some(f => f.unsafeOriginalName && f.unsafeOriginalName !== f.name)) throw new Error(tSync("proto.agentMigration.err.unsafePath"))
   const configs = entries.filter(f => /^agents\/[^/]+\/assistant\.json$/.test(f.name))
-  if (configs.length !== 1) throw new Error("请在 agents/<智能体目录>/ 下提供一个 assistant.json，每次导入一个业务智能体。")
+  if (configs.length !== 1) throw new Error(tSync("proto.agentMigration.err.assistantCount"))
   const agentDir = configs[0].name.split("/")[1]
   let cfg: Record<string, unknown>
-  try { const parsed: unknown = JSON.parse(await configs[0].async("string")); if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw Error(); cfg = parsed as Record<string, unknown> } catch { throw new Error("智能体的 assistant.json 无法解析。") }
+  try { const parsed: unknown = JSON.parse(await configs[0].async("string")); if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw Error(); cfg = parsed as Record<string, unknown> } catch { throw new Error(tSync("proto.agentMigration.err.assistantParse")) }
   const skillDirs = [...new Set(entries.map(f => /^skills\/([^/]+)\//.exec(f.name)?.[1]).filter((x): x is string => !!x))]
   const skills: Skill[] = []
   const issues: SkillIssue[] = []
   for (const dir of skillDirs) {
     const manifestFile = zip.file(`skills/${dir}/manifest.yaml`)
-    if (!manifestFile) throw new Error(`技能 ${dir} 缺少 manifest.yaml。`)
+    if (!manifestFile) throw new Error(tSync("proto.agentMigration.err.manifestMissing", { dir }))
     const manifest = await manifestFile.async("string")
     const md = zip.file(`skills/${dir}/SKILL.md`)
     const skillMd = md ? await md.async("string") : ""
@@ -53,8 +54,8 @@ export async function readMigrationPackage(file: File, projectId: string): Promi
     if (metaFile) { try { meta = JSON.parse(await metaFile.async("string")) as Partial<Skill> } catch { /* 可选的原型数据 */ } }
     const name = get("name") || text(meta.name) || dir
     const id = text(meta.id) || name
-    if (!get("name")) issues.push({ skillId: id, checkId: "yaml", reason: "manifest.yaml 缺少 name 字段", detail: "请补充技能名称", status: "fail" })
-    if (!get("description")) issues.push({ skillId: id, checkId: "yaml", reason: "manifest.yaml 缺少 description 字段", detail: "请补充技能描述", status: "fail" })
+    if (!get("name")) issues.push({ skillId: id, checkId: "yaml", reason: tSync("proto.agentMigration.issue.nameReason"), detail: tSync("proto.agentMigration.issue.nameDetail"), status: "fail" })
+    if (!get("description")) issues.push({ skillId: id, checkId: "yaml", reason: tSync("proto.agentMigration.issue.descReason"), detail: tSync("proto.agentMigration.issue.descDetail"), status: "fail" })
     skills.push({ id, name, displayName: text(meta.displayName) || get("displayName") || name, desc: text(meta.desc) || get("description"), category: text(meta.category), projectId, personalInstalled: false, enterpriseStatus: "saved", componentRef: text(meta.componentRef) || undefined })
   }
   const componentDirs = [...new Set(entries.map(f => /^mcpapps\/([^/]+)\//.exec(f.name)?.[1]).filter((x): x is string => !!x))]
@@ -62,14 +63,14 @@ export async function readMigrationPackage(file: File, projectId: string): Promi
   const componentWarnings: string[] = []
   for (const dir of componentDirs) {
     const infoFile = zip.file(`mcpapps/${dir}/info.json`)
-    if (!infoFile) throw new Error(`业务组件 ${dir} 缺少 info.json。`)
+    if (!infoFile) throw new Error(tSync("proto.agentMigration.err.infoMissing", { dir }))
     let info: Record<string, unknown> = {}
-    { try { info = JSON.parse(await infoFile.async("string")) as Record<string, unknown> } catch { throw new Error(`业务组件 ${dir} 的 info.json 无法解析。`) } }
+    { try { info = JSON.parse(await infoFile.async("string")) as Record<string, unknown> } catch { throw new Error(tSync("proto.agentMigration.err.infoParse", { dir })) } }
     const code = text(info.appCode) || dir
-    if (text(info.appCode) && info.appCode !== dir) throw new Error(`业务组件目录 ${dir} 与 info.json 中的 appCode 不一致。`)
+    if (text(info.appCode) && info.appCode !== dir) throw new Error(tSync("proto.agentMigration.err.appCodeMismatch", { dir }))
     const hasSource = entries.some(f => f.name.startsWith(`mcpapps/${dir}/`) && !f.name.startsWith(`mcpapps/${dir}/dist/`) && !f.name.endsWith("info.json"))
     const hasDist = entries.some(f => f.name.startsWith(`mcpapps/${dir}/dist/`))
-    if (!hasSource && !hasDist) componentWarnings.push(`业务组件 ${code} 未发现源码或构建产物，需补齐文件`)
+    if (!hasSource && !hasDist) componentWarnings.push(tSync("proto.agentMigration.missing.componentNoSource", { code }))
     components.push({ appCode: code, appName: text(info.appName) || code, appDescription: text(info.description), projectId, mcpStatus: "", buildStatus: null, tested: false, packageKind: hasSource ? "source" : hasDist ? "dist" : null, version: text(info.version) || "", artifacts: [], info })
   }
   const refs: AgentSkill[] = Array.isArray(cfg.skills) ? cfg.skills.flatMap((item): AgentSkill[] => {
@@ -81,10 +82,10 @@ export async function readMigrationPackage(file: File, projectId: string): Promi
   }) : []
   const missing: string[] = [...componentWarnings]
 
-  skills.forEach(s => { if (s.componentRef && !components.some(c => c.appCode === s.componentRef)) missing.push(`技能 ${s.displayName} → 业务组件 ${s.componentRef}（包内未找到）`) })
-  if (Array.isArray(cfg.knowledge) && cfg.knowledge.length) missing.push(`知识关联 ${cfg.knowledge.length} 项（需重新绑定）`)
-  if (!zip.file(`agents/${agentDir}/agent.yaml`)) missing.push("缺少 agent.yaml，需检查智能体交付配置")
-  if (!zip.file(`agents/${agentDir}/agent.md`)) missing.push("缺少 agent.md，需检查角色配置")
+  skills.forEach(s => { if (s.componentRef && !components.some(c => c.appCode === s.componentRef)) missing.push(tSync("proto.agentMigration.missing.skillComponentNotFound", { skill: s.displayName, component: s.componentRef })) })
+  if (Array.isArray(cfg.knowledge) && cfg.knowledge.length) missing.push(tSync("proto.agentMigration.missing.knowledgeRefs", { count: cfg.knowledge.length }))
+  if (!zip.file(`agents/${agentDir}/agent.yaml`)) missing.push(tSync("proto.agentMigration.missing.agentYaml"))
+  if (!zip.file(`agents/${agentDir}/agent.md`)) missing.push(tSync("proto.agentMigration.missing.agentMd"))
 
   const md = zip.file(`agents/${agentDir}/agent.md`)
   const agent: Agent = { id: agentDir, projectId, name: text(cfg.displayName) || text(cfg.name) || agentDir, desc: text(cfg.description) || text(cfg.desc), avatar: "/avatar-agent-1.png", status: "saved", domain: text(cfg.domain), createdAt: new Date().toISOString(), purpose: "business", role: text(cfg.role) || (md ? await md.async("string") : ""), skills: refs, knowledge: [], changelog: { pending: [], versions: [] } }

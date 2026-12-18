@@ -9,11 +9,12 @@ import { DEV_GRID, DOT_BUTTON, DevPageLayout } from "@/features/dev-page/DevPage
 import { useEditSession } from "@/features/dev-page/use-edit-session"
 import { useAuth } from "@/stores/auth"
 import { ADDED_AGENTS, useWorkAgents, visibleDeveloped, type DevelopedAgent } from "@/stores/work-agents"
+import { useT } from "@/i18n"
 
 type WorkTab = "added" | "developed"
-const TABS: Array<{ value: WorkTab; label: string }> = [
-  { value: "added", label: "我添加的" },
-  { value: "developed", label: "我开发的" },
+const TAB_KEYS: Array<{ value: WorkTab; labelKey: string }> = [
+  { value: "added", labelKey: "proto.settingsUi.workAgent.tab.added" },
+  { value: "developed", labelKey: "proto.settingsUi.workAgent.tab.developed" },
 ]
 
 /** 统一展示模型：「我添加的」与「我开发的」共用卡片与详情 */
@@ -23,6 +24,8 @@ interface CardModel {
   desc: string
   avatar: string
   footer: string
+  /** 来源原始名称（数据，如「市场」「企业资源」） */
+  source?: string
   skills: Array<{ displayName: string; desc: string }>
   refs: string[]
   developed?: DevelopedAgent
@@ -34,6 +37,7 @@ interface CardModel {
  * 「我开发的」操作：使用 / 查看详情 / 前往 Build 编辑 / 卸载；不支持修改配置和更新。
  */
 export function Component() {
+  const t = useT()
   const dialog = useDialog()
   const navigate = useNavigate()
   const editSession = useEditSession()
@@ -50,25 +54,25 @@ export function Component() {
   const cards: CardModel[] = useMemo(() => {
     const list: CardModel[] =
       tab === "added"
-        ? ADDED_AGENTS.map((x) => ({ id: x.id, name: x.name, desc: x.desc, avatar: x.avatar, footer: `来自${x.source}`, skills: x.skills, refs: [] }))
+        ? ADDED_AGENTS.map((x) => ({ id: x.id, name: x.name, desc: x.desc, avatar: x.avatar, footer: t("proto.settingsUi.workAgent.footer.from", { source: x.source }), source: x.source, skills: x.skills, refs: [] }))
         : visibleDeveloped(developed, account).map((x) => ({
             id: x.key,
             name: x.name,
             desc: x.desc,
             avatar: x.avatar,
-            footer: `来自 Build · ${x.installedAt}`,
+            footer: t("proto.settingsUi.workAgent.footer.fromBuild", { time: x.installedAt }),
             skills: x.skills,
             refs: [...x.mcpRefs, ...x.knowledgeRefs],
             developed: x,
           }))
     const keyword = query.trim().toLowerCase()
     return keyword ? list.filter((x) => `${x.name} ${x.desc}`.toLowerCase().includes(keyword)) : list
-  }, [tab, developed, account, query])
+  }, [tab, developed, account, query, t])
 
   const use = (card: CardModel) => navigate(`/work/agent/chat?id=${encodeURIComponent(card.id)}`)
   const goEdit = (item: DevelopedAgent) =>
     void editSession({
-      title: `编辑【${item.name}】`,
+      title: t("proto.settingsUi.workAgent.edit.title", { name: item.name }),
       draft: `/ai-partner-creator 编辑【${item.name}】：`,
       projectId: item.sourceProjectId,
       target: { agent: item.sourceAgentId },
@@ -76,14 +80,14 @@ export function Component() {
   const askUninstall = (item: DevelopedAgent) =>
     dialog.show(() => (
       <ConfirmDialog
-        title="卸载智能体"
-        description={`确定卸载「${item.name}」吗？将删除 Work 中的该智能体及包内技能，不影响 Build 中的开发资产。`}
-        cancelText="取消"
-        confirmText="卸载"
+        title={t("proto.settingsUi.workAgent.uninstall.title")}
+        description={t("proto.settingsUi.workAgent.uninstall.description", { name: item.name })}
+        cancelText={t("common.cancel")}
+        confirmText={t("expert.digitalEmployee.uninstall")}
         variant="danger"
         onConfirm={() => {
           uninstall(item.key)
-          showToast({ variant: "success", title: "已卸载" })
+          showToast({ variant: "success", title: t("expert.digitalEmployee.uninstallSuccess") })
         }}
       />
     ))
@@ -101,19 +105,19 @@ export function Component() {
   return (
     <div className="flex-1 min-h-0 w-full bg-background-page">
       <DevPageLayout
-        title="智能体"
+        title={t("proto.settingsUi.workAgent.title")}
         searchWrapperStyle={{ background: "color-mix(in srgb, var(--surface-raised-stronger-non-alpha) 64%, transparent)" }}
-        tabs={TABS}
+        tabs={TAB_KEYS.map((x) => ({ value: x.value, label: t(x.labelKey) }))}
         tab={tab}
         onTabChange={(value) => setParams(value === "developed" ? { tab: "developed" } : {}, { replace: true })}
         searchValue={query}
         onSearchChange={setQuery}
         onRefresh={() => buildAgents.refetch()}
-        searchPlaceholder="搜索智能体"
+        searchPlaceholder={t("proto.settingsUi.workAgent.searchPlaceholder")}
       >
         {cards.length === 0 ? (
           <div className="flex-1 flex items-center justify-center p-2">
-            <Empty description={query ? "没有匹配的智能体" : tab === "developed" ? "暂无开发的智能体，可在 Build 智能体页「提交 - 个人自用」" : undefined} />
+            <Empty description={query ? t("proto.settingsUi.workAgent.empty.noMatch") : tab === "developed" ? t("proto.settingsUi.workAgent.empty.developed") : undefined} />
           </div>
         ) : (
           <div className={DEV_GRID}>
@@ -131,21 +135,21 @@ export function Component() {
                   footer={<span className="text-12-regular text-text-weak">{card.footer}</span>}
                   action={
                     <CardMenu>
-                      <MenuItem icon="chat" label="使用" onSelect={() => use(card)} />
-                      <MenuItem icon="bullet-list" label="查看详情" onSelect={() => showDetail(card)} />
+                      <MenuItem icon="chat" label={t("proto.settingsUi.workAgent.menu.use")} onSelect={() => use(card)} />
+                      <MenuItem icon="bullet-list" label={t("proto.settingsUi.workAgent.menu.detail")} onSelect={() => showDetail(card)} />
                       {dev && (
                         <MenuItem
                           icon="square-arrow-top-right"
-                          label="前往 Build 编辑"
+                          label={t("proto.settingsUi.workAgent.menu.editInBuild")}
                           disabled={!editable}
-                          tip={editable ? undefined : "Build 中的源智能体已删除"}
+                          tip={editable ? undefined : t("proto.settingsUi.workAgent.detail.sourceDeletedShort")}
                           onSelect={() => goEdit(dev)}
                         />
                       )}
                       {dev && (
                         <DropdownMenu.Item onSelect={() => askUninstall(dev)} className="group/delete flex items-center cursor-pointer gap-1" variant="destructive">
                           <Icon name="trash-16" size="small" className="group-hover/delete:text-[var(--text-on-error-base)]" />
-                          <span className="group-hover/delete:text-[var(--text-on-error-base)]">卸载</span>
+                          <span className="group-hover/delete:text-[var(--text-on-error-base)]">{t("expert.digitalEmployee.uninstall")}</span>
                         </DropdownMenu.Item>
                       )}
                     </CardMenu>
@@ -202,6 +206,7 @@ function MenuItem(props: { icon: IconName; label: string; onSelect: () => void; 
 
 /** 查看详情：智能体信息 + 关联技能清单；只读，不支持修改开发配置 */
 function AgentDetail(props: { card: CardModel; canEdit: boolean; onUse: () => void; onEdit?: () => void; onUninstall?: () => void }) {
+  const t = useT()
   const { close } = useDialog()
   const { card } = props
   const dev = card.developed
@@ -218,19 +223,19 @@ function AgentDetail(props: { card: CardModel; canEdit: boolean; onUse: () => vo
               <span className="text-13-regular text-text-weak">{card.desc}</span>
             </Radix.Description>
           </div>
-          <button type="button" aria-label="关闭" className={DOT_BUTTON} onClick={() => close()}>
+          <button type="button" aria-label={t("common.close")} className={DOT_BUTTON} onClick={() => close()}>
             <Icon name="close-small" size="small" />
           </button>
         </div>
 
         <div className="flex flex-col gap-1 text-13-regular text-text-base">
-          <span>来源：{dev ? "Build 个人安装" : card.footer.replace("来自", "")}</span>
-          {dev && <span>安装时间：{dev.installedAt}</span>}
-          {dev && !props.canEdit && <span className="text-[var(--warning-700)]">Build 中的源智能体已删除，仍可继续使用，但无法跳转编辑。</span>}
+          <span>{t("proto.settingsUi.workAgent.detail.source", { source: dev ? t("proto.settingsUi.workAgent.detail.sourcePersonalInstall") : card.source ?? "" })}</span>
+          {dev && <span>{t("proto.settingsUi.workAgent.detail.installedAt", { time: dev.installedAt })}</span>}
+          {dev && !props.canEdit && <span className="text-[var(--warning-700)]">{t("proto.settingsUi.workAgent.detail.sourceDeleted")}</span>}
         </div>
 
         <div className="flex flex-col gap-2">
-          <span className="text-14-medium text-text-strong">关联技能（{card.skills.length}）</span>
+          <span className="text-14-medium text-text-strong">{t("proto.settingsUi.workAgent.detail.skills", { count: card.skills.length })}</span>
           <ul className="flex flex-col gap-1.5 rounded-[12px] bg-[var(--icon-bg-hover)] px-4 py-3">
             {card.skills.map((s) => (
               <li key={s.displayName} className="flex items-center gap-2 text-13-regular">
@@ -244,8 +249,8 @@ function AgentDetail(props: { card: CardModel; canEdit: boolean; onUse: () => vo
 
         {card.refs.length > 0 && (
           <div className="flex flex-col gap-2">
-            <span className="text-14-medium text-text-strong">引用资源</span>
-            <span className="text-13-regular text-text-base">{card.refs.join("、")}</span>
+            <span className="text-14-medium text-text-strong">{t("proto.settingsUi.workAgent.detail.refs")}</span>
+            <span className="text-13-regular text-text-base">{card.refs.join(t("proto.session.listSeparator"))}</span>
           </div>
         )}
 
@@ -260,7 +265,7 @@ function AgentDetail(props: { card: CardModel; canEdit: boolean; onUse: () => vo
                   props.onUninstall!()
                 }}
               >
-                卸载
+                {t("expert.digitalEmployee.uninstall")}
               </button>
             )}
           </div>
@@ -269,14 +274,14 @@ function AgentDetail(props: { card: CardModel; canEdit: boolean; onUse: () => vo
               <button
                 type="button"
                 disabled={!props.canEdit}
-                title={props.canEdit ? undefined : "Build 中的源智能体已删除"}
+                title={props.canEdit ? undefined : t("proto.settingsUi.workAgent.detail.sourceDeletedShort")}
                 className="h-[34px] cursor-pointer rounded-[8px] border border-[var(--border-weak-base)] bg-transparent px-3 text-14-regular text-text-base transition-colors hover:bg-surface-base-hover disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={() => {
                   close()
                   props.onEdit!()
                 }}
               >
-                前往 Build 编辑
+                {t("proto.settingsUi.workAgent.menu.editInBuild")}
               </button>
             )}
             <button
@@ -287,7 +292,7 @@ function AgentDetail(props: { card: CardModel; canEdit: boolean; onUse: () => vo
                 props.onUse()
               }}
             >
-              使用
+              {t("proto.settingsUi.workAgent.menu.use")}
             </button>
           </div>
         </div>

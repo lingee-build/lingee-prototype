@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { DropdownMenu, Icon, IconButton, Input, Tooltip } from "@/ui"
 import { cx } from "@/lib/cx"
+import { useT } from "@/i18n"
 
 /** 表单字段标签：与 Build 的 Input 标签同一层级（14px，text-weak） */
 export function FieldLabel(props: { children: ReactNode; hint?: ReactNode; id?: string; required?: boolean }) {
@@ -64,6 +65,7 @@ export function Select(props: {
   size?: "normal" | "small"
   required?: boolean
 }) {
+  const t = useT()
   const labelId = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const [width, setWidth] = useState(0)
@@ -91,7 +93,7 @@ export function Select(props: {
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content className="!z-[10001] max-h-[320px] overflow-y-auto" style={{ minWidth: Math.max(width, 180) }}>
-            {props.options.length === 0 && <div className="px-3 py-2 text-[13px] text-[var(--text-weaker)]">没有可选项</div>}
+            {props.options.length === 0 && <div className="px-3 py-2 text-[13px] text-[var(--text-weaker)]">{t("proto.workflowUi.select.empty")}</div>}
             {props.options.map((option) => (
               <DropdownMenu.Item key={option.value || "__empty"} onSelect={() => props.onChange(option.value)}>
                 <div className="flex min-w-0 flex-1 flex-col">
@@ -133,6 +135,7 @@ export function InlineText(props: { value: string; placeholder?: string; onCommi
 
 /** Build 输入框 + 失焦提交：节点名称、任务说明这类主字段用它 */
 export function TextField(props: { label: string; value: string; onCommit: (value: string) => void; multiline?: boolean; required?: boolean; placeholder?: string; readOnly?: boolean; hint?: string }) {
+  const t = useT()
   const [value, setValue] = useState(props.value)
   useEffect(() => setValue(props.value), [props.value])
   return (
@@ -146,7 +149,7 @@ export function TextField(props: { label: string; value: string; onCommit: (valu
         onChange={setValue}
         readOnly={props.readOnly}
         placeholder={props.placeholder}
-        error={props.required && !value.trim() ? `${props.label}不能为空` : undefined}
+        error={props.required && !value.trim() ? t("proto.workflowUi.field.blank", { label: props.label }) : undefined}
       />
       {props.hint && <p className="workflow-hint">{props.hint}</p>}
     </div>

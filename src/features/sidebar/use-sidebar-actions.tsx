@@ -113,14 +113,14 @@ export function useSidebarActions() {
     },
 
     async importProject() {
-      const project = await projectService.create(`已有产物示例项目 ${sync.getState().projects.length + 1}`)
+      const project = await projectService.create(t("proto.shell.sampleArtifactProject", { index: sync.getState().projects.length + 1 }))
       const suffix = project.id
       const skill = structuredClone(devStore.skills.find((x) => x.id === "sk_stock")!)
       const agent = structuredClone(devStore.agents.find((x) => x.id === "supplier-access-review")!)
       const app = structuredClone(devStore.mcpApps.find((x) => x.appCode === "kdcloud_fin_expense_claim_card")!)
-      Object.assign(skill, { id: `skill_${suffix}`, name: `inventory-${suffix}`, projectId: project.id, displayName: "库存查询（导入示例）" })
-      Object.assign(agent, { id: `agent_${suffix}`, projectId: project.id, name: "供应商评估（导入示例）" })
-      Object.assign(app, { appCode: `component_${suffix}`, projectId: project.id, appName: "报销卡片（导入示例）" })
+      Object.assign(skill, { id: `skill_${suffix}`, name: `inventory-${suffix}`, projectId: project.id, displayName: t("proto.shell.importedInventory") })
+      Object.assign(agent, { id: `agent_${suffix}`, projectId: project.id, name: t("proto.shell.importedSupplier") })
+      Object.assign(app, { appCode: `component_${suffix}`, projectId: project.id, appName: t("proto.shell.importedExpense") })
       devStore.skills.push(skill)
       devStore.agents.push(agent)
       devStore.mcpApps.push(app)
@@ -132,7 +132,7 @@ export function useSidebarActions() {
 
     async createProject() {
       const existing = sync.getState().projects
-      const project = await projectService.create(`新项目 ${existing.length + 1}`)
+      const project = await projectService.create(t("proto.shell.newProject", { index: existing.length + 1 }))
       sync.getState().setProjects([...sync.getState().projects, project])
       useLayout.getState().expandGroup(project.id)
       navigate(`/p/${project.id}/session`)

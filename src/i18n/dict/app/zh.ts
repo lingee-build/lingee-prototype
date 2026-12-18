@@ -32,6 +32,8 @@ export const dict = {
   "command.canvas.collapse": "关闭画布",
 
   "command.project.open": "打开项目",
+  "command.project.previous": "上一个项目",
+  "command.project.next": "下一个项目",
 
   "command.provider.connect": "更多提供商",
 
@@ -1429,6 +1431,9 @@ export const dict = {
   "settings.models.title": "模型",
   "settings.models.description": "模型设置将在此处可配置。",
 
+  "sidebar.empty.title": "还没有打开的项目",
+  "sidebar.empty.description": "打开一个项目开始使用",
+
   "sidebar.user.logout": "退出登录",
   "sidebar.user.creditsUsage": "点数用量",
   "sidebar.user.usageOverview": "用量概览",
@@ -2062,6 +2067,8 @@ export const dict = {
   "kcode.home.skill.prompt2": "帮我开发一个代码生成Skill，根据【请描述输入，如数据库...",
   "kcode.home.skill.prompt3": "帮我开发一个自动化Skill，实现【请描述自动化任务，如定...",
   "kcode.home.skill.placeholder": "开发一个中小制造企业安全库存管理应用",
+  "kcode.home.agent.placeholder": "描述你想创建的智能体…",
+  "kcode.home.app.placeholder": "描述你想构建的应用…",
 
   "kcode.home.agent.card1.title": "报销专员",
   "kcode.home.agent.card1.tag": "财务场景",

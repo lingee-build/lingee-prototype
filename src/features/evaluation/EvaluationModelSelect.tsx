@@ -17,7 +17,7 @@ export function EvaluationModelSelect({ label, hint, value, models, onChange, er
   const ordered = [...models.filter(model => model.modelLevel), ...models.filter(model => !model.modelLevel)]
   const choose = (model: Model) => { if(multiple) { onMultipleChange?.(multiple.includes(model.id)?multiple.filter(id=>id!==model.id):[...multiple,model.id]);return } onChange(model.id); setOpen(false) }
   return <div className="eval-model-field">
-    <label id={`${id}-label`} htmlFor={`${id}-trigger`}>{label}{multiple && <span className="eval-model-label-hint">多选</span>}</label>
+    <label id={`${id}-label`} htmlFor={`${id}-trigger`}>{label}{multiple && <span className="eval-model-label-hint">{t("proto.evalUi.modelSelect.multiple")}</span>}</label>
     <DropdownMenu open={open} onOpenChange={setOpen} placement="bottom-start" gutter={6}>
       <DropdownMenu.Trigger asChild>
         <button type="button" id={`${id}-trigger`} className="eval-model-trigger" disabled={disabled}
@@ -26,7 +26,7 @@ export function EvaluationModelSelect({ label, hint, value, models, onChange, er
 
           <span id={`${id}-value`} className="eval-model-label"
             title={multiple?.length ? multiple.map(id => models.find(model => model.id === id)?.name ?? id).join(" · ") : current ? name(current) : undefined}>
-            {multiple ? <span className="eval-model-selection">{multiple.length ? <>{multiple.slice(0, 2).map(id=><span className="eval-model-chip" key={id}>{models.find(m=>m.id===id)?.name || id}</span>)}{multiple.length > 2 && <span className="eval-model-chip eval-model-chip-count">+{multiple.length - 2}</span>}</> : "选择执行模型"}</span> : current ? name(current) : value || t("proto.eval.models.choose")}
+            {multiple ? <span className="eval-model-selection">{multiple.length ? <>{multiple.slice(0, 2).map(id=><span className="eval-model-chip" key={id}>{models.find(m=>m.id===id)?.name || id}</span>)}{multiple.length > 2 && <span className="eval-model-chip eval-model-chip-count">+{multiple.length - 2}</span>}</> : t("proto.evalUi.modelSelect.chooseExecution")}</span> : current ? name(current) : value || t("proto.eval.models.choose")}
           </span>
           <Icon name="chevron-down" size="small" />
         </button>

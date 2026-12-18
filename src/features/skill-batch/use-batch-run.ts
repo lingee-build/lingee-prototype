@@ -1,6 +1,6 @@
 import { showToast } from "@/ui"
 import { useRef, useState } from "react"
-import { useLocaleStore } from "@/i18n"
+import { tSync, useLocaleStore } from "@/i18n"
 import type { Skill } from "@/mock/fixtures/dev"
 import { verdictOf, type VerdictItem } from "@/mock/fixtures/inspection-report"
 import { sleep } from "@/mock/latency"
@@ -121,7 +121,7 @@ export function useBatchRun(options: { mode: BatchMode; route: BatchRoute; skill
       setPhase("summary")
     } catch (error) {
       setPhase("deleteConfirm")
-      showToast({ variant: "error", title: "删除失败", description: error instanceof Error ? error.message : "请恢复存储后重试" })
+      showToast({ variant: "error", title: tSync("proto.common.deleteFailed"), description: error instanceof Error ? error.message : tSync("proto.common.restoreStorageRetry") })
     }
   }
 

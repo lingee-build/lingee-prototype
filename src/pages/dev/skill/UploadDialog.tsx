@@ -123,7 +123,7 @@ export function UploadDialog(props: { defaultProjectId?: string; onUploaded: (fi
               <button
                 type="button"
                 className="ml-1 cursor-pointer border-none bg-transparent p-0 text-[inherit] font-[inherit] text-[var(--primary-600)] hover:underline"
-                onClick={(e) => { e.stopPropagation(); window.alert("选择文件夹：模拟打开文件夹选择器") }}
+                onClick={(e) => { e.stopPropagation(); window.alert(t("proto.settingsUi.skillDev.selectFolderDemo")) }}
               >
                 {t("kcode.skillDev.upload.dropzone.selectFolder")}
               </button>

@@ -90,6 +90,7 @@ const evaluationDrafts = new Map<string, PromptDraft>()
 const sources: Source[] = ["none", "tenant", "thirdParty", "personal"]
 export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, embedded }: { embedded?: { initialRunId?: string; repairSessionId?: string }; objectId: string; name: string; heading?: ReactNode; onEnvironmentChange?: (environment: EvalEnvironment | undefined) => void }) {
   const split = useEvaluationSplit()
+  const t = useT()
   const panelRef = useRef<HTMLElement>(null)
   const reportSurface = useRef<HTMLDivElement>(null)
   const downloadRequest = useRef(0)
@@ -107,7 +108,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       const contents = await prepareEvaluationReportPackage(snapshot,archivedAt ?? Date.now())
       if (request !== downloadRequest.current || window.location.href !== href) return
       dialog.show(() => <EvaluationReportDownload run={snapshot} archivedAt={archivedAt} contents={contents} close={dialog.close} />)
-    } catch { if (request === downloadRequest.current) setNotice("下载失败，请重新打开下载预览。") }
+    } catch { if (request === downloadRequest.current) setNotice(t("proto.evalUi.report.downloadFailed")) }
     finally { if (request === downloadRequest.current) setPreparingDownload(false) }
   }
   const [reportArchive, setReportArchive] = useState<Record<string, { savedAt: number; objectId: string; run: EvalRun }>>(() => { try { return JSON.parse(localStorage.getItem("lingee.eval-archives.v1") || "{}") } catch { return {} } })
@@ -131,7 +132,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       const existing = findRepairSession(objectId, run)
       const scopeChanged = !!existing && (existing.target?.runId !== run.id || (existing.target && "resultId" in existing.target ? existing.target.resultId : undefined) !== resultId)
       if (embedded?.repairSessionId && existing?.session.id === embedded.repairSessionId) {
-        if (useSync.getState().sessions.find(s => s.id === existing.session.id)?.status === "running") { setNotice("请先完成或停止当前修复分析。"); return }
+        if (useSync.getState().sessions.find(s => s.id === existing.session.id)?.status === "running") { setNotice(t("proto.evalUi.repair.busy")); return }
         if (scopeChanged) {
           registerEvaluationRepair(existing.session, draft, { objectType: target.objectType, objectId: target.objectId, runId: run.id, resultId })
           sessionService.prompt(existing.session.id, draft, useSync.getState().apply, usePrompt.getState().modelId)
@@ -140,9 +141,9 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
         }
         return
       }
-      if (existing && useSync.getState().sessions.find(s => s.id === existing.session.id)?.status === "running" && scopeChanged) { setNotice("修复会话仍在处理上一轮，请先完成或停止后继续。"); return }
-      const session = existing?.session || await createEditSession({ title: `修复 ${name} · ${run.code || run.id} · ${runTitle(run.started)}`, draft: "", projectId: target.projectId, target: target.editTarget, requireProject: true })
-      if (!session) { setNotice("对象所属项目不可用，无法打开开发对话"); return }
+      if (existing && useSync.getState().sessions.find(s => s.id === existing.session.id)?.status === "running" && scopeChanged) { setNotice(t("proto.evalUi.repair.sessionBusy")); return }
+      const session = existing?.session || await createEditSession({ title: t("proto.evalUi.repair.sessionTitle", { name, code: run.code || run.id, time: runTitle(run.started) }), draft: "", projectId: target.projectId, target: target.editTarget, requireProject: true })
+      if (!session) { setNotice(t("proto.evalUi.repair.projectUnavailable")); return }
       const needsAnalysis = !existing || scopeChanged
       registerEvaluationRepair(session, draft, { objectType: target.objectType, objectId: target.objectId, runId: run.id, resultId })
       useSync.getState().apply({ type: "session.updated", session })
@@ -154,11 +155,10 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       const query = new URLSearchParams({ [target.objectType === "skill" ? "kdskill" : "agent"]: target.objectId, returnTo })
       navigate(`/p/${session.projectId}/session/${session.id}?${query}`)
       if (needsAnalysis) sessionService.prompt(session.id, draft, useSync.getState().apply, usePrompt.getState().modelId)
-    } catch (error) { setNotice(error instanceof Error ? error.message : "打开开发对话失败，请重试") }
+    } catch (error) { setNotice(error instanceof Error ? error.message : t("proto.evalUi.repair.openFailed")) }
     finally { repairOpening.current = false; setOpeningRepair(false) }
   }
   const startingRun = useRef(false)
-  const t = useT()
   const state = useEvaluation()
   const dialog = useDialog()
   const currentCases = state.cases[objectId] || []
@@ -192,14 +192,14 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     // 会话归属已从对象恢复，避免在此覆盖运行详情导航。
   }, [conversationId])
   async function newConversation() {
-    if (unsaved) { setNotice("请先保存或取消右侧编辑。"); return }
+    if (unsaved) { setNotice(t("proto.evalUi.case.saveFirst")); return }
     const target = evaluationRepairObject(objectId)
     if (!target) return
-    const session = await sessionService.create(target.projectId, `评测 ${name}`)
+    const session = await sessionService.create(target.projectId, t("proto.evalUi.chat.sessionTitle", { name }))
     saveEvaluationConversation({ session, objectId, objectName: name, messages: [], request: "", rule: "", files: [], drafts: [], adopted: {}, lastVisited: Date.now() })
     useSync.getState().apply({ type: "session.updated", session })
     setConversation(session.id)
-    setNotice("已开启新评测会话，原会话草稿、用例和报告均已保留。", true)
+    setNotice(t("proto.evalUi.case.newConversationNotice"), true)
   }
   function setConversation(id?: string) {
     if (id && !conversationId) {
@@ -316,9 +316,9 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
   }
   function caseMeta(c: EvalCase) {
     const prior = baseline.get(c.id)
-    const change = historical ? "" : !prior ? " · 新增" : caseContentKey([prior]) !== caseContentKey([c]) ? " · 已修改" : ""
+    const change = historical ? "" : !prior ? t("proto.evalUi.case.newSuffix") : caseContentKey([prior]) !== caseContentKey([c]) ? t("proto.evalUi.case.modifiedSuffix") : ""
     const code = c.businessId || c.code
-    return <>{code && <><span className="eval-case-code">{code}</span>{" · "}</>}{turnsOf(c).length} 轮对话{change}</>
+    return <>{code && <><span className="eval-case-code">{code}</span>{" · "}</>}{t("proto.evalUi.case.turnCount", { count: turnsOf(c).length })}{change}</>
   }
   useEffect(() => {
     if (!notice.text || !notice.transient) return
@@ -345,13 +345,13 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
   )
   useEffect(() => { onEnvironmentChange?.(section === "runs" && current ? current.environment : currentEvaluationEnvironment) }, [section, current?.id, current?.environment, onEnvironmentChange])
   const result = current?.results.find((c) => c.id === resultId)
-  const locationError = historical && !historicalRun ? "该次评测记录不存在，请通过“评测报告”页签重新选择。" : !runId && (resultId || reportRequested) ? "详情链接缺少运行编号，请通过“评测报告”页签查看运行记录。"
-    : runId && !current ? "指定运行记录不存在或已不可访问，请通过“评测报告”页签查看运行记录。"
-    : resultId && !result ? "本次运行中不存在指定用例结果，请通过“评测报告”页签重新选择报告。"
+  const locationError = historical && !historicalRun ? t("proto.evalUi.location.historicalMissing") : !runId && (resultId || reportRequested) ? t("proto.evalUi.location.runIdMissing")
+    : runId && !current ? t("proto.evalUi.location.runMissing")
+    : resultId && !result ? t("proto.evalUi.location.resultMissing")
     : ""
   const selectedCases = cases.filter((c) => selected.includes(c.id))
   const selectedOutsideSearch = selectedCases.filter(c => !filteredCases.some(item => item.id === c.id)).length
-  const selectionDetails = selectedOutsideSearch ? `搜索结果外 ${selectedOutsideSearch} 条` : ""
+  const selectionDetails = selectedOutsideSearch ? t("proto.evalUi.case.selectedOutsideSearch", { count: selectedOutsideSearch }) : ""
   const savedDraft = draft ? cases.find((c) => c.id === draft.id) : undefined
   const draftChanged = !!draft && (savedDraft ? JSON.stringify(draft) !== JSON.stringify(savedDraft) : !!(draft.checks?.length || draft.name.trim() || turnsOf(draft).some(t => t.input.trim() || t.checks?.length || t.expected.trim() || t.attachments.length || t.rules.length) || draft.attachments?.length))
   const unsaved = (editorOpen && draftChanged) || importOpen
@@ -382,30 +382,30 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     if (useEvaluation.getState().runs[objectId]?.some(isActiveRun)) throw new Error(tr("models.busy"))
     if (setup.original) {
       const locked = resolveRerunModels(setup.original.models, useSync.getState().models)
-      if (!locked) throw new Error("来源报告模型未记录或已不可用，请从当前用例新建运行")
+      if (!locked) throw new Error(t("proto.evalUi.rerun.modelMissing"))
       models = locked
     }
-    if(setup.qualityOnly && setup.original){const id=recoverReviewQuality(objectId,setup.original.id);if(!id)throw Error("没有可恢复的评分，或此报告已恢复。请刷新报告列表。");setRunSetup(undefined);openView({section:"runs",runId:id});return}
+    if(setup.qualityOnly && setup.original){const id=recoverReviewQuality(objectId,setup.original.id);if(!id)throw Error(t("proto.evalUi.rerun.recoverFailed"));setRunSetup(undefined);openView({section:"runs",runId:id});return}
     const saved = useEvaluation.getState().cases[objectId] || []
     const list = setup.original ? setup.cases : setup.cases.map(item => saved.find(c => c.id === item.id))
     if (list.some(item => !item)) throw new Error(tr("models.casesChanged"))
     const target = evaluationRepairObject(objectId)
-    if (!target) throw new Error("评测对象不可用")
+    if (!target) throw new Error(t("proto.evalUi.chat.targetUnavailable"))
     if (embedded) {
       const id = startRunBatch(objectId, name, list as EvalCase[], currentEvaluationEnvironment, (configuration?.executions || [models.execution]).map(execution=>({...models,execution})), configuration?.concurrency || 1, setup.original?.id, undefined, configuration?.parameters)?.[0]
-      if (!id) throw new Error("评测启动失败，请重试。")
+      if (!id) throw new Error(t("proto.evalUi.start.failed"))
       setRunSetup(undefined)
       openView({ section: "runs", runId: id, report: true })
       return
     }
     const candidate = useEvaluationConversations.getState().items[setup.conversationSessionId || conversationId || ""]
     const existing = candidate?.objectId === objectId ? candidate : undefined
-    const session = existing?.session || await sessionService.create(target.projectId, `评测 ${name}`)
+    const session = existing?.session || await sessionService.create(target.projectId, t("proto.evalUi.chat.sessionTitle", { name }))
     const conversation = existing || { session, objectId, objectName: name, messages: [], request: "", rule: "", files: [], drafts: [], adopted: {} }
-    const scopeText = setup.original ? `报告 ${setup.original.code || setup.original.id} 保存的${tr(`models.${setup.scope}`)}` : tr(`models.${setup.scope}`)
+    const scopeText = setup.original ? t("proto.evalUi.runScope.saved", { code: setup.original.code || setup.original.id, scope: tr(`models.${setup.scope}`) }) : tr(`models.${setup.scope}`)
     const message = (role: Message["role"], text: string): Message => ({ id: crypto.randomUUID(), sessionId: session.id, role, time: { created: Date.now(), completed: Date.now() }, parts: [{ id: crypto.randomUUID(), type: "text", text }] })
     // 确认后留存操作记录，不替用户伪造聊天指令。
-    const userMessage = message("assistant", `已确认运行：${scopeText}，共 ${list.length} 条。`)
+    const userMessage = message("assistant", t("proto.evalUi.runScope.confirmed", { scope: scopeText, count: list.length }))
     const next = { ...conversation, messages: [...(useSync.getState().messages[session.id] || conversation.messages), userMessage] }
     const publish = () => {
       saveEvaluationConversation(next)
@@ -418,14 +418,14 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     if (!conversationId && chatDrafts.current.has(draftKey)) chatDrafts.current.set(objectId+":"+session.id,chatDrafts.current.get(draftKey)!)
     const id = startRunBatch(objectId, name, list as EvalCase[], currentEvaluationEnvironment, (configuration?.executions || [models.execution]).map(execution=>({...models,execution})), configuration?.concurrency || 1, setup.original?.id, session.id, configuration?.parameters)?.[0]
     if (!id) {
-      next.messages = [...next.messages, message("assistant", "本次评测未能启动，请检查运行条件后重试。")]
+      next.messages = [...next.messages, message("assistant", t("proto.evalUi.start.notStarted"))]
       publish()
       throw new Error(tr(useEvaluation.getState().error ? "models.storageFailed" : "models.startFailed"))
     }
     const run = useEvaluation.getState().runs[objectId]?.find(r => r.id === id)
     next.runId = undefined
     next.reportContext = [id]
-    next.messages = [...next.messages, message("assistant", `已开始评测，共 ${list.length} 条用例，报告 ${run?.code || id}。可在右侧查看运行进度和评测结果。`)]
+    next.messages = [...next.messages, message("assistant", t("proto.evalUi.start.started", { count: list.length, code: run?.code || id }))]
     publish()
     setRunSetup(undefined)
     setRunPage(1)
@@ -443,12 +443,12 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     rerun(current, ids.length ? ids : current.results.map(c => c.id), ids.length ? "unsuccessful" : "rerunAll")
   }, [current?.id, searchParams.get("action")])
   function removeCases(ids: string[]) {
-    dialog.show(() => <ConfirmDialog title={ids.length > 1 ? `删除所选 ${ids.length} 条用例？` : "删除这条用例？"}
-      description="删除后无法恢复，已有运行记录和报告保留" cancelText="取消" confirmText="删除" variant="danger"
+    dialog.show(() => <ConfirmDialog title={ids.length > 1 ? t("proto.evalUi.case.deleteSelected", { count: ids.length }) : t("proto.evalUi.case.deleteOne")}
+      description={t("proto.evalUi.case.deleteDescription")} cancelText={t("proto.eval.cancel")} confirmText={t("proto.eval.delete")} variant="danger"
       onConfirm={() => {
-        if (!saveCases(objectId, (useEvaluation.getState().cases[objectId] || []).filter(item => !ids.includes(item.id)))) { setNotice("删除失败，请重试"); return }
+        if (!saveCases(objectId, (useEvaluation.getState().cases[objectId] || []).filter(item => !ids.includes(item.id)))) { setNotice(t("proto.evalUi.case.deleteFailed")); return }
         setSelected(current => current.filter(id => !ids.includes(id)))
-        setNotice(`已删除 ${ids.length} 条用例`, true)
+        setNotice(t("proto.evalUi.case.deleted", { count: ids.length }), true)
       }} />)
   }
   function samples() {
@@ -485,7 +485,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       }] },
     }))
     if (!saveCases(objectId, [...cases, sample, ...next.filter(c => c.outcome !== "blocked"), { ...structuredClone(next[0]), id: crypto.randomUUID(), name: "判定服务超时（业务执行成功）", demoJudgingFailure: "timeout", demoJudgingDelayMs: 3000 }, ...failures, ...clarificationFailures])) return
-    setNotice("已添加 9 条示例用例", true)
+    setNotice(t("proto.evalUi.samples.added"), true)
   }
   async function exportDiagnostic(run: EvalRun) {
     if (isActiveRun(run)) return
@@ -493,13 +493,13 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       const {default: JSZip} = await import("jszip")
       const zip = new JSZip()
       zip.file("diagnostic.json", JSON.stringify({code:run.code,status:run.status,startedAt:run.started,endedAt:run.ended,concurrency:run.concurrency,models:run.models,source:"prototype",engineLogsAvailable:false}, null, 2))
-      zip.file("summary.md", `# 评测诊断\n\n报告 ${run.code}，状态 ${run.status}。原型仅保存本地模拟执行记录。`)
+      zip.file("summary.md", t("proto.evalUi.diagnostic.summary", { code: run.code ?? "", status: run.status }))
       zip.file("timeline.jsonl", run.results.map(item => JSON.stringify({caseId:item.id,code:item.code,status:item.status,timing:item.timing})).join("\n"))
       const url = URL.createObjectURL(await zip.generateAsync({type:"blob"}))
       const a = document.createElement("a"); a.href=url; a.download=`evaluation-diagnostic-${run.code || run.id}.zip`; a.click()
       setTimeout(()=>URL.revokeObjectURL(url),1000)
-      setNotice("诊断日志已导出。",true)
-    } catch { setNotice("诊断日志导出失败，请重试。") }
+      setNotice(t("proto.evalUi.report.diagnosticExported"),true)
+    } catch { setNotice(t("proto.evalUi.report.diagnosticFailed")) }
   }
   function exportReport(run: EvalRun) {
     if (isActiveRun(run)) return
@@ -507,9 +507,9 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     const url = URL.createObjectURL(new Blob([content], { type: "text/html;charset=utf-8" }))
     const a = document.createElement("a")
     a.href = url
-    a.download = `${run.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_")}-评测报告-${run.code || runFileTime(run.started)}.html`
+    a.download = t("proto.evalUi.report.htmlFilename", { name: run.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_"), code: run.code || runFileTime(run.started) })
     a.click()
-    setNotice("报告已下载。", true)
+    setNotice(t("proto.evalUi.report.downloaded"), true)
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   const status = (value: string) => (
@@ -523,16 +523,16 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
   }
   function rerunItems(run: EvalRun) {
     const unsuccessful = unsuccessfulRunResults(run)
-    const unavailable = busy ? "已有评测正在运行，请结束后重试。" : !resolveRerunModels(run.models,useSync.getState().models) ? "来源报告模型未记录或已不可用，请从当前用例新建运行。" : undefined
+    const unavailable = busy ? t("proto.evalUi.rerun.busy") : !resolveRerunModels(run.models,useSync.getState().models) ? t("proto.evalUi.rerun.modelMissing") : undefined
     return <>
         {unavailable && <div className="eval-rerun-unavailable" role="presentation">{unavailable}</div>}
-        {!run.stopRequestedAt && run.results.some(r=>r.demoQualityFailure && r.reviewTrace && r.quality?.state==="评分未完成") && <HelpTooltip.Root delayDuration={150}><HelpTooltip.Trigger asChild><DropdownMenu.Item disabled={!!unavailable} aria-description={unavailable} onSelect={()=>{configureRun(runCases(run),"all",run);setRunSetup(previous=>previous?{...previous,qualityOnly:true,cases:previous.cases.filter(c=>run.results.some(r=>r.id===c.id && r.quality?.state==="评分未完成"))}:previous)}}><DropdownMenu.ItemLabel>使用原证据恢复评分</DropdownMenu.ItemLabel><Icon name="help" size="small" containerClass="eval-rejudge-help-icon" /></DropdownMenu.Item></HelpTooltip.Trigger><HelpTooltip.Portal container={fullscreen ? reportSurface.current : undefined}><HelpTooltip.Content className="eval-action-help eval-rejudge-help" side="top" sideOffset={6}>沿用原报告的执行证据和评分标准，补评评分未完成且证据足够的用例。不会重新执行用例。</HelpTooltip.Content></HelpTooltip.Portal></HelpTooltip.Root>}
-        <DropdownMenu.Item disabled={!!unavailable} aria-description={unavailable} onSelect={() => requestRerun(run)}><DropdownMenu.ItemLabel>重新运行全部（{run.results.length}）</DropdownMenu.ItemLabel></DropdownMenu.Item>
-        <DropdownMenu.Item disabled={!!unavailable || !unsuccessful.length} aria-description={unavailable} onSelect={() => requestRerun(run, true)}><DropdownMenu.ItemLabel>重跑未通过或未评分用例（{unsuccessful.length}）</DropdownMenu.ItemLabel></DropdownMenu.Item>
+        {!run.stopRequestedAt && run.results.some(r=>r.demoQualityFailure && r.reviewTrace && r.quality?.state==="评分未完成") && <HelpTooltip.Root delayDuration={150}><HelpTooltip.Trigger asChild><DropdownMenu.Item disabled={!!unavailable} aria-description={unavailable} onSelect={()=>{configureRun(runCases(run),"all",run);setRunSetup(previous=>previous?{...previous,qualityOnly:true,cases:previous.cases.filter(c=>run.results.some(r=>r.id===c.id && r.quality?.state==="评分未完成"))}:previous)}}><DropdownMenu.ItemLabel>{t("proto.evalUi.rerun.recoverQuality")}</DropdownMenu.ItemLabel><Icon name="help" size="small" containerClass="eval-rejudge-help-icon" /></DropdownMenu.Item></HelpTooltip.Trigger><HelpTooltip.Portal container={fullscreen ? reportSurface.current : undefined}><HelpTooltip.Content className="eval-action-help eval-rejudge-help" side="top" sideOffset={6}>{t("proto.evalUi.rerun.recoverQualityHelp")}</HelpTooltip.Content></HelpTooltip.Portal></HelpTooltip.Root>}
+        <DropdownMenu.Item disabled={!!unavailable} aria-description={unavailable} onSelect={() => requestRerun(run)}><DropdownMenu.ItemLabel>{t("proto.evalUi.rerun.all", { count: run.results.length })}</DropdownMenu.ItemLabel></DropdownMenu.Item>
+        <DropdownMenu.Item disabled={!!unavailable || !unsuccessful.length} aria-description={unavailable} onSelect={() => requestRerun(run, true)}><DropdownMenu.ItemLabel>{t("proto.evalUi.rerun.failed", { count: unsuccessful.length })}</DropdownMenu.ItemLabel></DropdownMenu.Item>
     </>
   }
   function rerunMenu(run: EvalRun, primary = false, outlined = false) {
-    const label = <>重新运行 <Icon name="chevron-down" size="small" /></>
+    const label = <>{t("proto.evalUi.rerun.label")} <Icon name="chevron-down" size="small" /></>
     return <DropdownMenu placement="bottom-end" gutter={0}>
       <DropdownMenu.Trigger asChild>
         <Button variant={primary ? "primary" : "secondary"} size="large" className="eval-menu-trigger eval-report-rerun" disabled={busy}>{label}</Button>
@@ -545,19 +545,19 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
   function repairAction(run: EvalRun, variant: "ghost" | "secondary") {
     if (repairDisabledReason(objectId, run, !!evaluationRepairObject(objectId))) return null
     const issues=repairableResults(run)
-    if(issues.length>1) return <DropdownMenu placement="bottom-end"><DropdownMenu.Trigger asChild><Button variant={variant} disabled={openingRepair}>{variant === "ghost" ? "修复" : "分析并修复"}</Button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content>
-      <DropdownMenu.Item onSelect={()=>void repair(run)}>全部问题（{issues.length}）</DropdownMenu.Item>
+    if(issues.length>1) return <DropdownMenu placement="bottom-end"><DropdownMenu.Trigger asChild><Button variant={variant} disabled={openingRepair}>{variant === "ghost" ? t("proto.evalUi.repair.fix") : t("proto.evalUi.repair.analyze")}</Button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content>
+      <DropdownMenu.Item onSelect={()=>void repair(run)}>{t("proto.evalUi.repair.all", { count: issues.length })}</DropdownMenu.Item>
       {issues.map(c=><DropdownMenu.Item key={c.id} onSelect={()=>void repair(run,c.id)}>{c.code} · {c.name}</DropdownMenu.Item>)}
     </DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu>
-    return <Tooltip value={openingRepair ? "正在打开开发会话" : "先分析问题与修复方案，确认后修改原对象，再手动复测"}>
-      <Button variant={variant} className="eval-repair-action" disabled={openingRepair} onClick={() => void repair(run)}>{variant === "ghost" ? "修复" : "分析并修复"}</Button>
+    return <Tooltip value={openingRepair ? t("proto.evalUi.repair.opening") : t("proto.evalUi.repair.help")}>
+      <Button variant={variant} className="eval-repair-action" disabled={openingRepair} onClick={() => void repair(run)}>{variant === "ghost" ? t("proto.evalUi.repair.fix") : t("proto.evalUi.repair.analyze")}</Button>
     </Tooltip>
   }
   function deleteReport(run: EvalRun) {
     setReportDeleteError(undefined)
-    dialog.show(() => <ConfirmDialog title="删除报告？" description={`确认删除 ${run.code}？删除后无法恢复，已归档或下载的报告保留。`} confirmText="确认删除" cancelText="取消" variant="danger" onConfirm={() => {
+    dialog.show(() => <ConfirmDialog title={t("proto.evalUi.report.deleteTitle")} description={t("proto.evalUi.report.deleteDescription", { code: run.code ?? "" })} confirmText={t("proto.evalUi.report.deleteConfirm")} cancelText={t("proto.eval.cancel")} variant="danger" onConfirm={() => {
       try { removeEvaluationReport(objectId, run.id); if (current?.id === run.id) openView({section:"reports"}) }
-      catch (error) { setReportDeleteError({runId:run.id,message:error instanceof Error ? error.message : "删除失败"}) }
+      catch (error) { setReportDeleteError({runId:run.id,message:error instanceof Error ? error.message : t("proto.evalUi.report.deleteFailed")}) }
     }} />)
   }
   function archiveReport(run: EvalRun) {
@@ -565,35 +565,35 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     try {
       localStorage.setItem("lingee.eval-archives.v1", JSON.stringify(next))
       setReportArchive(next)
-    } catch { setNotice("归档失败，请检查浏览器存储。") }
+    } catch { setNotice(t("proto.evalUi.report.archiveFailed")) }
   }
   const currentActions = current && (
     <div className="eval-actions eval-current-actions eval-report-actions">
-      {retestReturn && <Button variant="secondary" onClick={() => {restoreRetestFocus.current=true;openView({section:"runs",runId:retestReturn.id,report:true})}}>返回本次复测</Button>}
-      {isActiveRun(current) ? <Button variant="secondary" disabled={["stopping","stop_unconfirmed"].includes(current.status)} onClick={() => requestCancelRun(objectId,current.id)}>结束本次评测</Button> : <>
+      {retestReturn && <Button variant="secondary" onClick={() => {restoreRetestFocus.current=true;openView({section:"runs",runId:retestReturn.id,report:true})}}>{t("proto.evalUi.report.backToRetest")}</Button>}
+      {isActiveRun(current) ? <Button variant="secondary" disabled={["stopping","stop_unconfirmed"].includes(current.status)} onClick={() => requestCancelRun(objectId,current.id)}>{t("proto.evalUi.report.stopRun")}</Button> : <>
         <div className="eval-archive-action">
-          <EvaluationActionWithHelp primary container={fullscreen ? reportSurface.current : undefined} title="归档报告有什么用？" contents="将本次报告与用例、评分标准、执行证据、附件和产物一并保存到项目的 evals/ 目录。" sharing="手动提交并推送归档文件后，团队成员拉取项目即可查看。"><Button variant="primary" size="large" className="eval-report-archive" onClick={() => archiveReport(current)}><Icon name="archive" size="small" />归档报告</Button></EvaluationActionWithHelp>
-          <div className="eval-archive-feedback">{reportArchive[current.id] && <span className="eval-archive-status" role="status"><Icon name="circle-check" size="small" />报告已归档</span>}</div>
+          <EvaluationActionWithHelp primary container={fullscreen ? reportSurface.current : undefined} title={t("proto.evalUi.report.archiveHelpTitle")} contents={t("proto.evalUi.report.archiveHelpContents")} sharing={t("proto.evalUi.report.archiveHelpSharing")}><Button variant="primary" size="large" className="eval-report-archive" onClick={() => archiveReport(current)}><Icon name="archive" size="small" />{t("proto.evalUi.report.archive")}</Button></EvaluationActionWithHelp>
+          <div className="eval-archive-feedback">{reportArchive[current.id] && <span className="eval-archive-status" role="status"><Icon name="circle-check" size="small" />{t("proto.evalUi.report.archived")}</span>}</div>
         </div>
         {rerunMenu(current)}
         {repairAction(current, "secondary")}
       </>}
-      {current.awaitingContinueAt && <Button variant="primary" onClick={() => continueRun(objectId,current.id)}>继续评测</Button>}
+      {current.awaitingContinueAt && <Button variant="primary" onClick={() => continueRun(objectId,current.id)}>{t("proto.evalUi.report.continueRun")}</Button>}
       <DropdownMenu placement="bottom-end" gutter={0}>
-        <DropdownMenu.Trigger className="eval-menu-trigger eval-report-detail-more">更多 <Icon name="chevron-down" size="small" /></DropdownMenu.Trigger>
+        <DropdownMenu.Trigger className="eval-menu-trigger eval-report-detail-more">{t("proto.evalUi.more")} <Icon name="chevron-down" size="small" /></DropdownMenu.Trigger>
         <DropdownMenu.Portal container={fullscreen ? reportSurface.current : undefined}><DropdownMenu.Content className="eval-report-more-menu eval-scrollbars">
-          <DropdownMenu.Item onSelect={() => viewRunCases(current.id,"report")}>查看用例</DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => viewRunCases(current.id,"report")}>{t("proto.evalUi.report.viewCases")}</DropdownMenu.Item>
           <DropdownMenu.Sub>
-            <DropdownMenu.SubTrigger disabled={isActiveRun(current)}>下载报告 <Icon name="chevron-right" size="small" /></DropdownMenu.SubTrigger>
+            <DropdownMenu.SubTrigger disabled={isActiveRun(current)}>{t("proto.evalUi.report.download")} <Icon name="chevron-right" size="small" /></DropdownMenu.SubTrigger>
             <DropdownMenu.Portal container={fullscreen ? reportSurface.current : undefined}><DropdownMenu.SubContent className="eval-report-more-menu eval-scrollbars">
-              <DropdownMenu.Item onSelect={() => exportReport(current)}>下载 HTML</DropdownMenu.Item>
-              <DropdownMenu.Item disabled={preparingDownload} onSelect={() => void previewReportZip(current)}>下载完整 ZIP</DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={() => exportReport(current)}>{t("proto.evalUi.report.downloadHtml")}</DropdownMenu.Item>
+              <DropdownMenu.Item disabled={preparingDownload} onSelect={() => void previewReportZip(current)}>{t("proto.evalUi.report.downloadZip")}</DropdownMenu.Item>
             </DropdownMenu.SubContent></DropdownMenu.Portal>
           </DropdownMenu.Sub>
-          <DropdownMenu.Item onSelect={() => void exportDiagnostic(current)}>导出诊断日志</DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => void exportDiagnostic(current)}>{t("proto.evalUi.report.exportDiagnostic")}</DropdownMenu.Item>
         </DropdownMenu.Content></DropdownMenu.Portal>
       </DropdownMenu>
-      {document.fullscreenEnabled && <Button variant="ghost" className="eval-report-fullscreen-toggle" aria-label={fullscreen ? "退出全屏" : "全屏"} title={fullscreen ? "退出全屏" : "全屏"} onClick={() => { void (fullscreen ? document.exitFullscreen() : reportSurface.current?.requestFullscreen()) }}><Icon name={fullscreen ? "fullscreen-exit" : "fullscreen-enter"} size="small" className="eval-fullscreen-icon" /></Button>}
+      {document.fullscreenEnabled && <Button variant="ghost" className="eval-report-fullscreen-toggle" aria-label={fullscreen ? t("proto.evalUi.report.exitFullscreen") : t("proto.evalUi.report.fullscreen")} title={fullscreen ? t("proto.evalUi.report.exitFullscreen") : t("proto.evalUi.report.fullscreen")} onClick={() => { void (fullscreen ? document.exitFullscreen() : reportSurface.current?.requestFullscreen()) }}><Icon name={fullscreen ? "fullscreen-exit" : "fullscreen-enter"} size="small" className="eval-fullscreen-icon" /></Button>}
     </div>
   )
 
@@ -613,11 +613,11 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
           configureRun(scope ? saved.filter(c => scope.includes(c.id)) : saved, scope ? "selected" : "all", undefined, 0, sessionId)
         }} onViewRun={run => openView({ section: "runs", runId: run.id, report: !isActiveRun(run) })} />}
     {chatOpen && <EvaluationSplitter {...split.splitter} />}
-    <section ref={panelRef} className="eval-panel eval-build-panel eval-scrollbars report-grade-theme" data-view={section} data-importing={importOpen || undefined} aria-label="评测工作区">
-      {activeRun && !current && <div className="eval-context-strip" role="status">{activeRun.code} 正在运行 <Button variant="ghost" onClick={() => openView({ section: "runs", runId: activeRun.id, report: true })}>查看进度</Button></div>}
+    <section ref={panelRef} className="eval-panel eval-build-panel eval-scrollbars report-grade-theme" data-view={section} data-importing={importOpen || undefined} aria-label={t("proto.evalUi.workspace")}>
+      {activeRun && !current && <div className="eval-context-strip" role="status">{t("proto.evalUi.run.running", { code: activeRun.code ?? "" })} <Button variant="ghost" onClick={() => openView({ section: "runs", runId: activeRun.id, report: true })}>{t("proto.evalUi.run.viewProgress")}</Button></div>}
 <div className="eval-list-chrome" data-pinned={!current && !editorOpen && !importOpen || undefined}>      {!embedded && !current && <header className="eval-panel-header"><SessionToggleButton collapsed={!chatOpen} onToggle={() => setChatPreference(!chatOpen)} />{heading || <span>{name}</span>}</header>}<div className="eval-list-chrome-content">      {!embedded && !current && !editorOpen && <div className="eval-tabs">
-        <SegmentedControl className="dev-page-tabs" aria-label="评测页签" value={section}
-          items={[{value:"cases",label:`评测用例 (${currentCases.length})`,disabled:editorOpen},{value:"runs",label:`评测报告 (${runs.length})`,disabled:editorOpen}]}
+        <SegmentedControl className="dev-page-tabs" aria-label={t("proto.evalUi.tabs.aria")} value={section}
+          items={[{value:"cases",label:t("proto.evalUi.tabs.cases",{count:currentCases.length}),disabled:editorOpen},{value:"runs",label:t("proto.evalUi.tabs.reports",{count:runs.length}),disabled:editorOpen}]}
           onChange={value => {
             setImportOpen(false)
             if (value === "cases") { setCaseSearch(""); setCasePage(1) }
@@ -625,12 +625,12 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
           }} />
       </div>}
 {!editorOpen && !importOpen && !current && !historical && section === "cases" && <>              <div className="eval-case-controls" data-current={!historical || undefined}>
-              {!!cases.length && !historical && <input className="eval-case-search" type="search" aria-label="搜索用例名称或ID" placeholder="搜索用例名称或ID" value={caseSearch} onChange={e => { setCaseSearch(e.target.value); setCasePage(1); setSelected([]) }} />}
+              {!!cases.length && !historical && <input className="eval-case-search" type="search" aria-label={t("proto.evalUi.case.searchAria")} placeholder={t("proto.evalUi.case.search")} value={caseSearch} onChange={e => { setCaseSearch(e.target.value); setCasePage(1); setSelected([]) }} />}
               {!!cases.length && !historical && <div className="eval-toolbar eval-case-toolbar">
                 <div className="eval-actions eval-case-toolbar-actions">
-                  <EvaluationActionWithHelp title="导入的用例保存在哪里？" contents="确认导入后，用例、附件和样本会保存到项目根目录的 evals/。" sharing="通过 Git 提交并推送后，团队成员拉取项目即可使用。"><Button variant="secondary" size="large" className="eval-case-import-button" aria-label="导入用例" onClick={() => setImportOpen(true)}><svg className="eval-case-action-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-1M10 3v10.5m-3-3 3 3 3-3" /></svg>导入</Button></EvaluationActionWithHelp>
+                  <EvaluationActionWithHelp title={t("proto.evalUi.case.importHelpTitle")} contents={t("proto.evalUi.case.importHelpContents")} sharing={t("proto.evalUi.case.importHelpSharing")}><Button variant="secondary" size="large" className="eval-case-import-button" aria-label={t("proto.evalUi.case.importAria")} onClick={() => setImportOpen(true)}><svg className="eval-case-action-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-1M10 3v10.5m-3-3 3 3 3-3" /></svg>{t("proto.evalUi.case.import")}</Button></EvaluationActionWithHelp>
                   <Button variant="primary" size="large" className="eval-case-run-button" disabled={busy || !selectedCases.length} onClick={() => configureRun(selectedCases, "selected")}>
-                    <svg className="eval-case-action-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.6" /><path d="M8 6.8a.8.8 0 0 1 1.24-.67l4.3 3.2a.84.84 0 0 1 0 1.34l-4.3 3.2A.8.8 0 0 1 8 13.2z" /></svg>运行{selectedCases.length ? `（${selectedCases.length}）` : ""}
+                    <svg className="eval-case-action-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.6" /><path d="M8 6.8a.8.8 0 0 1 1.24-.67l4.3 3.2a.84.84 0 0 1 0 1.34l-4.3 3.2A.8.8 0 0 1 8 13.2z" /></svg>{t("proto.evalUi.case.run")}{selectedCases.length ? t("proto.evalUi.countParen",{count:selectedCases.length}) : ""}
                   </Button>
                 </div>
               </div>}
@@ -645,12 +645,12 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                       checked={!!filteredCases.length && filteredCases.every(c => selected.includes(c.id))}
                       onChange={(e) => setSelected(e.target.checked ? filteredCases.map(c => c.id) : [])}
                     />
-                    {caseSearch ? `筛选结果（${filteredCases.length}）` : tr("selectAll")}
+                    {caseSearch ? t("proto.evalUi.case.filtered",{count:filteredCases.length}) : tr("selectAll")}
                   </label>
 
-                  {!!selectedCases.length && <><span aria-live="polite">已选 {selectedCases.length} 条</span><Button variant="ghost" onClick={() => setSelected([])}>取消选择</Button></>}
+                  {!!selectedCases.length && <><span aria-live="polite">{t("proto.evalUi.case.selected",{count:selectedCases.length})}</span><Button variant="ghost" onClick={() => setSelected([])}>{t("proto.evalUi.case.clearSelection")}</Button></>}
                   {!!selectedCases.length && <div className="eval-selection-actions">
-                    <Button variant="ghost" className="eval-danger-action" onClick={() => removeCases(selectedCases.map(c => c.id))}>删除</Button>
+                    <Button variant="ghost" className="eval-danger-action" onClick={() => removeCases(selectedCases.map(c => c.id))}>{t("proto.eval.delete")}</Button>
                     <Button variant="ghost" disabled={busy || exportingCases} onClick={async () => {
                       if (exportingCases) return
                       setExportingCases(true)
@@ -660,44 +660,44 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                         const url = URL.createObjectURL(blob)
                         const link = document.createElement("a")
                         link.href=url
-                        link.download=evaluationCaseExportFilename("灵基Build",name,objectId.split(":").slice(1).join(":"),blob.type === "application/zip" ? "zip" : "xlsx")
+                        link.download=evaluationCaseExportFilename(t("proto.evalUi.case.exportProduct"),name,objectId.split(":").slice(1).join(":"),blob.type === "application/zip" ? "zip" : "xlsx")
                         link.click()
                         setTimeout(() => URL.revokeObjectURL(url),1000)
-                      } catch (error) { setNotice(error instanceof Error ? error.message : "用例导出失败") }
+                      } catch (error) { setNotice(error instanceof Error ? error.message : t("proto.evalUi.case.exportFailed")) }
                       finally { setExportingCases(false) }
-                    }}>导出</Button>
+                    }}>{t("proto.evalUi.case.export")}</Button>
                   </div>}
                   </div>
               </>}
-</>}{!editorOpen && !importOpen && !current && !historical && section === "runs" && <>              <div className="eval-date-filter" role="group" aria-label="运行记录筛选">
-                <EvaluationSelect id="eval-run-status" title="按运行状态筛选" label="运行状态" value={runStatusFilter}
+</>}{!editorOpen && !importOpen && !current && !historical && section === "runs" && <>              <div className="eval-date-filter" role="group" aria-label={t("proto.evalUi.run.filters")}>
+                <EvaluationSelect id="eval-run-status" title={t("proto.evalUi.run.statusFilterTitle")} label={t("proto.evalUi.run.status")} value={runStatusFilter}
                   onChange={value => { setRunStatusFilter(value); setRunPage(1) }}
                   options={[
-                    { value: "all", label: "全部状态" },
-                    { value: "active", label: "进行中" },
-                    { value: "needs_attention", label: "待处理" },
-                    { value: "ended", label: "已结束" },
+                    { value: "all", label: t("proto.evalUi.run.allStatus") },
+                    { value: "active", label: t("proto.evalUi.run.active") },
+                    { value: "needs_attention", label: t("proto.evalUi.run.needsAttention") },
+                    { value: "ended", label: t("proto.evalUi.run.ended") },
                   ]} />
-                <EvaluationSelect id="eval-run-range" title="按运行开始时间筛选" label="运行开始时间" value={runRangePreset} onChange={applyRunRange} options={[
-                  { value: "all", label: "全部时间" }, { value: "today", label: "今天" }, { value: "yesterday", label: "昨天" },
-                  { value: "7", label: "最近 7 天" }, { value: "30", label: "最近 30 天" }, { value: "custom", label: "自定义" },
+                <EvaluationSelect id="eval-run-range" title={t("proto.evalUi.run.rangeTitle")} label={t("proto.evalUi.run.range")} value={runRangePreset} onChange={applyRunRange} options={[
+                  { value: "all", label: t("proto.evalUi.run.allTime") }, { value: "today", label: t("proto.evalUi.run.today") }, { value: "yesterday", label: t("proto.evalUi.run.yesterday") },
+                  { value: "7", label: t("proto.evalUi.run.last7") }, { value: "30", label: t("proto.evalUi.run.last30") }, { value: "custom", label: t("proto.evalUi.run.custom") },
                 ]} />
                 {runRangePreset === "custom" ? <div className="eval-custom-date-range">
-                <DatePicker label="开始日期" value={runStartDate} max={runEndDate || undefined} onChange={value => { setRunStartDate(value); setRunPage(1) }} />
-                <span className="eval-muted">至</span>
-                <DatePicker label="结束日期" value={runEndDate} min={runStartDate || undefined} onChange={value => { setRunEndDate(value); setRunPage(1) }} />
-                <Button variant="ghost" onClick={() => applyRunRange("all")}>清除筛选</Button>
-                </div> : runRangePreset !== "all" && <span className="eval-muted">{runStartDate} 至 {runEndDate}</span>}
-                <IconButton icon="refresh" variant="ghost" className="eval-report-refresh" title="刷新报告列表" aria-label="刷新报告列表" disabled={refreshingReports} aria-busy={refreshingReports} onClick={() => void refreshReports()} />
+                <DatePicker label={t("proto.evalUi.run.startDate")} value={runStartDate} max={runEndDate || undefined} onChange={value => { setRunStartDate(value); setRunPage(1) }} />
+                <span className="eval-muted">{t("proto.evalUi.run.rangeSeparator")}</span>
+                <DatePicker label={t("proto.evalUi.run.endDate")} value={runEndDate} min={runStartDate || undefined} onChange={value => { setRunEndDate(value); setRunPage(1) }} />
+                <Button variant="ghost" onClick={() => applyRunRange("all")}>{t("proto.evalUi.run.clearFilter")}</Button>
+                </div> : runRangePreset !== "all" && <span className="eval-muted">{runStartDate} {t("proto.evalUi.run.rangeSeparator")} {runEndDate}</span>}
+                <IconButton icon="refresh" variant="ghost" className="eval-report-refresh" title={t("proto.evalUi.run.refresh")} aria-label={t("proto.evalUi.run.refresh")} disabled={refreshingReports} aria-busy={refreshingReports} onClick={() => void refreshReports()} />
               </div>
-              {invalidRunRange && <p id="eval-date-error" className="eval-field-error" role="alert">开始日期不能晚于结束日期</p>}
+              {invalidRunRange && <p id="eval-date-error" className="eval-field-error" role="alert">{t("proto.evalUi.run.invalidRange")}</p>}
 </>}</div></div>
       {runSetup && <RunEvaluationDialog objectId={objectId} cases={runSetup.cases} sourceRun={runSetup.original} qualityOnly={runSetup.qualityOnly} name={name} count={runSetup.cases.length} totalCaseCount={currentCases.length} scope={tr(`models.${runSetup.scope}`)}
-        breakdown={runSetup.original && runSetup.scope === "unsuccessful" ? `未通过或未评分 ${runSetup.cases.length} 条（按八维质量结论筛选）` : undefined}
-        version={runSetup.original ? `${runSetup.original.code || runTitle(runSetup.original.started)}` : "当前用例"}
+        breakdown={runSetup.original && runSetup.scope === "unsuccessful" ? t("proto.evalUi.start.breakdown", { count: runSetup.cases.length }) : undefined}
+        version={runSetup.original ? `${runSetup.original.code || runTitle(runSetup.original.started)}` : t("proto.evalUi.start.currentCases")}
         originalModels={runSetup.original?.models} initial={runSetup.initial} defaults={runSetup.defaults} rerun={!!runSetup.original} missingCount={runSetup.missingCount}
         onClose={() => setRunSetup(undefined)} onStart={begin} />}
-      <ControlledConfirmDialog open={blocker.state === "blocked"} title="放弃本次修改？" description="离开后，本次未保存的用例修改将被丢弃" confirmText="放弃并离开" cancelText="继续编辑" variant="danger"
+      <ControlledConfirmDialog open={blocker.state === "blocked"} title={t("proto.evalUi.case.discardTitle")} description={t("proto.evalUi.case.discardBlockedDescription")} confirmText={t("proto.evalUi.case.discardLeave")} cancelText={t("proto.evalUi.case.continueEditing")} variant="danger"
         onConfirm={() => { if (blocker.state === "blocked") { setDraft(undefined); setImportOpen(false); blocker.proceed() } }}
         onClose={() => { if (blocker.state === "blocked") blocker.reset() }} />
       <style>{reportGradeStyle}</style><div className="eval-page-content">
@@ -710,7 +710,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       ) : editorOpen && draft && section === "cases" ? (
         <CaseEditor draft={draft} update={setDraft} editing={!!savedDraft} cancel={() => {
           if (!draftChanged) { setDraft(undefined); return }
-          dialog.show(() => <ConfirmDialog title="放弃本次修改？" description="本次未保存的用例修改将被丢弃" cancelText="继续编辑" confirmText="放弃修改" variant="danger" onConfirm={() => setDraft(undefined)} />)
+          dialog.show(() => <ConfirmDialog title={t("proto.evalUi.case.discardTitle")} description={t("proto.evalUi.case.discardDescription")} cancelText={t("proto.evalUi.case.continueEditing")} confirmText={t("proto.evalUi.case.discard")} variant="danger" onConfirm={() => setDraft(undefined)} />)
         }} save={value => {
           if (!saveCases(objectId, savedDraft ? cases.map(c => c.id === value.id ? value : c) : [...cases, value])) return
           setDraft(undefined); setNotice(tr("saved"), true)
@@ -726,8 +726,8 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                   openView(origin === "report" || origin === "run"
                     ? { section: "reports", runId: historicalRun.id, report: origin === "report" }
                     : { section: "reports" })
-                }}><Icon name="arrow-left" size="small" />{searchParams.get("caseFrom") === "list" ? "返回报告列表" : "返回报告详情"}</Button>
-                <h3>本次评测用例 <span className="eval-case-history-code">{historicalRun.code}</span></h3>
+                }}><Icon name="arrow-left" size="small" />{searchParams.get("caseFrom") === "list" ? t("proto.evalUi.report.backToList") : t("proto.evalUi.report.backToDetail")}</Button>
+                <h3>{t("proto.evalUi.case.historyTitle")} <span className="eval-case-history-code">{historicalRun.code}</span></h3>
               </header>}
 
               {filteredCases.length ? (
@@ -746,7 +746,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                         <button type="button" className="eval-list-name eval-title eval-case-toggle" aria-expanded={expandedCases.includes(c.id)} aria-controls={`case-content-${c.id}`} onClick={e => { if (e.detail > 0 && hasSelectedText(e.currentTarget)) return; setExpandedCases(ids => ids.includes(c.id) ? ids.filter(id => id !== c.id) : [...ids, c.id]) }}><Icon name="chevron-down-16" size="small" /><span className="eval-case-name" title={c.name}>{c.name}</span></button>
                         <div className="eval-current-meta eval-muted">{caseMeta(c)}</div>
                       </div>
-                      {!historical && <div className="eval-case-row-actions"><Tooltip value="编辑"><IconButton variant="ghost" size="large" iconSize="small" className="eval-neutral-icon-action" icon="pencil" aria-label="编辑" onClick={() => setDraft(draft?.id === c.id ? draft : structuredClone(c))} /></Tooltip><Tooltip value="删除"><IconButton variant="ghost" size="large" iconSize="small" className="eval-neutral-icon-action" icon="delete" aria-label="删除" onClick={() => removeCases([c.id])} /></Tooltip></div>}
+                      {!historical && <div className="eval-case-row-actions"><Tooltip value={t("proto.eval.edit")}><IconButton variant="ghost" size="large" iconSize="small" className="eval-neutral-icon-action" icon="pencil" aria-label={t("proto.eval.edit")} onClick={() => setDraft(draft?.id === c.id ? draft : structuredClone(c))} /></Tooltip><Tooltip value={t("proto.eval.delete")}><IconButton variant="ghost" size="large" iconSize="small" className="eval-neutral-icon-action" icon="delete" aria-label={t("proto.eval.delete")} onClick={() => removeCases([c.id])} /></Tooltip></div>}
                     </div>
                     {expandedCases.includes(c.id) && <div id={`case-content-${c.id}`} className="eval-history-content"><CaseDetail value={c} embedded history={historicalRun ? buildReportData(historicalRun).cases[historicalRun.results.findIndex(item => item.id === c.id)] : undefined} /></div>}
                     </div>
@@ -755,36 +755,36 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
               ) : (
                 <div className="eval-empty">
                   {!cases.length && !historical ? <>
-                    <Empty description="" />
-                    <p className="eval-empty-description">在左侧对话中描述具体要求，AI 会帮你生成评测用例；也可以导入已有用例。</p>
+                    <Empty description={t("proto.eval.emptyCases")} />
+                    <p className="eval-empty-description">{t("proto.evalUi.case.emptyHint")}</p>
                     <div className="eval-actions eval-empty-actions">
-                      <EvaluationActionWithHelp title="导入的用例保存在哪里？" contents="确认导入后，用例、附件和样本会保存到项目根目录的 evals/。" sharing="通过 Git 提交并推送后，团队成员拉取项目即可使用。"><Button variant="secondary" size="large" className="eval-case-import-button" aria-label="导入用例" onClick={() => setImportOpen(true)}><svg className="eval-case-action-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-1M10 3v10.5m-3-3 3 3 3-3" /></svg>导入</Button></EvaluationActionWithHelp>
+                      <EvaluationActionWithHelp title={t("proto.evalUi.case.importHelpTitle")} contents={t("proto.evalUi.case.importHelpContents")} sharing={t("proto.evalUi.case.importHelpSharing")}><Button variant="secondary" size="large" className="eval-case-import-button" aria-label={t("proto.evalUi.case.importAria")} onClick={() => setImportOpen(true)}><svg className="eval-case-action-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-1M10 3v10.5m-3-3 3 3 3-3" /></svg>{t("proto.evalUi.case.import")}</Button></EvaluationActionWithHelp>
                     </div>
-                  </> : <Empty description={cases.length ? "未找到匹配的用例" : "还没有评测用例"} />}
+                  </> : <Empty description={cases.length ? t("proto.evalUi.case.emptySearch") : t("proto.eval.cases")} />}
                 </div>
               )}
 
-              {!!filteredCases.length && <nav className="eval-pagination" aria-label="评测用例分页">
-                <span className="eval-muted">共 {filteredCases.length} 条 · 每页 {casePageSize} 条</span>
+              {!!filteredCases.length && <nav className="eval-pagination" aria-label={t("proto.evalUi.case.pagination")}>
+                <span className="eval-muted">{t("proto.evalUi.case.pageSummary",{total:filteredCases.length,size:casePageSize})}</span>
                 <div className="eval-actions">
-                  <Button variant="ghost" disabled={currentCasePage === 1} onClick={() => setCasePage(currentCasePage - 1)}>上一页</Button>
+                  <Button variant="ghost" disabled={currentCasePage === 1} onClick={() => setCasePage(currentCasePage - 1)}>{t("proto.evalUi.prev")}</Button>
                   <span aria-live="polite">{currentCasePage} / {casePageCount}</span>
-                  <Button variant="ghost" disabled={currentCasePage === casePageCount} onClick={() => setCasePage(currentCasePage + 1)}>下一页</Button>
+                  <Button variant="ghost" disabled={currentCasePage === casePageCount} onClick={() => setCasePage(currentCasePage + 1)}>{t("proto.evalUi.next")}</Button>
                 </div>
               </nav>}
-              {showDemoTools && !historical && <details className="eval-prototype-tools" aria-label="原型辅助">
-                <summary>原型演示工具</summary>
-                <Tooltip value="用于演示，不纳入正式功能"><Button variant="ghost" className="eval-prototype-action" onClick={samples}>
-                  {tr("samples")}（仅原型）
+              {showDemoTools && !historical && <details className="eval-prototype-tools" aria-label={t("proto.evalUi.samples.aria")}>
+                <summary>{t("proto.evalUi.samples.title")}</summary>
+                <Tooltip value={t("proto.evalUi.samples.hint")}><Button variant="ghost" className="eval-prototype-action" onClick={samples}>
+                  {tr("samples")}{t("proto.evalUi.samples.onlyPrototype")}
                 </Button></Tooltip>
                 {reviewPrompt(objectId) && <Button variant="ghost" disabled={busy} onClick={()=>{
                   const sample=reviewCases(objectId)[0]
-                  if(saveCases(objectId,[...currentCases,{...sample,name:sample.name+"（模拟评分中断）",demoQualityFailure:true}])) setNotice("示例就绪。运行后可在报告中恢复质量评分。",true)
-                }}>添加评分中断用例（仅原型）</Button>}
+                  if(saveCases(objectId,[...currentCases,{...sample,name:sample.name+t("proto.evalUi.samples.scoreInterruptedSuffix"),demoQualityFailure:true}])) setNotice(t("proto.evalUi.samples.scoreInterruptedNotice"),true)
+                }}>{t("proto.evalUi.samples.scoreInterrupted")}</Button>}
                 {!!state.reviewFixes?.[objectId]?.length && <Button variant="ghost" disabled={busy} onClick={()=>{
                   useEvaluation.setState(s=>({reviewFixes:{...s.reviewFixes,[objectId]:[]}}))
-                  setNotice("示例已切回修复前的表现，已有用例和报告保留。",true)
-                }}>重演修复前的示例</Button>}
+                  setNotice(t("proto.evalUi.samples.replayNotice"),true)
+                }}>{t("proto.evalUi.samples.replay")}</Button>}
               </details>}
             </div>
           )}
@@ -792,7 +792,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
             <>
               {!filteredRuns.length && !invalidRunRange && (
                 <div className="eval-empty">
-                  <Empty description={runStartDate || runEndDate || runStatusFilter !== "all" ? "暂无符合筛选条件的运行记录" : "还没有运行记录，先到“评测用例”选择用例并运行"} />
+                  <Empty description={runStartDate || runEndDate || runStatusFilter !== "all" ? t("proto.evalUi.run.emptyFiltered") : t("proto.evalUi.run.emptyList")} />
                 </div>
               )}
               {visibleRuns.map((run) => {
@@ -811,43 +811,43 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                     <button
                       type="button"
                       className="eval-report-code"
-                      aria-label={`${isActiveRun(run) ? "查看进度" : "查看报告"} ${run.code || runTitle(run.started)}`}
+                      aria-label={t("proto.evalUi.run.aria",{action:isActiveRun(run) ? t("proto.evalUi.run.viewProgress") : t("proto.evalUi.run.viewReport"),code:run.code || runTitle(run.started)})}
                       onClick={() => openView({ section: "runs", runId: run.id, report: !isActiveRun(run) })}
                     >
                       {run.code || runTitle(run.started)}
                     </button>
-                    <span className="eval-status" data-status={!isActiveRun(run) ? "ended" : run.status}>{run.awaitingContinueAt ? "待继续" : !isActiveRun(run)?"已结束":run.status==="stop_unconfirmed"?"运行状态待确认":run.status==="judging"?"评分中":status(run.status)}</span>
-                    {isInLatestReportBatch(batch, latest) && <span className="eval-report-latest">{run.models?.execution ? `${evaluationModelText(run.models.execution)} · 最新` : "最新"}</span>}
-                    {reportArchive[run.id] && <span className="eval-report-latest">已归档</span>}{run.sourceRunId && !run.recovery && <span className="eval-report-latest eval-report-retest">复测</span>}
-                    {isActiveRun(run) && <strong className="eval-report-completion">已结束 {finishedCaseCount(run)}/{run.results.length}</strong>}
+                    <span className="eval-status" data-status={!isActiveRun(run) ? "ended" : run.status}>{run.awaitingContinueAt ? t("proto.evalUi.run.pendingContinue") : !isActiveRun(run)?t("proto.evalUi.run.ended"):run.status==="stop_unconfirmed"?t("proto.evalUi.run.statusUnconfirmed"):run.status==="judging"?t("proto.evalUi.progress.judging"):status(run.status)}</span>
+                    {isInLatestReportBatch(batch, latest) && <span className="eval-report-latest">{run.models?.execution ? `${evaluationModelText(run.models.execution)} · ${t("proto.evalUi.run.latest")}` : t("proto.evalUi.run.latest")}</span>}
+                    {reportArchive[run.id] && <span className="eval-report-latest">{t("proto.evalUi.report.archived")}</span>}{run.sourceRunId && !run.recovery && <span className="eval-report-latest eval-report-retest">{t("proto.evalUi.run.retest")}</span>}
+                    {isActiveRun(run) && <strong className="eval-report-completion">{t("proto.evalUi.run.finished",{done:finishedCaseCount(run),total:run.results.length})}</strong>}
                   </div>
                   {isActiveRun(run) && run.results.length > 0 && <ReportProgress run={run} inList onCase={id => openView({section:"runs",runId:run.id,resultId:id,report:true})} />}
                   <div className="eval-report-result">
-                    <div className="eval-report-kpi"><span>平均分</span><div className="eval-report-kpi-value"><strong>{qualitySummary(run.results).mean ?? "—"}</strong>{qualitySummary(run.results).grade && <span className={`grade grade-${qualitySummary(run.results).grade}`}>{qualitySummary(run.results).grade}</span>}</div></div>
-                    <div className="eval-report-kpi"><span>通过率</span><div className="eval-report-kpi-value"><strong>{qualitySummary(run.results).count ? `${Math.round(qualitySummary(run.results).passed/qualitySummary(run.results).count*100)}%` : "—"}</strong>{qualitySummary(run.results).count>0 && <span>{qualitySummary(run.results).passed}/{qualitySummary(run.results).count}</span>}</div></div>
+                    <div className="eval-report-kpi"><span>{t("proto.evalUi.run.meanScore")}</span><div className="eval-report-kpi-value"><strong>{qualitySummary(run.results).mean ?? "—"}</strong>{qualitySummary(run.results).grade && <span className={`grade grade-${qualitySummary(run.results).grade}`}>{qualitySummary(run.results).grade}</span>}</div></div>
+                    <div className="eval-report-kpi"><span>{t("proto.evalUi.run.passRate")}</span><div className="eval-report-kpi-value"><strong>{qualitySummary(run.results).count ? `${Math.round(qualitySummary(run.results).passed/qualitySummary(run.results).count*100)}%` : "—"}</strong>{qualitySummary(run.results).count>0 && <span>{qualitySummary(run.results).passed}/{qualitySummary(run.results).count}</span>}</div></div>
                     <div className="eval-report-findings">
-                      {run.results.filter(r=>qualityOf(r).state==="质量未通过").sort((a,b)=>(qualityOf(a).total??100)-(qualityOf(b).total??100)).slice(0,1).map(r=><div key={r.id} className="eval-report-lowest"><span>最低分 {r.code} · {qualityOf(r).total}</span><span className="eval-report-reason">{qualityOf(r).issue}</span></div>)}
-                      {qualitySummary(run.results).count<run.results.length && <div className="eval-report-lowest">已评分 {qualitySummary(run.results).count}/{run.results.length} · 当前结论仅基于已评分用例。</div>}
-                      <div className="eval-report-outcomes">{run.results.filter(r=>qualityOf(r).state==="质量未通过").length>0 && <span className="eval-metric-failed">未通过 {run.results.filter(r=>qualityOf(r).state==="质量未通过").length}</span>}{qualitySummary(run.results).blocked>0 && <span className="eval-metric-unknown">环境阻塞 {qualitySummary(run.results).blocked}</span>}{run.results.some(r=>qualityOf(r).total==null) && <span className="eval-status">{isActiveRun(run)?"待评分":"未评分"} {run.results.length-qualitySummary(run.results).count}</span>}</div>
+                      {run.results.filter(r=>qualityOf(r).state==="质量未通过").sort((a,b)=>(qualityOf(a).total??100)-(qualityOf(b).total??100)).slice(0,1).map(r=><div key={r.id} className="eval-report-lowest"><span>{t("proto.evalUi.run.lowest",{code:r.code ?? "",score:qualityOf(r).total ?? "—"})}</span><span className="eval-report-reason">{qualityOf(r).issue}</span></div>)}
+                      {qualitySummary(run.results).count<run.results.length && <div className="eval-report-lowest">{t("proto.evalUi.run.partiallyScored",{done:qualitySummary(run.results).count,total:run.results.length})}</div>}
+                      <div className="eval-report-outcomes">{run.results.filter(r=>qualityOf(r).state==="质量未通过").length>0 && <span className="eval-metric-failed">{t("proto.evalUi.run.failedCount",{count:run.results.filter(r=>qualityOf(r).state==="质量未通过").length})}</span>}{qualitySummary(run.results).blocked>0 && <span className="eval-metric-unknown">{t("proto.evalUi.run.blockedCount",{count:qualitySummary(run.results).blocked})}</span>}{run.results.some(r=>qualityOf(r).total==null) && <span className="eval-status">{isActiveRun(run)?t("proto.evalUi.run.awaitingScore"):t("proto.evalUi.run.notScored")} {run.results.length-qualitySummary(run.results).count}</span>}</div>
                     </div>
                   </div>
                   <div className="eval-report-details">
-                    <div className="eval-report-models">{run.models?.execution && <span title={run.models.execution.name}>执行模型 {evaluationModelText(run.models.execution)}</span>}{run.models?.judging && <span title={run.models.judging.name}>判定模型 {evaluationModelText(run.models.judging)}</span>}</div>
-                    <div className="eval-muted eval-report-metadata"><button className="eval-report-case-link" onClick={()=>viewRunCases(run.id,"list")}>{run.results.length} 条用例</button><span title="包含中断及等待">总耗时 {run.ended === undefined && !isActiveRun(run) ? "—" : evaluationDuration(Math.max(0, (run.ended ?? durationNow) - run.started))}</span><span>总点数 {billing.knownTotal?.toFixed(2) ?? "未记录"}{billing.knownTotal !== null && !billing.complete && " · 统计未完整"}</span></div>
+                    <div className="eval-report-models">{run.models?.execution && <span title={run.models.execution.name}>{t("proto.evalUi.run.executionModel",{model:evaluationModelText(run.models.execution)})}</span>}{run.models?.judging && <span title={run.models.judging.name}>{t("proto.evalUi.run.judgingModel",{model:evaluationModelText(run.models.judging)})}</span>}</div>
+                    <div className="eval-muted eval-report-metadata"><button className="eval-report-case-link" onClick={()=>viewRunCases(run.id,"list")}>{t("proto.eval.models.count",{count:run.results.length})}</button><span title={t("proto.evalUi.run.durationTitle")}>{t("proto.evalUi.run.duration",{duration:run.ended === undefined && !isActiveRun(run) ? "—" : evaluationDuration(Math.max(0, (run.ended ?? durationNow) - run.started))})}</span><span>{t("proto.evalUi.run.points",{points:billing.knownTotal?.toFixed(2) ?? t("proto.evalUi.run.notRecorded")})}{billing.knownTotal !== null && !billing.complete && t("proto.evalUi.run.pointsPartial")}</span></div>
                   </div>
-                  <div className="eval-run-actions eval-report-secondary"><span className="eval-report-time">{runTitle(run.started)}</span><Button variant="primary" size="large" className="eval-report-open" onClick={()=>openView({section:"runs",runId:run.id,report:!isActiveRun(run)})}>{isActiveRun(run)?"查看进度":"查看报告"}</Button>{repairAction(run,"ghost")}<DropdownMenu placement="bottom-end" gutter={0}><DropdownMenu.Trigger className="eval-report-more" aria-label={`更多 ${run.code}`}>更多<Icon name="chevron-down" size="small" /></DropdownMenu.Trigger>
+                  <div className="eval-run-actions eval-report-secondary"><span className="eval-report-time">{runTitle(run.started)}</span><Button variant="primary" size="large" className="eval-report-open" onClick={()=>openView({section:"runs",runId:run.id,report:!isActiveRun(run)})}>{isActiveRun(run)?t("proto.evalUi.run.viewProgress"):t("proto.evalUi.run.viewReport")}</Button>{repairAction(run,"ghost")}<DropdownMenu placement="bottom-end" gutter={0}><DropdownMenu.Trigger className="eval-report-more" aria-label={t("proto.evalUi.run.moreAria",{code:run.code ?? ""})}>{t("proto.evalUi.more")}<Icon name="chevron-down" size="small" /></DropdownMenu.Trigger>
                     <DropdownMenu.Portal><DropdownMenu.Content className="eval-report-more-menu eval-scrollbars">{!isActiveRun(run) && rerunItems(run)}
-                    <DropdownMenu.Item disabled={isActiveRun(run) || !liveRuns.some(item => item.id === run.id)} className="eval-report-delete-item" onSelect={() => deleteReport(run)}><DropdownMenu.ItemLabel>删除</DropdownMenu.ItemLabel></DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => void exportDiagnostic(run)}><DropdownMenu.ItemLabel>导出诊断日志</DropdownMenu.ItemLabel></DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu></div>{reportDeleteError?.runId === run.id && <p className="eval-report-delete-error" role="alert"><strong>报告删除失败</strong><span>{reportDeleteError.message}</span></p>}
+                    <DropdownMenu.Item disabled={isActiveRun(run) || !liveRuns.some(item => item.id === run.id)} className="eval-report-delete-item" onSelect={() => deleteReport(run)}><DropdownMenu.ItemLabel>{t("proto.eval.delete")}</DropdownMenu.ItemLabel></DropdownMenu.Item>
+                    <DropdownMenu.Item onSelect={() => void exportDiagnostic(run)}><DropdownMenu.ItemLabel>{t("proto.evalUi.report.exportDiagnostic")}</DropdownMenu.ItemLabel></DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu></div>{reportDeleteError?.runId === run.id && <p className="eval-report-delete-error" role="alert"><strong>{t("proto.evalUi.report.deleteFailed")}</strong><span>{reportDeleteError.message}</span></p>}
                 </div>
                 )
               })}
-              {!!filteredRuns.length && <nav className="eval-pagination" aria-label="运行记录分页">
-                <span className="eval-muted">共 {filteredRuns.length} 条 · 每页 {runPageSize} 条</span>
+              {!!filteredRuns.length && <nav className="eval-pagination" aria-label={t("proto.evalUi.run.pagination")}>
+                <span className="eval-muted">{t("proto.evalUi.run.pageSummary",{total:filteredRuns.length,size:runPageSize})}</span>
                 <div className="eval-actions">
-                  <Button variant="ghost" disabled={currentRunPage === 1} onClick={() => setRunPage(currentRunPage - 1)}>上一页</Button>
+                  <Button variant="ghost" disabled={currentRunPage === 1} onClick={() => setRunPage(currentRunPage - 1)}>{t("proto.evalUi.prev")}</Button>
                   <span aria-live="polite">{currentRunPage} / {runPageCount}</span>
-                  <Button variant="ghost" disabled={currentRunPage === runPageCount} onClick={() => setRunPage(currentRunPage + 1)}>下一页</Button>
+                  <Button variant="ghost" disabled={currentRunPage === runPageCount} onClick={() => setRunPage(currentRunPage + 1)}>{t("proto.evalUi.next")}</Button>
                 </div>
               </nav>}
             </>
@@ -857,11 +857,11 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
               <section className="eval-report-preview eval-report-unified">
                 <header className="eval-report-cover"><div className="eval-report-title-row">
                   <div className="eval-report-title-group">
-                    <Button variant="ghost" icon="arrow-left" className="eval-report-back" aria-label="返回报告列表" title="返回报告列表" onClick={() => openView({section:"reports"})} />
+                    <Button variant="ghost" icon="arrow-left" className="eval-report-back" aria-label={t("proto.evalUi.report.backToList")} title={t("proto.evalUi.report.backToList")} onClick={() => openView({section:"reports"})} />
                     <div className="eval-report-identity">
                     <h2>{name}</h2>
                     <div className="eval-report-identity-meta"><span className="eval-report-identity-code">{current.code}</span>
-                      {!isActiveRun(current) && <span className="eval-status" data-status="ended">已结束</span>}
+                      {!isActiveRun(current) && <span className="eval-status" data-status="ended">{t("proto.evalUi.run.ended")}</span>}
                     </div>
                   </div>
                   </div>
@@ -869,8 +869,8 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                 </div>
                 {isActiveRun(current) && <ReportProgress run={current} onCase={id=>{openView({section:"runs",runId:current.id,resultId:id})}}/>}
                 </header>
-                {current.awaitingContinueAt && <p className="eval-notice" role="status">运行恢复后等待确认，已取得的证据保持不变。点击“继续评测”执行剩余用例。</p>}
-                {current.status==="cancelled" && <p className="eval-notice">本地评测已停止，活动名额已释放。远端请求和计费的未知状态仍保留，不代表远端已确认结束。</p>}
+                {current.awaitingContinueAt && <p className="eval-notice" role="status">{t("proto.evalUi.report.awaitingContinue")}</p>}
+                {current.status==="cancelled" && <p className="eval-notice">{t("proto.evalUi.report.cancelled")}</p>}
                 {!retestSource || !!retestReturn || current.status !== "completed" || current.recovery ? null :
                   <EvaluationRetestComparison key={`retest-${current.id}`} source={retestSource} current={current}
                     open={expandedRetest === current.id} onToggle={() => setExpandedRetest(expandedRetest === current.id ? undefined : current.id)}
@@ -891,7 +891,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                   navigate(`${base}/execution/${encodeURIComponent(current.id)}/${encodeURIComponent(id)}?${query}`)
                 }} />
               </section>
-              {showDemoTools && isActiveRun(current) && <details className="eval-prototype-tools"><summary>异常恢复演示（仅原型）</summary><Button variant="ghost" onClick={()=>simulateAwaitingContinue(objectId,current.id)}>模拟重启后待继续</Button><Button variant="ghost" onClick={()=>requestCancelRun(objectId,current.id,true)}>模拟停止待核实</Button></details>}
+              {showDemoTools && isActiveRun(current) && <details className="eval-prototype-tools"><summary>{t("proto.evalUi.demo.recoverTitle")}</summary><Button variant="ghost" onClick={()=>simulateAwaitingContinue(objectId,current.id)}>{t("proto.evalUi.demo.awaitContinue")}</Button><Button variant="ghost" onClick={()=>requestCancelRun(objectId,current.id,true)}>{t("proto.evalUi.demo.stopUnconfirmed")}</Button></details>}
             </div>
           )}
         </>

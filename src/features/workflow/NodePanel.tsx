@@ -5,7 +5,7 @@ import { useT } from "@/i18n"
 import { trialResult, type TrialFile, type WfGraph, type WfInput, type WfNode, type WfOutput, type WfValueType } from "@/mock/fixtures/workflow-graphs"
 import { NODE_ICON } from "./Canvas"
 import type { RunRecord } from "./editor-store"
-import { NODE_LABEL, patchNode, refLabel, refOptions, removeNode } from "./graph-ops"
+import { nodeLabel, patchNode, refLabel, refOptions, removeNode } from "./graph-ops"
 import { AgentConfig, CodeConfig, ConditionConfig, EndConfig, HumanConfig, JoinConfig, LoopConfig, NextSection, ParallelConfig, StartConfig, ToolConfig, type ConfigProps } from "./node-config"
 import { AddButton, CodeField, InlineText, RemoveButton, Section, Select, TextField } from "./fields"
 import { formatTokens } from "./trial-run"
@@ -15,7 +15,6 @@ export { agentOptions } from "./node-config"
 type Tab = "config" | "io" | "records" | "files"
 const FIXED = "__fixed"
 const VALUE_TYPES: WfValueType[] = ["string", "number", "boolean", "object", "array"]
-const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} 秒`
 
 /**
  * 右栏：选中节点。与原设计器一致分四页：节点配置 / 输入输出 / 执行记录 / 文件。
@@ -34,7 +33,7 @@ export function NodePanel(props: {
   const t = useT()
   const [tab, setTab] = useState<Tab>("config")
   const { node, graph } = props
-  const commit: ConfigProps["commit"] = (next, what, focus) => props.onCommit(next, `修改「${node.title}」的${what}`, focus)
+  const commit: ConfigProps["commit"] = (next, what, focus) => props.onCommit(next, t("proto.workflowUi.change.editNode", { title: node.title, what }), focus)
   const config: ConfigProps = { graph, node, commit }
   const removable = node.type !== "start" && node.type !== "end"
 
@@ -46,7 +45,7 @@ export function NodePanel(props: {
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[14px] font-[500] leading-5 text-text-strong">{node.title}</span>
-          <span className="truncate text-[12px] leading-4 text-[var(--text-weaker)]">{t("proto.wfn.headSub", { type: NODE_LABEL[node.type] })}</span>
+          <span className="truncate text-[12px] leading-4 text-[var(--text-weaker)]">{t("proto.wfn.headSub", { type: nodeLabel(node.type, t) })}</span>
         </span>
         <Tooltip value={t("common.close")} placement="bottom" gutter={4}>
           <IconButton icon="close-small" variant="ghost" aria-label={t("common.close")} onClick={props.onClose} />
@@ -65,7 +64,7 @@ export function NodePanel(props: {
         {tab === "config" && (
           <>
             <NextSection {...config} />
-            <TextField label={t("proto.wfn.name")} required value={node.title} readOnly={props.readOnly} onCommit={(title) => props.onCommit(patchNode(graph, node.id, { title }), `修改「${node.title}」的名称`)} />
+            <TextField label={t("proto.wfn.name")} required value={node.title} readOnly={props.readOnly} onCommit={(title) => props.onCommit(patchNode(graph, node.id, { title }), t("proto.workflowUi.change.renameNode", { title: node.title }))} />
             {node.type === "start" && <StartConfig {...config} />}
             {node.type === "agent" && <AgentConfig {...config} />}
             {node.type === "tool" && <ToolConfig {...config} />}
@@ -89,7 +88,7 @@ export function NodePanel(props: {
             {t("proto.wfn.ask")}
           </BrandButton>
           {removable && (
-            <BrandButton variant="auxiliary" size="small" icon="trash-16" onClick={() => props.onCommit(removeNode(graph, node.id), `删除节点「${node.title}」`)}>
+            <BrandButton variant="auxiliary" size="small" icon="trash-16" onClick={() => props.onCommit(removeNode(graph, node.id), t("proto.workflowUi.change.removeNode", { title: node.title }))}>
               {t("proto.wf.removeNode")}
             </BrandButton>
           )}
@@ -213,7 +212,7 @@ function InputMapping(props: { graph: WfGraph; node: WfNode; items: WfInput[]; o
         )
       })}
       {!props.items.length && <p className="workflow-hint">{t("proto.wf.field.inputsEmpty")}</p>}
-      <AddButton label={t("proto.wfn.io.addInput")} onClick={() => props.onChange([...props.items, { name: `输入${props.items.length + 1}` }])} />
+      <AddButton label={t("proto.wfn.io.addInput")} onClick={() => props.onChange([...props.items, { name: t("proto.workflowUi.default.inputName", { index: props.items.length + 1 }) }])} />
     </Section>
   )
 }
@@ -255,6 +254,7 @@ function OutputList(props: { outputs: WfOutput[]; onChange?: (outputs: WfOutput[
 
 function RecordsTab(props: { node: WfNode; run?: RunRecord }) {
   const t = useT()
+  const seconds = (ms: number) => t("proto.workflowUi.duration.seconds", { value: (ms / 1000).toFixed(1) })
   const step = props.run?.steps.find((s) => s.nodeId === props.node.id)
   return (
     <div className="flex flex-col gap-3">

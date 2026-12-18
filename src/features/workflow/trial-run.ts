@@ -1,3 +1,4 @@
+import { tSync } from "@/i18n"
 import { DEFAULT_BRANCH, fieldLabel, producesOf, type WfGraph, type WfNode, type WfRule } from "@/mock/fixtures/workflow-graphs"
 import { useWorkflowEditor, type RunRecord, type RunStep } from "./editor-store"
 import { outletsOf, refLabel, toolName } from "./graph-ops"
@@ -18,6 +19,9 @@ let current: Controller | undefined
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const uid = () => `run_${Date.now().toString(36)}`
 const between = (min: number, max: number) => Math.round(min + Math.random() * (max - min))
+/** 运行过程中的界面文案按当前语言取；文本 + 追加说明用同一套分隔符 */
+const tr = tSync
+const withNote = (text: string, note?: string) => (note ? tr("proto.workflowUi.trialRun.withNote", { text, note }) : text)
 
 export interface RunOptions {
   graph: WfGraph
@@ -37,7 +41,7 @@ export function stopRun() {
     status: "stopped",
     endedAt: Date.now(),
     waitingNode: undefined,
-    steps: run.steps.map((s) => (s.status === "running" || s.status === "waiting" ? { ...s, status: "error", output: "已停止", endedAt: Date.now() } : s)),
+    steps: run.steps.map((s) => (s.status === "running" || s.status === "waiting" ? { ...s, status: "error", output: tr("proto.workflowUi.trialRun.stopped"), endedAt: Date.now() } : s)),
   }))
   current = undefined
 }
@@ -89,7 +93,7 @@ export function startRun(options: RunOptions) {
   const started = new Set<string>()
   const incoming = (id: string) => graph.edges.filter((e) => e.target === id)
   const outgoing = (id: string) => graph.edges.filter((e) => e.source === id)
-  const valueOf = (source?: string, fixed?: string) => (source ? (values.get(source) ?? `（${refLabel(graph, source)} 无值）`) : (fixed ?? ""))
+  const valueOf = (source?: string, fixed?: string) => (source ? (values.get(source) ?? tr("proto.workflowUi.trialRun.noValue", { ref: refLabel(graph, source) })) : (fixed ?? ""))
   const resolve = (node: WfNode): Array<[string, string]> => [...(node.config.inputs ?? []), ...(node.config.results ?? [])].map((i) => [i.name, valueOf(i.source, i.value)])
 
   const settle = (node: WfNode, chosenEdge?: string) => {
@@ -125,7 +129,7 @@ export function startRun(options: RunOptions) {
 
   /** 写入节点输出的模拟值，供下游引用 */
   const produce = (node: WfNode) => {
-    for (const o of node.config.outputs ?? []) if (!values.has(`${node.id}.${o.name}`)) values.set(`${node.id}.${o.name}`, o.example ?? node.config.sample ?? `${node.title}的${o.name}`)
+    for (const o of node.config.outputs ?? []) if (!values.has(`${node.id}.${o.name}`)) values.set(`${node.id}.${o.name}`, o.example ?? node.config.sample ?? tr("proto.workflowUi.trialRun.generatedValue", { title: node.title, name: o.name }))
     for (const f of producesOf(node)) if (!values.has(`${node.id}.${f}`)) values.set(`${node.id}.${f}`, node.config.sample ?? f)
   }
 
@@ -138,7 +142,7 @@ export function startRun(options: RunOptions) {
     if (node.type === "human") {
       await sleep(500)
       if (!controller.alive) return
-      patchStep(node.id, { status: "waiting", output: `等待 ${options.handlerOf(node)} 办理` })
+      patchStep(node.id, { status: "waiting", output: tr("proto.workflowUi.trialRun.waiting", { handler: options.handlerOf(node) }) })
       patch((run) => ({ ...run, status: "waiting", waitingNode: node.id }))
       const form = await new Promise<Record<string, string>>((r) => (controller.resumeHuman = r))
       controller.resumeHuman = undefined
@@ -148,30 +152,37 @@ export function startRun(options: RunOptions) {
       const action = c.actions?.find((a) => a.id === actionId) ?? c.actions?.[0]
       const edge = outgoing(node.id).find((e) => e.branch === action?.id)
       const summary = Object.entries(fields).map(([k, v]) => `${fieldLabel(node, k)}：${v || "—"}`).join("；")
-      patchStep(node.id, { status: "done", output: `动作「${action?.name ?? ""}」${summary ? `；${summary}` : ""}`, endedAt: Date.now() })
+      patchStep(node.id, { status: "done", output: tr("proto.workflowUi.trialRun.action", { action: action?.name ?? "", detail: summary ? withNote("", summary) : "" }), endedAt: Date.now() })
       patch((run) => ({ ...run, status: "running", waitingNode: undefined }))
       return settle(node, edge?.id)
     }
 
     if (node.type === "loop") {
       const total = c.loopMode === "condition" ? Math.min(Number(c.maxRounds) || 3, 3) : 6
+      const failAt = 4
       const rounds: NonNullable<RunStep["rounds"]> = []
       for (let i = 1; i <= total && controller.alive; i++) {
         await sleep(450)
-        const failed = c.loopMode !== "condition" && i === 4 && attempt === 1
-        rounds.push({ label: c.loopMode === "condition" ? `第 ${i} 轮` : `第 ${i} 项`, status: failed ? "error" : "done", output: failed ? "票据不全，审核不通过" : (c.body ?? []).map((b) => `${b.title} 完成`).join("，") || "完成" })
-        patchStep(node.id, { rounds: [...rounds], output: `进行中 ${i}/${total}` })
+        const failed = c.loopMode !== "condition" && i === failAt && attempt === 1
+        rounds.push({
+          label: c.loopMode === "condition" ? tr("proto.workflowUi.trialRun.round", { index: i }) : tr("proto.workflowUi.trialRun.item", { index: i }),
+          status: failed ? "error" : "done",
+          output: failed
+            ? "票据不全，审核不通过"
+            : (c.body ?? []).map((b) => tr("proto.workflowUi.trialRun.stepDone", { title: b.title })).join(tr("proto.workflowUi.list.commaSeparator")) || tr("proto.workflowUi.trialRun.done"),
+        })
+        patchStep(node.id, { rounds: [...rounds], output: tr("proto.workflowUi.trialRun.inProgress", { index: i, total }) })
       }
       if (!controller.alive) return
       const tokens = tokensOf(node, total)
       const failedCount = rounds.filter((r) => r.status === "error").length
       if (failedCount && c.onError === "block") {
-        patchStep(node.id, { status: "error", output: "第 4 项失败，循环受阻，等待处理", endedAt: Date.now(), tokens })
+        patchStep(node.id, { status: "error", output: tr("proto.workflowUi.trialRun.loopBlocked", { index: failAt }), endedAt: Date.now(), tokens })
         return fail(node, attempt)
       }
       produce(node)
-      const note = failedCount ? (c.onError === "null" ? `（${failedCount} 项失败，结果保留为空值）` : `（${failedCount} 项失败，已排除）`) : ""
-      patchStep(node.id, { status: "done", output: `${c.sample ?? "循环完成"}${note}`, endedAt: Date.now(), tokens })
+      const note = failedCount ? (c.onError === "null" ? tr("proto.workflowUi.trialRun.keptNull", { count: failedCount }) : tr("proto.workflowUi.trialRun.excluded", { count: failedCount })) : ""
+      patchStep(node.id, { status: "done", output: `${c.sample ?? tr("proto.workflowUi.trialRun.loopDone")}${note}`, endedAt: Date.now(), tokens })
       return settle(node)
     }
 
@@ -180,7 +191,7 @@ export function startRun(options: RunOptions) {
 
     // 写操作工具绑定了只读账号：模拟一次真实的失败
     if (node.type === "tool" && c.write && runtime()[`mcp:${node.id}`] === "readonly") {
-      patchStep(node.id, { status: "error", output: `MCP 工具「${toolName(node)}」所选账号没有写入权限`, endedAt: Date.now() })
+      patchStep(node.id, { status: "error", output: tr("proto.workflowUi.trialRun.noWritePermission", { tool: toolName(node) }), endedAt: Date.now() })
       return fail(node, attempt)
     }
 
@@ -194,19 +205,19 @@ export function startRun(options: RunOptions) {
       const hit = (c.branches ?? []).find((b) => b.rules.length && (b.logic === "or" ? b.rules.some((r) => evaluate(r, values)) : b.rules.every((r) => evaluate(r, values))))
       const branch = hit?.id ?? DEFAULT_BRANCH
       chosen = outgoing(node.id).find((e) => e.branch === branch)?.id
-      output = `命中「${hit?.label ?? "默认出口"}」`
+      output = tr("proto.workflowUi.trialRun.conditionHit", { branch: hit?.label ?? tr("proto.workflowUi.edge.defaultOutlet") })
     }
     if (node.type === "agent" && c.intent) {
       const first = outletsOf(graph, node).find((o) => o.edge)
       chosen = first?.edge?.id
-      output = `${c.sample ?? "已处理"}；依据处理意图选择「${first?.label ?? ""}」`
+      output = withNote(c.sample ?? tr("proto.workflowUi.trialRun.processed"), tr("proto.workflowUi.trialRun.intentChosen", { label: first?.label ?? "" }))
     }
-    if (node.type === "parallel") output = `${outgoing(node.id).length} 条分支同时执行`
-    if (node.type === "join") output = "全部分支成功，继续"
+    if (node.type === "parallel") output = tr("proto.workflowUi.trialRun.parallelBranches", { count: outgoing(node.id).length })
+    if (node.type === "join") output = tr("proto.workflowUi.trialRun.joinDone")
     produce(node)
     if (node.type === "end") {
       const result = (c.results ?? []).map((r): [string, string] => [r.name, valueOf(r.source, r.value)])
-      patchStep(node.id, { status: "done", output: result.map(([k, v]) => `${k}：${v}`).join("\n") || "流程结束", endedAt: Date.now() })
+      patchStep(node.id, { status: "done", output: result.map(([k, v]) => tr("proto.workflowUi.trialRun.resultLine", { key: k, value: v })).join("\n") || tr("proto.workflowUi.trialRun.flowEnded"), endedAt: Date.now() })
       return finish(result)
     }
     patchStep(node.id, { status: "done", output, endedAt: Date.now(), tokens: tokensOf(node) })

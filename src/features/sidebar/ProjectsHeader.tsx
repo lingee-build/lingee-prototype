@@ -40,11 +40,11 @@ export function ProjectsHeader(props: { onSearch: () => void; onCreateProject: (
         <div className="flex items-center gap-1">
           <HeaderButton tip={t("kcode.nav.search")} icon="search-16" onClick={props.onSearch} />
           <DropdownMenu placement="bottom-start">
-            <DropdownMenu.Trigger className={ICON_BUTTON} aria-label="添加项目"><Icon name="directory" size="small" /></DropdownMenu.Trigger>
+            <DropdownMenu.Trigger className={ICON_BUTTON} aria-label={t("proto.shell.addProject")}><Icon name="directory" size="small" /></DropdownMenu.Trigger>
             <DropdownMenu.Portal>
               <DropdownMenu.Content style={{ minWidth: 180 }}>
-                <DropdownMenu.Item className="cursor-pointer" onSelect={props.onCreateProject}>新建空项目</DropdownMenu.Item>
-                <DropdownMenu.Item className="cursor-pointer" onSelect={props.onImportProject}>添加已有项目（示例）</DropdownMenu.Item>
+                <DropdownMenu.Item className="cursor-pointer" onSelect={props.onCreateProject}>{t("proto.shell.newEmptyProject")}</DropdownMenu.Item>
+                <DropdownMenu.Item className="cursor-pointer" onSelect={props.onImportProject}>{t("proto.shell.addExistingProject")}</DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu>

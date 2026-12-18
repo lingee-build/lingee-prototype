@@ -1,5 +1,6 @@
 import { create } from "zustand"
 import { ENV_SOURCE_SAMPLE_REPLY, TENANT, type EnvKey } from "@/mock/fixtures/env"
+import { tSync } from "@/i18n"
 
 /**
  * 开发时灵基环境与 AI 资源管理（US-2026-043955）演示场景开关与来源判定。
@@ -67,18 +68,18 @@ export const sourceEnvOf = (f: ScenarioFlags & { lastSource: EnvKey }): EnvKey =
 
 /** 环境页警示口径（PRD §4 来源告知口径矩阵） */
 export const envNoticeOf = (f: ScenarioFlags): { tone: "warn" | "info"; text: string } | undefined => {
-  if (f.envApiError) return { tone: "warn", text: "环境信息获取失败，开发时可用的企业 AI 资源来源保持当前判定" }
-  if (f.loginTest) return { tone: "info", text: "用户登录测试环境，生产环境资源不可用于开发" }
-  if (f.noSaasConn) return { tone: "warn", text: "测试环境无可用 SaaS 连接器，开发时可用的企业 AI 资源从生产环境拉取" }
-  if (f.noSandbox) return { tone: "warn", text: "没有测试环境或测试环境被禁用，开发时可用的企业 AI 资源从生产环境拉取" }
+  if (f.envApiError) return { tone: "warn", text: tSync("proto.envNotice.apiError") }
+  if (f.loginTest) return { tone: "info", text: tSync("proto.envNotice.loginTest") }
+  if (f.noSaasConn) return { tone: "warn", text: tSync("proto.envNotice.noSaasConn") }
+  if (f.noSandbox) return { tone: "warn", text: tSync("proto.envNotice.noSandbox") }
   return undefined
 }
 
 /** 本地 / 远端测试的准入拦截（功能点 4）：返回拦截文案；通过则执行并提示「已在测试环境执行」 */
 export const testBlockOf = (f: ScenarioFlags): string | undefined => {
-  if (f.noSandbox) return "Lingee 测试环境未就绪，暂无法测试"
-  if (f.noIdentity) return "未获取到测试环境用户身份。请确认已配置测试环境并完成登录"
-  if (f.credExpired) return "测试环境凭据已过期，请刷新凭据后重试"
+  if (f.noSandbox) return tSync("proto.envBlock.noSandbox")
+  if (f.noIdentity) return tSync("proto.envBlock.noIdentity")
+  if (f.credExpired) return tSync("proto.envBlock.credExpired")
   return undefined
 }
 

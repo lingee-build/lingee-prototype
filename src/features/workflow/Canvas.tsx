@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { DropdownMenu, Icon, Tooltip, type IconName } from "@/ui"
 import { cx } from "@/lib/cx"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { autoLayout, defaultNode, NODE_H, NODE_TYPE_ORDER, NODE_W, type WfGraph, type WfNode, type WfNodeType } from "@/mock/fixtures/workflow-graphs"
 import type { NodeRunStatus } from "./editor-store"
-import { addFreeNode, addNode, connect, edgeLabel, insertOnEdge, joinOf, NODE_DESC, NODE_LABEL, nextTitle, parallelOf, removeEdge, toolName } from "./graph-ops"
+import { addFreeNode, addNode, connect, edgeLabel, insertOnEdge, joinOf, nextTitle, nodeDesc, nodeLabel, parallelOf, removeEdge, toolName } from "./graph-ops"
 import { assigneeLabel as assigneeText } from "./node-config"
 
 export const NODE_ICON: Record<WfNodeType, IconName> = {
@@ -21,18 +21,31 @@ export const NODE_ICON: Record<WfNodeType, IconName> = {
 }
 
 /** 节点副标题：一眼看出它做什么（与原设计器节点卡片的说明一致） */
-export function nodeSummary(node: WfNode, graph?: WfGraph) {
+export function nodeSummary(node: WfNode, t: Translate, graph?: WfGraph) {
   const c = node.config
-  if (node.type === "start") return `${c.params?.length ?? 0} 项业务输入`
-  if (node.type === "end") return `${c.results?.length ?? 0} 项最终输出`
-  if (node.type === "agent") return c.mode === "single" ? "单次模型 · 不绑定智能体" : `${c.agentRef || "未绑定智能体"} · 完整智能体`
-  if (node.type === "tool") return toolName(node) || "未选择 MCP 工具"
-  if (node.type === "code") return `${c.language ?? "Python"} · 超时 ${c.timeout ?? 30} 秒`
-  if (node.type === "condition") return `首个匹配生效 · ${c.branches?.length ?? 0} 个条件 + 默认出口`
-  if (node.type === "parallel") return `${graph?.edges.filter((e) => e.source === node.id).length ?? 0} 条分支同时执行${graph && !joinOf(graph, node.id) ? " · 缺少汇入" : ""}`
-  if (node.type === "join") return graph && parallelOf(graph, node.id) ? "全部分支成功后继续" : "未关联并行节点"
-  if (node.type === "loop") return `${c.loopMode === "condition" ? `按条件 · 最多 ${c.maxRounds ?? 5} 轮` : `集合 · ${c.concurrency === "parallel" ? "并行" : "顺序"}`} · ${c.body?.length ?? 0} 步`
-  if (node.type === "human") return `办理人：${assigneeText(c.assignee)} · ${c.actions?.length ?? 0} 个动作${c.deadline && c.deadline !== "0" ? "" : " · 不限处理时长"}`
+  if (node.type === "start") return t("proto.workflowUi.summary.inputs", { count: c.params?.length ?? 0 })
+  if (node.type === "end") return t("proto.workflowUi.summary.outputs", { count: c.results?.length ?? 0 })
+  if (node.type === "agent")
+    return c.mode === "single" ? t("proto.workflowUi.summary.singleModel") : t("proto.workflowUi.summary.fullAgent", { name: c.agentRef || t("proto.workflowUi.summary.noAgent") })
+  if (node.type === "tool") return toolName(node) || t("proto.workflowUi.summary.noTool")
+  if (node.type === "code") return t("proto.workflowUi.summary.code", { language: c.language ?? "Python", seconds: c.timeout ?? 30 })
+  if (node.type === "condition") return t("proto.workflowUi.summary.condition", { count: c.branches?.length ?? 0 })
+  if (node.type === "parallel") {
+    const count = graph?.edges.filter((e) => e.source === node.id).length ?? 0
+    return graph && !joinOf(graph, node.id) ? t("proto.workflowUi.summary.parallelNoJoin", { count }) : t("proto.workflowUi.summary.parallel", { count })
+  }
+  if (node.type === "join") return graph && parallelOf(graph, node.id) ? t("proto.workflowUi.summary.join") : t("proto.workflowUi.summary.joinUnlinked")
+  if (node.type === "loop") {
+    const count = c.body?.length ?? 0
+    return c.loopMode === "condition"
+      ? t("proto.workflowUi.summary.loopCondition", { rounds: c.maxRounds ?? 5, count })
+      : t("proto.workflowUi.summary.loopCollection", { mode: c.concurrency === "parallel" ? t("proto.workflowUi.summary.loopParallel") : t("proto.workflowUi.summary.loopSequential"), count })
+  }
+  if (node.type === "human") {
+    const count = c.actions?.length ?? 0
+    const assignee = assigneeText(c.assignee)
+    return c.deadline && c.deadline !== "0" ? t("proto.workflowUi.summary.human", { assignee, count }) : t("proto.workflowUi.summary.humanUnlimited", { assignee, count })
+  }
   return ""
 }
 
@@ -71,6 +84,7 @@ const path = (a: WfNode, b: WfNode, nodes: WfNode[]) => {
 
 /** 连线中间「+」的类型菜单 */
 function NodeTypeMenu(props: { onPick: (type: WfNodeType) => void; label: string }) {
+  const t = useT()
   return (
     <DropdownMenu placement="right-start" gutter={6}>
       <DropdownMenu.Trigger aria-label={props.label} className="workflow-edge-add">
@@ -83,7 +97,7 @@ function NodeTypeMenu(props: { onPick: (type: WfNodeType) => void; label: string
               <span className="workflow-node-icon is-small" data-tone={type}>
                 <Icon name={NODE_ICON[type]} size="small" />
               </span>
-              <DropdownMenu.ItemLabel>{NODE_LABEL[type]}</DropdownMenu.ItemLabel>
+              <DropdownMenu.ItemLabel>{nodeLabel(type, t)}</DropdownMenu.ItemLabel>
             </DropdownMenu.Item>
           ))}
         </DropdownMenu.Content>
@@ -129,8 +143,8 @@ function NodeLibrary(props: { onPick: (type: WfNodeType) => void; onClose: () =>
               <Icon name={NODE_ICON[type]} size="small" />
             </span>
             <span className="flex min-w-0 flex-col text-left">
-              <span className="text-[13px] font-[500] leading-5 text-text-strong">{NODE_LABEL[type]}</span>
-              <span className="truncate text-[12px] leading-4 text-[var(--text-weaker)]">{NODE_DESC[type]}</span>
+              <span className="text-[13px] font-[500] leading-5 text-text-strong">{nodeLabel(type, t)}</span>
+              <span className="truncate text-[12px] leading-4 text-[var(--text-weaker)]">{nodeDesc(type, t)}</span>
             </span>
           </button>
         ))}
@@ -263,7 +277,7 @@ export function Canvas(props: CanvasProps) {
       const target = graph.nodes.find((n) => p.x >= n.x && p.x <= n.x + NODE_W && p.y >= n.y - 8 && p.y <= n.y + NODE_H)
       const next = target && connect(props.graph, link.from, target.id)
       // 手工连线保留当前位置，不重新排布
-      if (next) props.onCommit(next, `连接「${byId.get(link.from)?.title}」→「${target.title}」`)
+      if (next) props.onCommit(next, t("proto.workflowUi.change.connect", { from: byId.get(link.from)?.title ?? "", to: target.title }))
       setLink(undefined)
     }
   }
@@ -271,10 +285,10 @@ export function Canvas(props: CanvasProps) {
   const insert = (type: WfNodeType, edgeId?: string) => {
     if (edgeId) {
       const node = defaultNode(type, nextTitle(props.graph, type))
-      props.onCommit(insertOnEdge(props.graph, edgeId, node), `新增节点「${node.title}」`, node.id)
+      props.onCommit(insertOnEdge(props.graph, edgeId, node), t("proto.workflowUi.change.addNode", { title: node.title }), node.id)
     } else {
       const { graph: next, node } = addNode(props.graph, type, props.selected)
-      props.onCommit(next, `新增节点「${node.title}」`, node.id)
+      props.onCommit(next, t("proto.workflowUi.change.addNode", { title: node.title }), node.id)
     }
   }
 
@@ -285,7 +299,7 @@ export function Canvas(props: CanvasProps) {
     e.preventDefault()
     const p = toLocal(e)
     const { graph: next, node } = addFreeNode(props.graph, type, p.x, p.y)
-    props.onCommit(next, `新增节点「${node.title}」`, node.id)
+    props.onCommit(next, t("proto.workflowUi.change.addNode", { title: node.title }), node.id)
     setLibrary(false)
   }
 
@@ -364,7 +378,7 @@ export function Canvas(props: CanvasProps) {
                 {!props.readOnly && (
                   <span className="workflow-edge-actions">
                     <NodeTypeMenu label={t("proto.wf.insertNode")} onPick={(type) => insert(type, edge.id)} />
-                    <button type="button" className="workflow-edge-add" aria-label={t("proto.wf.removeEdge")} onClick={() => props.onCommit(removeEdge(props.graph, edge.id), `删除连线「${a.title}」→「${b.title}」`)}>
+                    <button type="button" className="workflow-edge-add" aria-label={t("proto.wf.removeEdge")} onClick={() => props.onCommit(removeEdge(props.graph, edge.id), t("proto.workflowUi.change.removeEdge", { from: a.title, to: b.title }))}>
                       <Icon name="close-small" size="small" />
                     </button>
                   </span>
@@ -380,7 +394,7 @@ export function Canvas(props: CanvasProps) {
                 key={node.id}
                 role="button"
                 tabIndex={0}
-                aria-label={`${NODE_LABEL[node.type]}：${node.title}`}
+                aria-label={t("proto.workflowUi.canvas.nodeAria", { type: nodeLabel(node.type, t), title: node.title })}
                 aria-pressed={props.selected === node.id}
                 className={cx("workflow-node", props.selected === node.id && "is-selected", props.highlight.includes(node.id) && "is-highlight", props.proposed?.includes(node.id) && "is-proposed", status && `is-${status}`)}
                 style={{ left: node.x, top: node.y, width: NODE_W, height: NODE_H }}
@@ -406,8 +420,8 @@ export function Canvas(props: CanvasProps) {
                   {!status && node.type === "tool" && node.config.write && <span className="workflow-node-badge is-write">{t("proto.wf.tool.writeShort")}</span>}
                   {!status && props.issues?.has(node.id) && <span className="workflow-node-dot" aria-label={t("proto.wf.hasIssue")} />}
                 </div>
-                <div className="workflow-node-sub" title={nodeSummary(node, graph)}>
-                  {nodeSummary(node, graph)}
+                <div className="workflow-node-sub" title={nodeSummary(node, t, graph)}>
+                  {nodeSummary(node, t, graph)}
                 </div>
                 {!props.readOnly && node.type !== "end" && (
                   <Tooltip value={t("proto.wfn.portHint")} placement="bottom" gutter={8}>
@@ -456,7 +470,7 @@ export function Canvas(props: CanvasProps) {
           {!props.readOnly && <span className="workflow-toolbar-sep" />}
           {!props.readOnly &&
             tool("grid-16", t("proto.wf.tidy"), () => {
-              props.onCommit(autoLayout(props.graph), "整理布局")
+              props.onCommit(autoLayout(props.graph), t("proto.workflowUi.change.tidy"))
               requestAnimationFrame(() => fitRef.current())
             })}
         </div>

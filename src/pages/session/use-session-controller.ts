@@ -1,4 +1,5 @@
 import { usePrompt } from "@/stores/prompt"
+import { tSync } from "@/i18n"
 import { useNavigate } from "react-router"
 import { sessionService } from "@/services"
 import { useLayout } from "@/stores/layout"
@@ -21,7 +22,7 @@ export function useSessionController(projectId: string, sessionId?: string) {
       const resolved = resolvePicked()
       if (!resolved.ok) {
         useDevAgents.getState().pick(undefined)
-        return void showToast({ variant: "error", title: "该开发智能体当前不可用", description: "可能已撤销发布、移除共享或你已切换开发空间，已恢复为默认智能体" })
+        return void showToast({ variant: "error", title: tSync("proto.shell.agentUnavailable"), description: tSync("proto.shell.agentUnavailableDesc") })
       }
       const session = await sessionService.create(projectId, title)
       if (resolved.hit) {

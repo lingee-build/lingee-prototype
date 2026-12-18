@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "react-router"
+import { tSync } from "@/i18n"
 import { agentService } from "@/services"
 import { devStore } from "@/mock/dev-store"
 import type { Agent } from "@/mock/fixtures/dev"
@@ -19,7 +20,7 @@ export interface AgentInfo {
 
 const infoOf = (agents: Agent[], id: string): AgentInfo | undefined => {
   const own = agents.find((x) => x.id === id)
-  if (own) return { id, name: own.name, desc: own.desc, avatar: own.avatar, owner: "我", devTools: own.devTools ?? [], mine: true }
+  if (own) return { id, name: own.name, desc: own.desc, avatar: own.avatar, owner: tSync("proto.devAgentUi.owner.me"), devTools: own.devTools ?? [], mine: true }
   const ext = EXTERNAL_AGENTS.find((x) => x.id === id)
   return ext && { id, name: ext.name, desc: ext.desc, avatar: ext.avatar, owner: ext.owner, devTools: ext.devTools, mine: false }
 }
@@ -60,9 +61,9 @@ export function useStartDevSession() {
 export function resolvePicked() {
   const s = useDevAgents.getState()
   if (!s.picked) return { ok: true as const }
-  if (s.picked.source === "system") return { ok: true as const, hit: { agentId: s.picked.agentId, source: "system" as AgentSource, version: "内置" } }
+  if (s.picked.source === "system") return { ok: true as const, hit: { agentId: s.picked.agentId, source: "system" as AgentSource, version: tSync("proto.devAgentUi.version.builtin") } }
   if (s.picked.source === "agentTeam")
-    return addedTeamIds(s, devStore.agents).includes(s.picked.agentId) ? { ok: true as const, hit: { agentId: s.picked.agentId, source: "agentTeam" as AgentSource, version: s.installs.find((i) => i.agentId === s.picked!.agentId)?.version ?? "草稿" } } : { ok: false as const }
+    return addedTeamIds(s, devStore.agents).includes(s.picked.agentId) ? { ok: true as const, hit: { agentId: s.picked.agentId, source: "agentTeam" as AgentSource, version: s.installs.find((i) => i.agentId === s.picked!.agentId)?.version ?? tSync("proto.devAgentUi.version.draft") } } : { ok: false as const }
   const hit = availableAgents(s, mineSync()).find((x) => x.agentId === s.picked!.agentId)
   return hit ? { ok: true as const, hit } : { ok: false as const }
 }
@@ -85,9 +86,9 @@ export interface TeamInfo {
 /** 全部开发智能体团队：我创建的（开发资产中的团队）+ 他人发布的（演示目录） */
 export function teamsOf(agents: Agent[]): TeamInfo[] {
   const own = agents.filter((a) => a.purpose === "devTeam" && a.team).map((a) => ({
-    id: a.id, name: a.name, desc: a.desc, badge: "我创建的", members: a.team!.steps.map((x) => x.agentId), tags: ["流水线", `${a.team!.steps.length} 个阶段`], captain: a.team!.captain, mine: true,
+    id: a.id, name: a.name, desc: a.desc, badge: tSync("proto.devAgentUi.owner.mine"), members: a.team!.steps.map((x) => x.agentId), tags: [tSync("proto.devAgentUi.team.pipeline"), tSync("proto.devAgentUi.team.stageCount", { count: a.team!.steps.length })], captain: a.team!.captain, mine: true,
   }))
-  return [...own, ...DEV_TEAMS.map((t) => ({ ...t, badge: t.badge ?? "企业自建", mine: false }))]
+  return [...own, ...DEV_TEAMS.map((t) => ({ ...t, badge: t.badge ?? tSync("proto.devAgentUi.team.badgeEnterprise"), mine: false }))]
 }
 /** 我添加的团队：我创建的（开发完成即可用）+ 我安装的 */
 export function addedTeamIds(s: { records: PublishRecord[]; installs: Array<{ agentId: string }>; hiddenAdded: string[] }, agents: Agent[]) {
@@ -97,7 +98,7 @@ export function addedTeamIds(s: { records: PublishRecord[]; installs: Array<{ ag
 
 /** 资产状态：草稿（从未发布）/ 已发布 / 有更新（发布后草稿又改过） */
 export type AssetStatus = "draft" | "published" | "updated"
-export const ASSET_STATUS_LABEL: Record<AssetStatus, string> = { draft: "草稿", published: "已发布", updated: "有更新" }
+export const ASSET_STATUS_LABEL: Record<AssetStatus, string> = { draft: "proto.devAgentUi.assetStatus.draft", published: "proto.devAgentUi.assetStatus.published", updated: "proto.devAgentUi.assetStatus.updated" }
 export function assetStatus(s: { records: PublishRecord[]; versions: Record<string, Array<{ version: string; rev: number }>>; draftRev: Record<string, number> }, id: string): AssetStatus {
   const live = s.records.some((r) => r.agentId === id && r.scope !== "personal" && r.activeVersion && !r.revoked)
   if (!live) return "draft"
@@ -107,7 +108,7 @@ export function assetStatus(s: { records: PublishRecord[]; versions: Record<stri
 }
 /** 开发智能体 / 团队状态：未提交 / 审核中 / 空间发布 / 租户发布 / 已驳回 */
 export type DevLifecycle = "unsubmitted" | "reviewing" | "space" | "tenant" | "rejected"
-export const DEV_LIFECYCLE_LABEL: Record<DevLifecycle, string> = { unsubmitted: "未提交", reviewing: "审核中", space: "空间发布", tenant: "租户发布", rejected: "已驳回" }
+export const DEV_LIFECYCLE_LABEL: Record<DevLifecycle, string> = { unsubmitted: "proto.devAgentUi.lifecycle.unsubmitted", reviewing: "proto.devAgentUi.lifecycle.reviewing", space: "proto.devAgentUi.lifecycle.space", tenant: "proto.devAgentUi.lifecycle.tenant", rejected: "proto.devAgentUi.lifecycle.rejected" }
 export const DEV_LIFECYCLE_TAG = { unsubmitted: "normal", reviewing: "warning", space: "primary", tenant: "success", rejected: "error" } as const
 /** 优先级：审核中 > 已驳回 > 租户发布 > 空间发布 > 未提交 */
 export function devLifecycle(records: PublishRecord[], id: string): DevLifecycle {

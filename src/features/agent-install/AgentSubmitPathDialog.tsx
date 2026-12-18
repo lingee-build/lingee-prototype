@@ -6,11 +6,11 @@ import type { Agent } from "@/mock/fixtures/dev"
 
 export type AgentSubmitRoute = "enterprise" | "personal"
 
-const LABEL: Record<AgentSubmitRoute, string> = { enterprise: "企业分发", personal: "个人自用" }
+const LABEL: Record<AgentSubmitRoute, string> = { enterprise: "proto.agentInstall.route.enterprise", personal: "proto.agentInstall.route.personal" }
 
 const DESC: Record<AgentSubmitRoute, string> = {
-  enterprise: "适合团队共享，提交后需管理员在 Console 审核通过才会发布",
-  personal: "适合本人独立使用，检测通过后即时提交到 Work，无需审核",
+  enterprise: "proto.agentInstall.route.enterpriseDesc",
+  personal: "proto.agentInstall.route.personalDesc",
 }
 
 /**
@@ -37,13 +37,13 @@ export function AgentSubmitPathDialog(props: { agent: Agent; enterpriseDisabledR
         <span className={cx("flex size-7 items-center justify-center rounded-[8px]", iconClass)}>
           <Icon name={icon} size="small" className="size-4" />
         </span>
-        <span className="text-[16px] font-medium text-text-strong">{LABEL[value]}</span>
+        <span className="text-[16px] font-medium text-text-strong">{t(LABEL[value])}</span>
       </div>
-      <div className="mt-2 text-[13px] leading-[20px] text-text-weak">{disabled ? props.enterpriseDisabledReason : DESC[value]}</div>
+      <div className="mt-2 text-[13px] leading-[20px] text-text-weak">{disabled ? props.enterpriseDisabledReason : t(DESC[value])}</div>
     </button>
   )
   return (
-    <Dialog title="提交智能体 · 选择路径" fit className="w-[520px] !rounded-[24px] overflow-hidden">
+    <Dialog title={t("proto.agentInstall.route.title")} fit className="w-[520px] !rounded-[24px] overflow-hidden">
       <div className="space-y-3 px-5 pb-5">
         {option("enterprise", "building", "bg-[rgba(73,93,255,0.08)] text-[#495DFF]", disabledEnt)}
         {option("personal", "user", "bg-[var(--orange-50)] text-[var(--orange-600)]")}

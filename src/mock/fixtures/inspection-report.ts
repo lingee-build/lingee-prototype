@@ -318,6 +318,8 @@ export const INSPECTION_SCENARIOS: Record<string, ScenarioDef> = {
   sk_invoice: { state: "fail", report: "pass" },
   // 检测服务不可用：结论是未完成，不算通过也不算不通过
   sk_contract: { state: "incomplete" },
+  // 通过，但有提示项：运行依赖被放在规范外目录（如 config/），提交检测前置提示，不阻断
+  sk_roll_dice: { state: "passWarn", report: "pass" },
 }
 
 export function scenarioOf(skill: Skill): InspectionScenario {
@@ -410,7 +412,7 @@ export interface BuildOutcome {
 
 export const presetBuildOutcomes: Record<string, Record<string, BuildOutcome>> = {
   // 采购订单下推入库：正文超行（阻断）＋脚本交互式输入（提示），平台侧另报出 3 条阻断
-  // 引用深度不配结果：正文引用均为一级目录路径，符合要求 → 判定通过，不出现在列表（没列出的规则即通过）
+  // 没列出的规则即通过，不出现在列表
   sk_purchase: {
     "Body line count limit": {
       status: "fail",
@@ -437,6 +439,14 @@ export const presetBuildOutcomes: Record<string, Record<string, BuildOutcome>> =
       status: "warn",
       msg: "scripts/collect_receipt.py 使用 input() 等待用户输入",
       fix: "改成命令行参数传入；补参数说明与 --help 文档",
+    },
+  },
+  // 掷骰子：平台侧全通过，只有 Build 本地判定报提示（运行依赖放在规范外目录 config/）
+  sk_roll_dice: {
+    "Standard directory layout": {
+      status: "warn",
+      msg: "技能主目录包含规范外目录 config/，该目录不进提交包",
+      fix: "把运行依赖的配置移到 references/ 并同步正文引用；config/ 会留在原位置，不随包导出",
     },
   },
 }

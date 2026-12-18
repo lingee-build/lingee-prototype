@@ -5,7 +5,7 @@ import type { KnowledgeEntry } from "@/mock/fixtures/knowledge"
 import type { FolderState } from "./tree"
 
 /** 个人上传的知识在界面上统一显示的目录名（与线上一致，固定文案） */
-export const PERSONAL_UPLOAD_LABEL = "临时目录"
+export const PERSONAL_UPLOAD_LABEL = "proto.agentConfig.personalUploadLabel"
 /** 左树里「上传知识」入口的占位 id */
 export const PERSONAL_VIEW_ID = "__personal__"
 

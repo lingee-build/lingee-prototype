@@ -68,8 +68,8 @@ export function diffChanges(before: AgentForm, after: AgentForm, t: Translate) {
     JSON.stringify(normalizeDisplayInfo(before.displayInfo)) !== JSON.stringify(normalizeDisplayInfo(after.displayInfo)) &&
       t("proto.agentDisplay.changed"),
     before.name !== after.name && field("name", clip(after.name)),
-    before.tags.join() !== after.tags.join() && `修改标签：${after.tags.join("、") || "无"}`,
-    before.exampleQuestions.join("|") !== after.exampleQuestions.join("|") && "修改示例问法",
+    before.tags.join() !== after.tags.join() && t("proto.agentConfig.changedTags", { tags: after.tags.join(t("proto.session.listSeparator")) || t("proto.agentConfig.none") }),
+    before.exampleQuestions.join("|") !== after.exampleQuestions.join("|") && t("proto.agentConfig.changedQuestions"),
     before.desc !== after.desc && field("desc", clip(after.desc)),
     before.avatar !== after.avatar && field("avatar", ""),
     before.domain !== after.domain && field("domain", domainName(after.domain)),

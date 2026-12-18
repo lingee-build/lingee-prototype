@@ -182,7 +182,7 @@ export function KnowledgeBaseTab(props: TabProps) {
       <DocDetail
         name={personalDetail.name}
         format={fileExtension(personalDetail.name)}
-        tag={PERSONAL_UPLOAD_LABEL}
+        tag={t(PERSONAL_UPLOAD_LABEL)}
         tagOutlined
         size={personalDetail.size}
         time={t("kcode.agentKnowledge.uploadedAt", { time: date(personalDetail.updatedAt) })}
@@ -263,12 +263,12 @@ export function KnowledgeBaseTab(props: TabProps) {
                     className={cx("flex items-center gap-2 rounded-full text-[14px] cursor-pointer", current === PERSONAL_VIEW_ID ? ROW_ACTIVE : ROW_IDLE)}
                     style={{ minHeight: 38, padding: "7px 11px", marginBottom: 2 }}
                     onClick={() => setCurrent(PERSONAL_VIEW_ID)}
-                    title={PERSONAL_UPLOAD_LABEL}
+                    title={t(PERSONAL_UPLOAD_LABEL)}
                   >
                     <span className="w-4 shrink-0" />
                     <FolderCheckbox state="full" />
                     <KnowledgeFolderIcon className="shrink-0 text-text-base" />
-                    <span className="flex-1 truncate">{PERSONAL_UPLOAD_LABEL}</span>
+                    <span className="flex-1 truncate">{t(PERSONAL_UPLOAD_LABEL)}</span>
                     <span className="text-[12px] text-text-weak shrink-0">{personalShown.length}</span>
                   </div>
                 ) : (
@@ -299,7 +299,7 @@ export function KnowledgeBaseTab(props: TabProps) {
                 >
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-[11px] text-[var(--primary-500)] border border-[var(--primary-500)] bg-transparent rounded-[5px] font-medium" style={{ padding: "2px 8px" }}>
-                      {PERSONAL_UPLOAD_LABEL}
+                      {t(PERSONAL_UPLOAD_LABEL)}
                     </span>
                     <span className="text-[11px] text-text-weak font-semibold tracking-wide">{fileExtension(binding.name).toUpperCase()}</span>
                     {binding.status !== 2 && (

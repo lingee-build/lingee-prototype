@@ -43,7 +43,7 @@ export function AgentDrawer(props: { id: string; working: boolean }) {
           <CodeTags code={agent.id} tags={agent.tags} />
         </span>
         <span className="ml-auto flex items-center gap-1">
-          <BrandButton variant="primary" size="normal" icon="submit-upload" disabled={props.working} onClick={() => void devActions.publish(agent.id)}>提交</BrandButton>
+          <BrandButton variant="primary" size="normal" icon="submit-upload" disabled={props.working} onClick={() => void devActions.publish(agent.id)}>{t("proto.shell.submit")}</BrandButton>
         </span>
       </div>
       <div className="relative flex-1 min-h-0 overflow-y-auto p-5">

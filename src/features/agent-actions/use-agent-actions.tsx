@@ -101,8 +101,8 @@ export function useAgentActions(onChanged: () => void) {
         // 整单审核中：原提交人可以再次整单提交，覆盖原审核单；其他人不能
         const pending = useBundles.getState().records.find((r) => r.status === "pending" && r.agentId === agent.id)
         const reason = agent.backendStatus === "submitted"
-          ? pending?.submitter === currentDisplayName() ? undefined : "智能体正在审核中，暂不能再次提交企业分发"
-          : canSubmit(agent) || depsChanged ? undefined : "智能体及其技能、业务组件都没有新的修改，无需再次提交企业分发"
+          ? pending?.submitter === currentDisplayName() ? undefined : t("proto.agentActions.blockReviewing")
+          : canSubmit(agent) || depsChanged ? undefined : t("proto.agentActions.blockNoChanges")
         dialog.show(() => (
           <AgentSubmitPathDialog
             agent={agent}
@@ -132,7 +132,7 @@ export function useAgentActions(onChanged: () => void) {
         <ConfirmDialog
           variant="primary"
           title={t("kcode.agentConfig.withdraw.confirmTitle")}
-          description={members.length ? `确定撤回「${agent.name}」吗？随它一起提交的 ${members.length} 个技能和业务组件将同时撤回。` : t("kcode.agentConfig.withdraw.confirmContent", { name: agent.name })}
+          description={members.length ? t("proto.agentActions.withdrawWithMembers", { name: agent.name, count: members.length }) : t("kcode.agentConfig.withdraw.confirmContent", { name: agent.name })}
           cancelText={t("kcode.agentDev.delete.cancel")}
           confirmText={t("kcode.agentConfig.withdraw.confirmBtn")}
           onConfirm={() =>
@@ -165,7 +165,7 @@ export function useAgentActions(onChanged: () => void) {
             void agentService.remove(agent.id).then(() => {
               onChanged()
               showToast({ variant: "success", title: t("kcode.agentDev.delete.success") })
-            }).catch(error => showToast({ variant: "error", title: "删除失败", description: error instanceof Error ? error.message : "请恢复存储后重试" }))
+            }).catch(error => showToast({ variant: "error", title: t("proto.common.deleteFailed"), description: error instanceof Error ? error.message : t("proto.common.restoreStorageRetry") }))
           }}
         />
       ))

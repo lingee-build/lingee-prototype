@@ -233,7 +233,7 @@ function RunsDialog() {
                   #{runs.length - i} · {timeOf(run.startedAt)}
                 </span>
                 <span className={`workflow-record-status is-${run.status}`}>{t(`proto.wf.trial.status.${run.status}`)}</span>
-                <span>{(((run.endedAt ?? Date.now()) - run.startedAt) / 1000).toFixed(1)} 秒</span>
+                <span>{t("proto.workflowUi.duration.seconds", { value: (((run.endedAt ?? Date.now()) - run.startedAt) / 1000).toFixed(1) })}</span>
                 <span>{formatTokens(runTokens(run))}</span>
                 <span>{run.steps.filter((s) => s.status === "done").length}</span>
                 <button type="button" className="workflow-link" onClick={() => open(run)}>
@@ -288,7 +288,7 @@ function HistoryDialog(props: { id: string; locked: boolean }) {
                       cancelText={t("common.cancel")}
                       confirmText={t("proto.wf.history.restore")}
                       onConfirm={() => {
-                        useWorkflowEditor.getState().commit(structuredClone(v.graph), `恢复为第 ${v.seq} 次保存`)
+                        useWorkflowEditor.getState().commit(structuredClone(v.graph), t("proto.workflowUi.change.restoreSave", { seq: v.seq }))
                         showToast({ variant: "success", title: t("proto.wf.history.restored") })
                       }}
                     />

@@ -17,28 +17,26 @@ import { SettingsMcp } from "./SettingsMcp"
  * （通用 / 工作树 / 环境 / 技能 / MCP），各页签组件照录线上同名 settings-*.tsx。
  */
 
-const INERT = "现状功能，不在本需求范围"
-
 /** 左侧菜单（宿主原生菜单的示意仿制）：仅「开发配置」可进本页，其余置灰 */
-const NAV: Array<{ icon: string; label: string; group: 1 | 2 | 3 }> = [
-  { icon: "user", label: "账户管理", group: 1 },
-  { icon: "token-usage", label: "点数用量", group: 1 },
-  { icon: "settings-gear", label: "通用", group: 2 },
-  { icon: "global", label: "浏览器", group: 2 },
-  { icon: "pencil-16", label: "快捷键", group: 2 },
-  { icon: "dev", label: "开发配置", group: 2 },
-  { icon: "memory", label: "个人记忆", group: 2 },
-  { icon: "folder-16", label: "归档管理", group: 3 },
-  { icon: "info-fill", label: "帮助与反馈", group: 3 },
-  { icon: "info", label: "关于", group: 3 },
+const NAV: Array<{ icon: string; labelKey: string; group: 1 | 2 | 3 }> = [
+  { icon: "user", labelKey: "proto.settingsUi.navAccount", group: 1 },
+  { icon: "token-usage", labelKey: "sidebar.user.creditsUsage", group: 1 },
+  { icon: "settings-gear", labelKey: "settings.tab.general", group: 2 },
+  { icon: "global", labelKey: "proto.settingsUi.navBrowser", group: 2 },
+  { icon: "pencil-16", labelKey: "settings.tab.shortcuts", group: 2 },
+  { icon: "dev", labelKey: "settings.title", group: 2 },
+  { icon: "memory", labelKey: "proto.settingsUi.navMemory", group: 2 },
+  { icon: "folder-16", labelKey: "settings.archive.title", group: 3 },
+  { icon: "info-fill", labelKey: "proto.settingsUi.navHelp", group: 3 },
+  { icon: "info", labelKey: "proto.settingsUi.navAbout", group: 3 },
 ]
 
 const TABS = [
-  { key: "general", label: "通用" },
-  { key: "worktree", label: "工作树" },
-  { key: "environments", label: "环境" },
-  { key: "skills", label: "技能" },
-  { key: "mcp", label: "MCP" },
+  { key: "general", labelKey: "settings.tab.general" },
+  { key: "worktree", labelKey: "settings.worktree.title" },
+  { key: "environments", labelKey: "settings.environments.title" },
+  { key: "skills", labelKey: "settings.tab.skills" },
+  { key: "mcp", labelKey: "proto.settingsUi.tabMcp" },
 ] as const
 
 type TabKey = (typeof TABS)[number]["key"]
@@ -60,25 +58,25 @@ function SettingsPage() {
           className="mb-2 flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-[13px] text-text-base hover:bg-surface-base"
         >
           <Icon name="arrow-left" size="small" className="text-text-weak" />
-          返回应用
+          {t("proto.settingsUi.backToApp")}
         </button>
         {([1, 2, 3] as const).map((group) => (
           <div key={group} className="contents">
             {group > 1 && <div className="my-2 border-t border-[var(--border-weak-base)]" />}
             {NAV.filter((n) => n.group === group).map((n) => {
-              const on = n.label === "开发配置"
+              const on = n.labelKey === "settings.title"
               return (
                 <button
-                  key={n.label}
+                  key={n.labelKey}
                   type="button"
-                  title={on ? undefined : INERT}
+                  title={on ? undefined : t("proto.settingsUi.inert")}
                   className={cx(
                     "flex w-full cursor-default items-center gap-2.5 rounded-lg px-3 py-2 text-[13px]",
                     on ? "bg-[#F0F1FF] font-medium text-[#3A3FD6]" : "text-text-base",
                   )}
                 >
                   <Icon name={n.icon as never} size="small" className="text-text-weak" />
-                  {n.label}
+                  {t(n.labelKey)}
                 </button>
               )
             })}
@@ -99,7 +97,7 @@ function SettingsPage() {
             </h1>
           </div>
           <div>
-            <SegmentedControl className="w-fit" value={tab} onChange={(v) => setTab(v as TabKey)} items={TABS.map((x) => ({ value: x.key, label: x.label }))} />
+            <SegmentedControl className="w-fit" value={tab} onChange={(v) => setTab(v as TabKey)} items={TABS.map((x) => ({ value: x.key, label: t(x.labelKey) }))} />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             {tab === "general" ? (

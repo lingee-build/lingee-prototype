@@ -193,7 +193,7 @@ function layerClosed(chain: Chain, layer: Layer) {
 const busyMap = new Map<string, string>()
 
 /** 「进行中」的互斥口径：与 McpAppBusy 的置灰规则一致——上传 / 测试 / 提交 / 导出进行中时，其它动作都不能再发起 */
-const BUSY_LABEL: Record<string, string> = { test: "上传", localTest: "本地测试", submit: "提交", export: "导出", check: "检测", install: "安装", withdraw: "撤回", delete: "删除" }
+const BUSY_LABEL: Record<string, string> = { test: "proto.devAction.busyLabel.test", localTest: "proto.devAction.busyLabel.localTest", submit: "proto.devAction.busyLabel.submit", export: "proto.devAction.busyLabel.export", check: "proto.devAction.busyLabel.check", install: "proto.devAction.busyLabel.install", withdraw: "proto.devAction.busyLabel.withdraw", delete: "proto.devAction.busyLabel.delete" }
 
 function busyKey(kind: string, id: string) {
   return `${kind}:${id}`
@@ -227,8 +227,8 @@ export function devConfirmPending(): boolean {
 export function devObjectBusyReason(kind: "skill" | "mcpapp", id: string): string | undefined {
   const action = busyMap.get(`${kind}:${id}`)
   if (!action) return undefined
-  const label = BUSY_LABEL[action] ?? action
-  return `${label}进行中，等它结束再发起其它操作`
+  const label = BUSY_LABEL[action] ? t(BUSY_LABEL[action]) : action
+  return t("proto.devAction.busyReason", { label })
 }
 
 /**
@@ -250,7 +250,7 @@ function execute(chain: Chain, task: () => unknown): Promise<void> {
   }
   return Promise.resolve()
     .then(task)
-    .then((value) => done(isResult(value) ? value : undefined), () => done({ status: "failed", reason: "执行出错，请到开发页查看" }))
+    .then((value) => done(isResult(value) ? value : undefined), () => done({ status: "failed", reason: t("proto.devAction.execError") }))
 }
 const isResult = (value: unknown): value is DevActionResult =>
   !!value && typeof value === "object" && "status" in value && typeof (value as DevActionResult).status === "string"
@@ -302,8 +302,8 @@ export async function openLocalTest(kind: "skill" | "mcpapp", id: string): Promi
       ? devStore.skills.find((x) => x.id === id)
       : devStore.mcpApps.find((x) => x.appCode === id)
   const name = object ? (kind === "skill" ? (object as Skill).displayName : (object as McpApp).appName) : ""
-  if (!object) return { ok: false, reason: kind === "skill" ? "技能已不存在，请刷新后重试" : "业务组件已不存在，请刷新后重试" }
-  const session = await sessionService.create(object.projectId, `测试 · ${name}`, { objectId: `${kind}:${id}` })
+  if (!object) return { ok: false, reason: t(kind === "skill" ? "proto.devAction.skillMissing" : "proto.devAction.mcpAppMissing") }
+  const session = await sessionService.create(object.projectId, t("proto.devAction.testSessionTitle", { name }), { objectId: `${kind}:${id}` })
   useSync.getState().apply({ type: "session.updated", session: structuredClone(session) })
   useSync.setState((s) => ({ messages: { ...s.messages, [session.id]: [] } }))
   useLayout.getState().expandGroup(session.projectId)
@@ -444,7 +444,7 @@ function skillSubmitWizard(chain: Chain, skill: Skill, route: "enterprise" | "pe
         if (blockedReported || chain.settled || summary.fail === 0) return
         blockedReported = true
         const reasons = summary.reasons.filter(Boolean)
-        settle(chain, { status: "failed", reason: `检测未通过，本次没有提交。${reasons.join("；")}`, detail: { pass: summary.pass, fail: summary.fail } }, { keepLayer: true })
+        settle(chain, { status: "failed", reason: t("proto.devAction.checkFailedReason", { reasons: reasons.join(t("proto.devAction.reasonSep")) }), detail: { pass: summary.pass, fail: summary.fail } }, { keepLayer: true })
       }}
       onSubmitted={(skills, submittedRoute, scopes) => {
         if (chain.settled || !skills.some((x) => x.id === skill.id)) return
@@ -500,8 +500,8 @@ function deleteFlow(chain: Chain, skill: Skill) {
           await skillService.remove(skills.map((x) => x.id))
         } catch {
           removing = false
-          finishExecuting(chain, { status: "failed", reason: "删除未完成：请到技能开发页查看" })
-          throw new Error("删除未完成")
+          finishExecuting(chain, { status: "failed", reason: t("proto.devAction.deleteIncomplete") })
+          throw new Error(t("proto.devAction.deleteIncompleteShort"))
         }
         removing = false
         finishExecuting(chain, ok())
@@ -582,7 +582,7 @@ function skillCardFlow(chain: Chain, skill: Skill, action: SkillConfirmAction, t
   const push: CardPush = (init) => {
     const partId = pushDevActionCard(ticket, init)
     // 票据已不在等待（这一轮被中止等）：如实按失败结算，不装作卡发出来了
-    if (!partId) settle(chain, failed("这一轮已不在等待，请重新发起"))
+    if (!partId) settle(chain, failed(t("proto.devAction.notWaiting")))
     return partId
   }
   switch (action) {
@@ -673,7 +673,7 @@ function submitCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPu
         patchDevActionCard(ticket, partId, { state: "failed", data })
         freezeCard(partId, goFix)
         endExecuting(chain)
-        settle(chain, { status: "failed", reason: `检测未通过，本次没有提交。${summary.reasons.join("；")}`, detail: { pass: summary.pass, fail: summary.fail } })
+        settle(chain, { status: "failed", reason: t("proto.devAction.checkFailedReason", { reasons: summary.reasons.join(t("proto.devAction.reasonSep")) }), detail: { pass: summary.pass, fail: summary.fail } })
         return
       }
       // 检测通过：回到确认步等用户点「提交」——等待标记如实改回「等待确认」
@@ -738,7 +738,7 @@ function submitCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPu
 }
 
 /** 企业分发状态词（撤回复核时如实说它现在是什么状态） */
-const CARD_ENT_STATUS: Record<string, string> = { saved: "待提交", published: "已发布", rejected: "已驳回", withdrawn: "已撤回" }
+const CARD_ENT_STATUS: Record<string, string> = { saved: "proto.devAction.entStatus.saved", published: "proto.devAction.entStatus.published", rejected: "proto.devAction.entStatus.rejected", withdrawn: "proto.devAction.entStatus.withdrawn" }
 
 /** 撤回（会话卡）：点确认时程序复核审核状态——可能已被别的入口撤回、或审核状态已变（PRD：前置失效不执行） */
 function withdrawCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPush) {
@@ -756,14 +756,14 @@ function withdrawCardFlow(chain: Chain, skill: Skill, ticket: string, push: Card
       if (kind !== "confirm") return
       const fresh = devStore.skills.find((x) => x.id === skill.id)
       if (!fresh) {
-        patchDevActionCard(ticket, partId, { state: "failed", data: { note: "技能已不存在，请刷新后重试" } })
-        settle(chain, failed("技能已不存在，请刷新后重试"))
+        patchDevActionCard(ticket, partId, { state: "failed", data: { note: t("proto.devAction.skillMissing") } })
+        settle(chain, failed(t("proto.devAction.skillMissing")))
         return
       }
       if (fresh.enterpriseStatus !== "submitted") {
         const status = CARD_ENT_STATUS[fresh.enterpriseStatus] ?? fresh.enterpriseStatus
         patchDevActionCard(ticket, partId, { state: "expired", data: { note: t("proto.devCard.withdraw.expired", { status }) } })
-        settle(chain, failed(`该技能已不在审核中（${status}），无需撤回`))
+        settle(chain, failed(t("proto.devAction.notInReview", { status })))
         return
       }
       patchDevActionCard(ticket, partId, { state: "executing", data: { note: t("proto.devCard.withdraw.running") } })
@@ -808,9 +808,9 @@ function deleteCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPu
         try {
           await skillService.remove([skill.id])
         } catch {
-          patchDevActionCard(ticket, partId, { state: "failed", data: { note: "删除未完成：请到技能开发页查看" } })
+          patchDevActionCard(ticket, partId, { state: "failed", data: { note: t("proto.devAction.deleteIncomplete") } })
           freezeCard(partId)
-          finishExecuting(chain, failed("删除未完成：请到技能开发页查看"))
+          finishExecuting(chain, failed(t("proto.devAction.deleteIncomplete")))
           return
         }
         patchDevActionCard(ticket, partId, { state: "done", data: { note: t("proto.devCard.delete.done") } })
@@ -828,8 +828,8 @@ function exportCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPu
     try {
       pack = await createDemoArtifactPackage("skill", skill.id)
     } catch (error) {
-      if (openArtifactConfigDialog(chain, "skill", skill.id, "产物缺少必要的配置文件，请先修复后再导出")) return
-      settle(chain, failed(error instanceof Error ? error.message : "导出未完成，请到开发页查看"))
+      if (openArtifactConfigDialog(chain, "skill", skill.id, t("proto.devAction.configMissingExport"))) return
+      settle(chain, failed(error instanceof Error ? error.message : t("proto.devAction.exportIncomplete")))
       return
     }
     // 备包期间链可能已被结算（如会话被中止）：不再推卡
@@ -901,13 +901,14 @@ function exportCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPu
 const DEMO_OCCUPIED_DIRS = ["~/Documents/lingee-export"]
 
 /** 选定目录后才做：同名 → 覆盖确认；用户点「取消」＝不导出。返回 false 表示用户取消 */
-function confirmOverwrite(chain: Chain, kindLabel: string, name: string, dir: string, onConfirmed: () => void) {
+function confirmOverwrite(chain: Chain, kind: "skill" | "mcpapp", name: string, dir: string, onConfirmed: () => void) {
+  const kindLabel = t(kind === "skill" ? "proto.devAction.kind.skill" : "proto.devAction.kind.mcpapp")
   if (!DEMO_OCCUPIED_DIRS.includes(dir)) {
     onConfirmed()
     return
   }
   // 标题里的对象叫法随类型走：技能导出不说「组件」
-  const titleKey = kindLabel === "技能" ? "proto.export.conflict.skillTitle" : "proto.export.conflict.title"
+  const titleKey = kind === "skill" ? "proto.export.conflict.skillTitle" : "proto.export.conflict.title"
   show(() => (
     <ConfirmDialog
       title={t(titleKey)}
@@ -927,13 +928,13 @@ function exportFlow(chain: Chain, skill: Skill, exportPath?: string) {
       pack = await createDemoArtifactPackage("skill", skill.id)
     } catch (error) {
       // 产物配置缺失：打开现有「产物待修复」界面（与卡片菜单的导出同一行为）；其余原因带回会话
-      if (openArtifactConfigDialog(chain, "skill", skill.id, "产物缺少必要的配置文件，请先修复后再导出")) return
-      settle(chain, failed(error instanceof Error ? error.message : "导出未完成，请到开发页查看"))
+      if (openArtifactConfigDialog(chain, "skill", skill.id, t("proto.devAction.configMissingExport"))) return
+      settle(chain, failed(error instanceof Error ? error.message : t("proto.devAction.exportIncomplete")))
       return
     }
     // 备包期间链可能已被结算（如会话被中止）：不再弹选目录
     if (chain.settled) return
-    pickDirAndWrite(chain, "技能", skill.displayName, skill.name, exportPath, async (dir) => {
+    pickDirAndWrite(chain, "skill", skill.displayName, skill.name, exportPath, async (dir) => {
       const files = [{ name: pack.filename, bytes: pack.bytes }]
       await saveFiles(dir, pack.filename, files)
       // 回复里的 N 必须与目标目录里实际出现的文件数一致（PRD AC-12）：技能导出落盘的是 1 个压缩包，不是包内的条目数
@@ -959,7 +960,7 @@ async function saveFiles(dir: string, filename: string, files: Array<{ name: str
 /** 选目录 → 同名覆盖确认 → 写文件 → 结算 */
 function pickDirAndWrite(
   chain: Chain,
-  kindLabel: string,
+  kind: "skill" | "mcpapp",
   displayName: string,
   code: string,
   exportPath: string | undefined,
@@ -973,7 +974,7 @@ function pickDirAndWrite(
       fromSession={chain.fromSession}
       onCancel={() => settle(chain, { status: "cancelled" })}
       onPicked={(dir) => {
-        const writeIt = () => confirmOverwrite(chain, kindLabel, displayName, dir.path, () => {
+        const writeIt = () => confirmOverwrite(chain, kind, displayName, dir.path, () => {
           void execute(chain, () => write(dir.path))
         })
         if (stale?.()) confirmStaleArtifact(chain, writeIt)
@@ -1070,7 +1071,7 @@ function confirmUnchanged(chain: Chain, app: McpApp, onConfirmed: () => void) {
 }
 
 const failedValidationReason = (app: McpApp, issues: string[]) =>
-  `上传前校验未通过：info.json 有 ${issues.length} 项必填字段缺失（${issues.join("、")}）`
+  t("proto.devAction.validationFailedReason", { count: issues.length, fields: issues.join(t("proto.session.listSeparator")) })
 
 /**
  * 上传前校验不通过：弹现有「上传前校验未通过」（云端测试与提交共用）。
@@ -1087,7 +1088,7 @@ function validationFailed(chain: Chain, app: McpApp, issues: string[]) {
         // 先结算再去修复：关窗触发的 onClose 看到链已结算，不会再按取消结算
         settle(chain, { status: "transfer" })
         useDialogStore.getState().close()
-        chain.options.onGoFix?.([{ kind: "mcpapp", id: app.appCode, items: issues.map((field) => ({ checkId: field, reason: `info.json 必填字段「${field}」缺失`, status: "fail" })) }])
+        chain.options.onGoFix?.([{ kind: "mcpapp", id: app.appCode, items: issues.map((field) => ({ checkId: field, reason: t("proto.devAction.fieldMissing", { field }), status: "fail" })) }])
       }}
     />
   ), chain, {
@@ -1141,23 +1142,23 @@ function appExportFlow(chain: Chain, app: McpApp, exportPath?: string) {
   void (async () => {
     // 未构建打包：不弹选目录窗口（与卡片菜单同一道前置；会话发起时剧本已先拦下并说明）
     if (!isAppBuilt(app)) {
-      showToast({ variant: "warning", description: "请先构建打包业务组件后再导出" })
-      settle(chain, { status: "failed", reason: "请先构建打包业务组件后再导出" })
+      showToast({ variant: "warning", description: t("proto.devAction.buildFirst") })
+      settle(chain, { status: "failed", reason: t("proto.devAction.buildFirst") })
       return
     }
     let pack: { filename: string; files: string[]; bytes: Uint8Array }
     try {
       // 产物配置缺失（登记的演示对象，或组件目录没有 info.json）：与剧本层的判定同口径，弹下面同一个「产物待修复」界面
-      if (configMissing(configTarget("mcpapp", app.appCode)!)) throw new Error("产物缺少必要的配置文件（如 info.json），请先修复")
+      if (configMissing(configTarget("mcpapp", app.appCode)!)) throw new Error(t("proto.devAction.configMissing"))
       pack = await createDemoMcpAppPackage(app)
     } catch (error) {
       // 组件目录没有 info.json：打开现有「产物待修复」界面（AC-15）；会话发起时等用户处理完窗口再说明结果
-      if (openArtifactConfigDialog(chain, "mcpapp", app.appCode, "产物缺少必要的配置文件（如 info.json），请先修复后再导出")) return
-      settle(chain, failed(error instanceof Error ? error.message : "导出未完成，请到开发页查看"))
+      if (openArtifactConfigDialog(chain, "mcpapp", app.appCode, t("proto.devAction.configMissingBeforeExport"))) return
+      settle(chain, failed(error instanceof Error ? error.message : t("proto.devAction.exportIncomplete")))
       return
     }
     if (chain.settled) return
-    pickDirAndWrite(chain, "业务组件", app.appName, app.appCode, exportPath, async (dir) => {
+    pickDirAndWrite(chain, "mcpapp", app.appName, app.appCode, exportPath, async (dir) => {
       await saveFiles(dir, pack.filename, [{ name: pack.filename, bytes: pack.bytes }])
       return ok({ dir })
     }, () => app.buildStatus === "stale")
@@ -1172,7 +1173,7 @@ const isAppBuilt = (app: McpApp) => app.buildStatus === "success" || app.buildSt
 
 /** 业务组件的交付包：原型用 dist/ + info.json 的演示包代替真实产物 */
 async function createDemoMcpAppPackage(app: McpApp) {
-  if (!app.info) throw new Error("产物缺少必要的配置文件（如 info.json），请先修复")
+  if (!app.info) throw new Error(t("proto.devAction.configMissing"))
   const { default: JSZip } = await import("jszip")
   const zip = new JSZip()
   zip.file("info.json", JSON.stringify(app.info, null, 2))

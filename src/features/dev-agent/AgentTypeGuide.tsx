@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
+import { useT, type Translate } from "@/i18n"
 import { publicUrl } from "@/lib/public-url"
 
 type Purpose = "business" | "dev" | "devTeam"
@@ -7,15 +8,15 @@ const KEY = "guide:agent-moved:v2"
 /** 原型模拟：当前租户是否在开发智能体灰度名单（灰度租户原来有「协作开发」菜单）。演示非灰度：localStorage.setItem("proto:gray-tenant", "0") */
 const isGrayTenant = () => localStorage.getItem("proto:gray-tenant") !== "0"
 
-const TABS: Array<{ value: Purpose; label: string }> = [
-  { value: "business", label: "业务智能体" },
-  { value: "dev", label: "开发智能体" },
-  { value: "devTeam", label: "开发智能体团队" },
+const TABS: Array<{ value: Purpose; labelKey: string }> = [
+  { value: "business", labelKey: "proto.devAgentUi.purpose.business" },
+  { value: "dev", labelKey: "proto.devAgentUi.purpose.dev" },
+  { value: "devTeam", labelKey: "proto.devAgentUi.purpose.devTeam" },
 ]
 /** 气泡中的类型说明：开发智能体与团队合并为一条 */
 const TIPS = [
-  { key: "business", text: "业务智能体：处理业务任务，发布到 Work 使用" },
-  { key: "dev", text: "开发智能体和团队：处理开发任务，在 Build 中使用" },
+  { key: "business", textKey: "proto.devAgentUi.guide.tip.business" },
+  { key: "dev", textKey: "proto.devAgentUi.guide.tip.dev" },
 ]
 
 const BORDER = "#C3C8FF"
@@ -37,6 +38,7 @@ const S: Record<string, CSSProperties> = {
 
 /** 仅灰度租户：首次打开「开发资产 → 智能体」时，在三个类型页签下方弹一次灵基引导气泡（不遮挡页签），点「知道了」后不再出现 */
 export function AgentGuideBubble() {
+  const t = useT()
   const [open, setOpen] = useState(() => {
     // 演示用：地址带 ?guide=reset 时重新显示气泡
     if (new URLSearchParams(location.search).get("guide") === "reset") localStorage.removeItem(KEY)
@@ -68,15 +70,15 @@ export function AgentGuideBubble() {
       <img src={publicUrl("/lingee-mascot-point.png")} alt="" style={{ ...S.mascot, left: pos.mascot, top: -60 }} />
       <div style={{ ...S.card, minHeight: pos.minHeight }}>
         <span style={{ ...S.arrow, left: pos.arrow }} />
-        <div style={S.title}>智能体管理都在这里啦</div>
-        <div style={S.desc}>开发智能体和团队已从「协作开发」移到这里</div>
+        <div style={S.title}>{t("proto.devAgentUi.guide.title")}</div>
+        <div style={S.desc}>{t("proto.devAgentUi.guide.desc")}</div>
         <ul style={{ ...S.desc, marginTop: 6, marginBottom: 10, paddingLeft: 18, listStyle: "disc" }}>
-          {TIPS.map((t) => <li key={t.key} style={{ listStyle: "disc" }}>{t.text}</li>)}
+          {TIPS.map((tip) => <li key={tip.key} style={{ listStyle: "disc" }}>{t(tip.textKey)}</li>)}
         </ul>
-        <button type="button" onClick={close} style={S.btn}>知道了</button>
+        <button type="button" onClick={close} style={S.btn}>{t("proto.devAgentUi.guide.ok")}</button>
       </div>
     </div>, document.body)}</>
 }
 
 /** 智能体页内的类型页签 */
-export const agentTabs = () => TABS.map((t) => ({ value: t.value, label: t.label }))
+export const agentTabs = (t: Translate) => TABS.map((tab) => ({ value: tab.value, label: t(tab.labelKey) }))

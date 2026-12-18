@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import { tSync } from "@/i18n"
 import { SPACES, type DemoRole } from "@/features/dev-agent/catalog"
 
 /**
@@ -32,8 +33,8 @@ export interface PublishRecord {
 export type RecordStatus = "pending" | "rejected" | "active" | "revoked"
 export const recordStatus = (r: PublishRecord): RecordStatus =>
   r.pending?.state === "reviewing" ? "pending" : r.pending?.state === "rejected" ? "rejected" : r.revoked || !r.activeVersion ? "revoked" : "active"
-export const RECORD_STATUS_LABEL: Record<RecordStatus, string> = { pending: "待审核", rejected: "已驳回", active: "已生效", revoked: "已取消发布" }
-export const SCOPE_LABEL: Record<PublishScope, string> = { personal: "个人使用", team: "空间共享", tenant: "租户内共享" }
+export const RECORD_STATUS_LABEL: Record<RecordStatus, string> = { pending: "proto.devAgentUi.recordStatus.pending", rejected: "proto.devAgentUi.recordStatus.rejected", active: "proto.devAgentUi.recordStatus.active", revoked: "proto.devAgentUi.recordStatus.revoked" }
+export const SCOPE_LABEL: Record<PublishScope, string> = { personal: "proto.devAgentUi.scope.personal", team: "proto.devAgentUi.scope.team", tenant: "proto.devAgentUi.scope.tenant" }
 
 /** 发布记录：哪个版本发布到了哪个位置 */
 export interface PublishLog {
@@ -47,7 +48,7 @@ export interface PublishLog {
   state: "published" | "reviewing" | "rejected" | "withdrawn" | "removed"
   reason?: string
 }
-export const LOG_STATE_LABEL: Record<PublishLog["state"], string> = { published: "已发布", reviewing: "待审核", rejected: "已驳回", withdrawn: "已撤回", removed: "已移出" }
+export const LOG_STATE_LABEL: Record<PublishLog["state"], string> = { published: "proto.devAgentUi.logState.published", reviewing: "proto.devAgentUi.logState.reviewing", rejected: "proto.devAgentUi.logState.rejected", withdrawn: "proto.devAgentUi.logState.withdrawn", removed: "proto.devAgentUi.logState.removed" }
 
 /** 空间发布申请：发布到具体空间，由该空间管理员审核；审核通过即加入空间。管理员本人发布到自己管理的空间直接加入 */
 export interface SpaceRequest {
@@ -61,7 +62,7 @@ export interface SpaceRequest {
   submitter: string
   at: string
 }
-export const SPACE_STATE_LABEL: Record<SpaceRequest["state"], string> = { reviewing: "审核中", joined: "已加入", rejected: "已驳回", removed: "已移出" }
+export const SPACE_STATE_LABEL: Record<SpaceRequest["state"], string> = { reviewing: "proto.devAgentUi.spaceState.reviewing", joined: "proto.devAgentUi.spaceState.joined", rejected: "proto.devAgentUi.spaceState.rejected", removed: "proto.devAgentUi.spaceState.removed" }
 
 export interface Install {
   agentId: string
@@ -350,7 +351,7 @@ export function liveVersion(records: PublishRecord[], agentId: string) {
  */
 export function availableAgents(s: Pick<DevAgentState, "records" | "installs">, mine: Set<string>): AvailableAgent[] {
   const out = new Map<string, AvailableAgent>()
-  for (const id of mine) out.set(id, { agentId: id, source: "personal", version: liveVersion(s.records, id) ?? "草稿" })
+  for (const id of mine) out.set(id, { agentId: id, source: "personal", version: liveVersion(s.records, id) ?? tSync("proto.devAgentUi.version.draft") })
   for (const i of s.installs) if (!i.agentId.startsWith("team:") && !out.has(i.agentId) && liveVersion(s.records, i.agentId)) out.set(i.agentId, { agentId: i.agentId, source: "installed", version: i.version })
   return [...out.values()]
 }
@@ -360,7 +361,13 @@ export function installable(s: Pick<DevAgentState, "records" | "installs" | "spa
   return [...new Set(s.records.filter((r) => r.activeVersion && !r.revoked && (r.scope === "tenant" || (r.scope === "team" && linked.has(r.agentId)))).map((r) => r.agentId))]
     .filter((id) => !exclude.has(id) && !s.installs.some((i) => i.agentId === id))
 }
-export const SOURCE_LABEL: Record<AgentSource, string> = { system: "系统智能体", personal: "个人智能体", team: "空间智能体", installed: "已安装智能体", agentTeam: "开发智能体团队" }
+export const SOURCE_LABEL: Record<AgentSource, string> = {
+  system: "proto.agentSource.system",
+  personal: "proto.agentSource.personal",
+  team: "proto.agentSource.team",
+  installed: "proto.agentSource.installed",
+  agentTeam: "proto.agentSource.agentTeam",
+}
 
 /** 发布范围只升不并存：租户级包含空间共享，同一资产只有一条版本线 */
 export function currentScope(records: PublishRecord[], agentId: string): "team" | "tenant" | undefined {

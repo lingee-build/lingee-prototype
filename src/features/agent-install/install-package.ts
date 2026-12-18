@@ -1,5 +1,6 @@
 import type { Agent, Skill } from "@/mock/fixtures/dev"
 import { conclusionOf } from "@/mock/fixtures/inspection-report"
+import { tSync } from "@/i18n"
 
 /**
  * 智能体个人自用到 Work：安装包组成与安装前检测（原型模拟）。
@@ -19,17 +20,18 @@ export interface CheckIssue {
   suggestion: string
 }
 
-export const CHECK_STEPS: Array<{ key: "pack" | CheckCategory; label: string }> = [
-  { key: "pack", label: "打包智能体及关联技能" },
-  { key: "spec", label: "规范扫描" },
-  { key: "security", label: "安全扫描" },
-  { key: "tool", label: "工具存在性检测" },
+export const CHECK_STEPS: Array<{ key: "pack" | CheckCategory; labelKey: string }> = [
+  { key: "pack", labelKey: "proto.agentInstall.step.pack" },
+  { key: "spec", labelKey: "proto.agentInstall.step.spec" },
+  { key: "security", labelKey: "proto.agentInstall.step.security" },
+  { key: "tool", labelKey: "proto.agentInstall.step.tool" },
 ]
 
+/** 分类展示名（key）：渲染处 t(...) */
 export const CATEGORY_LABEL: Record<CheckCategory, string> = {
-  spec: "规范扫描",
-  security: "安全扫描",
-  tool: "工具存在性",
+  spec: "proto.agentInstall.cat.spec",
+  security: "proto.agentInstall.cat.security",
+  tool: "proto.agentInstall.cat.tool",
 }
 
 /** 当前 Build 开发环境已有的工具（演示数据） */
@@ -76,8 +78,8 @@ export function runInstallChecks(agent: Agent, skills: Skill[], fixed: boolean):
     issues.push({
       category: "spec",
       skillName: "周报生成",
-      problem: "SKILL.md 缺少 description 中的触发说明，智能体无法判断何时调用该技能。",
-      suggestion: "在 description 中补充「何时使用」的说明，例如：用户要求生成销售周报时使用。",
+      problem: tSync("proto.agentInstall.issue.specTrigger.problem"),
+      suggestion: tSync("proto.agentInstall.issue.specTrigger.suggestion"),
     })
   }
 
@@ -87,8 +89,8 @@ export function runInstallChecks(agent: Agent, skills: Skill[], fixed: boolean):
       issues.push({
         category: "spec",
         skillName: ref.name,
-        problem: "技能检测未通过：存在不符合技能规范的必修项。",
-        suggestion: "在技能开发页对该技能执行「检测」，按提示修复后重新提交。",
+        problem: tSync("proto.agentInstall.issue.skillFailed.problem"),
+        suggestion: tSync("proto.agentInstall.issue.skillFailed.suggestion"),
       })
     }
     for (const tool of toolsOf(ref.skillName)) {
@@ -96,8 +98,8 @@ export function runInstallChecks(agent: Agent, skills: Skill[], fixed: boolean):
         issues.push({
           category: "tool",
           skillName: ref.name,
-          problem: `声明的工具「${tool}」在当前 Build 开发环境中不存在。`,
-          suggestion: "在开发环境中接入该工具，或从技能中移除对它的引用后重新提交。",
+          problem: tSync("proto.agentInstall.issue.toolMissing.problem", { tool }),
+          suggestion: tSync("proto.agentInstall.issue.toolMissing.suggestion"),
         })
       }
     }
@@ -108,8 +110,8 @@ export function runInstallChecks(agent: Agent, skills: Skill[], fixed: boolean):
     issues.push({
       category: "security",
       skillName: "费用报销提交",
-      problem: "scripts/submit.py 中包含明文 AccessKey。",
-      suggestion: "删除脚本中的密钥，改为通过连接器授权获取凭据。",
+      problem: tSync("proto.agentInstall.issue.secret.problem"),
+      suggestion: tSync("proto.agentInstall.issue.secret.suggestion"),
     })
   }
   return issues

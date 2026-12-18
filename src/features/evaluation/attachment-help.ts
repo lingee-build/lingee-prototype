@@ -1,2 +1,5 @@
-export const sessionAttachmentTip = "用例开始时提供的附件，所有对话轮次均可使用"
-export const turnAttachmentTip = "随这一轮问题提供的材料。"
+import { tSync } from "@/i18n"
+
+/** 取当前语言；切换语言后在下次渲染时求值，不要在模块顶层固化。 */
+export const sessionAttachmentTip = () => tSync("proto.evalUi.attachment.sessionTip")
+export const turnAttachmentTip = () => tSync("proto.evalUi.attachment.turnTip")

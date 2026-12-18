@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { BrandButton, Dialog, Icon, Input, useDialog } from "@/ui"
+import { useT } from "@/i18n"
 import { cx } from "@/lib/cx"
 import type { Agent } from "@/mock/fixtures/dev"
 import { useDevAgents } from "@/stores/dev-agents"
@@ -22,6 +23,7 @@ const FILES: Record<string, string> = {
 
 /** 开发智能体调试（草稿）：展示调试环境、工具调用过程与开发产物。全部为模拟执行 */
 export function DevDebugDialog(props: { agent: Agent }) {
+  const t = useT()
   const dialog = useDialog()
   const space = useDevAgents((s) => s.space)
   const tools = props.agent.devTools ?? []
@@ -39,22 +41,22 @@ export function DevDebugDialog(props: { agent: Agent }) {
   }
   const wroteFiles = tools.includes("file-rw") || tools.includes("skill-create")
   return (
-    <Dialog title={`调试 · ${props.agent.name}`} fit className="w-[860px] !max-w-[92vw] !rounded-[24px] overflow-hidden">
+    <Dialog title={t("proto.devAgentUi.debug.title", { name: props.agent.name })} fit className="w-[860px] !max-w-[92vw] !rounded-[24px] overflow-hidden">
       <div className="flex flex-col gap-3 px-5 pb-5" data-testid="dev-debug-dialog">
         <div className="flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-text-weak">
-          <span>调试版本：草稿</span>
-          <span>开发空间：{spaceName(space)}</span>
-          <span>工作目录：/workspace/erp-skills（模拟）</span>
-          <span>权限：按当前调试者身份校验</span>
+          <span>{t("proto.devAgentUi.debug.version", { version: t("proto.devAgentUi.version.draft") })}</span>
+          <span>{t("proto.devAgentUi.debug.space", { space: spaceName(space) })}</span>
+          <span>{t("proto.devAgentUi.debug.workdir", { path: "/workspace/erp-skills" })}</span>
+          <span>{t("proto.devAgentUi.debug.permission")}</span>
         </div>
         <div className="flex items-end gap-2">
-          <div className="flex-1"><Input label="调试任务" value={prompt} onChange={setPrompt} /></div>
-          <BrandButton variant="primary" size="normal" disabled={running || !prompt.trim()} onClick={run}>{done ? "重新运行" : running ? "运行中…" : "运行调试"}</BrandButton>
+          <div className="flex-1"><Input label={t("proto.devAgentUi.debug.task")} value={prompt} onChange={setPrompt} /></div>
+          <BrandButton variant="primary" size="normal" disabled={running || !prompt.trim()} onClick={run}>{done ? t("proto.devAgentUi.debug.rerun") : running ? t("proto.devAgentUi.debug.running") : t("proto.devAgentUi.debug.run")}</BrandButton>
         </div>
         <div className="grid grid-cols-[1fr_1.1fr] gap-3" style={{ minHeight: 320 }}>
           <div className="flex flex-col gap-2 rounded-[12px] border border-[var(--border-weak-base)] p-3">
-            <span className="text-[13px] font-medium text-text-strong">工具调用</span>
-            {shown < 0 && <span className="text-[12px] text-text-weak">暂无调试结果</span>}
+            <span className="text-[13px] font-medium text-text-strong">{t("proto.devAgentUi.debug.calls")}</span>
+            {shown < 0 && <span className="text-[12px] text-text-weak">{t("proto.devAgentUi.debug.noResult")}</span>}
             {STEPS.slice(0, Math.max(shown, 0)).map((s) => {
               const enabled = tools.includes(s.tool)
               return (
@@ -62,15 +64,15 @@ export function DevDebugDialog(props: { agent: Agent }) {
                   <Icon name={enabled ? "action-success" : "circle-ban-sign"} size="small" className="mt-0.5 shrink-0" />
                   <span>
                     <span className="font-medium text-text-strong">{devToolName(s.tool)}</span>
-                    <span className="ml-1 text-text-weak">{enabled ? s.text : "未启用该工具，已跳过"}</span>
+                    <span className="ml-1 text-text-weak">{enabled ? s.text : t("proto.devAgentUi.debug.skipped")}</span>
                   </span>
                 </div>
               )
             })}
-            {running && <div className="flex items-center gap-2 text-[12px] text-text-weak"><Icon name="action-in-progress" size="small" />执行中…</div>}
+            {running && <div className="flex items-center gap-2 text-[12px] text-text-weak"><Icon name="action-in-progress" size="small" />{t("proto.devAgentUi.debug.executing")}</div>}
           </div>
           <div className="flex flex-col gap-2 rounded-[12px] border border-[var(--border-weak-base)] p-3 min-w-0">
-            <span className="text-[13px] font-medium text-text-strong">开发产物</span>
+            <span className="text-[13px] font-medium text-text-strong">{t("proto.devAgentUi.debug.artifacts")}</span>
             {done && wroteFiles ? (
               <>
                 <div className="flex flex-wrap gap-1.5">
@@ -84,11 +86,11 @@ export function DevDebugDialog(props: { agent: Agent }) {
                 <pre className="flex-1 overflow-auto rounded-[8px] bg-[var(--neutral-50)] p-3 text-[12px] leading-[18px] whitespace-pre-wrap">{FILES[file]}</pre>
               </>
             ) : (
-              <span className="text-[12px] text-text-weak">{done ? "未启用文件读写 / 标准技能创建，本次未生成文件产物" : "运行完成后展示生成的 SKILL.md、脚本与参考文件"}</span>
+              <span className="text-[12px] text-text-weak">{done ? t("proto.devAgentUi.debug.artifactsNoTools") : t("proto.devAgentUi.debug.artifactsHint")}</span>
             )}
           </div>
         </div>
-        <div className="flex justify-end"><BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>关闭</BrandButton></div>
+        <div className="flex justify-end"><BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>{t("common.close")}</BrandButton></div>
       </div>
     </Dialog>
   )

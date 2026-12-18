@@ -24,13 +24,13 @@ export function SkillTags(props: { source?: AgentSkill["source"]; status?: Agent
       <>
         <span className="shrink-0 text-[12px] leading-[18px]" style={{ color: "var(--text-base)" }}>{t("kcode.agentConfig.skills.sourceCloud")}</span>
         {props.localState && divider}
-        {props.localState === "changed" && <span className="shrink-0 text-[12px] leading-[18px] text-[var(--text-base)]" title="技能发布后有修改，需先提交技能审核">已保存</span>}
-        {props.localState === "reviewing" && <span className="shrink-0 text-[12px] leading-[18px]" style={{ color: "rgba(41,112,255,1)" }}>审核中</span>}
+        {props.localState === "changed" && <span className="shrink-0 text-[12px] leading-[18px] text-[var(--text-base)]" title={t("proto.agentConfig.savedChangedHint")}>{t("proto.agentConfig.saved")}</span>}
+        {props.localState === "reviewing" && <span className="shrink-0 text-[12px] leading-[18px]" style={{ color: "rgba(41,112,255,1)" }}>{t("proto.agentConfig.reviewing")}</span>}
       </>
     )
   const status =
     props.localState === "changed"
-      ? { label: "已保存", color: "var(--text-base)" }
+      ? { label: t("proto.agentConfig.saved"), color: "var(--text-base)" }
       : props.localState !== "reviewing" && props.status === "published"
       ? { label: t("kcode.agentConfig.skills.statusPublished"), color: "rgba(4,181,69,1)" }
       : props.localState === "reviewing" || props.status === "reviewing"
@@ -52,7 +52,7 @@ export function SkillConfigTab(props: TabProps & { projectId: string }) {
   const dialog = useDialog()
   const { form, set, readonly } = props
   const overLimit = form.skills.length > SKILL_WARN_LIMIT
-  const warnText = `技能超过 ${SKILL_WARN_LIMIT} 个，智能体容易选错，建议合并相关的技能。`
+  const warnText = t("proto.agentConfig.skillsOverLimit", { count: SKILL_WARN_LIMIT })
   // 商城技能需校验是否有改动，用实时技能数据计算状态
   const all = useQuery({ queryKey: ["skills"], queryFn: skillService.list, staleTime: 0 })
   const localOf = (name: string) => all.data?.find((x) => x.name === name)

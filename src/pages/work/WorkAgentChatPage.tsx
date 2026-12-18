@@ -4,6 +4,7 @@ import { Empty, Icon, Markdown } from "@/ui"
 import { publicUrl } from "@/lib/public-url"
 import { useAuth } from "@/stores/auth"
 import { ADDED_AGENTS, useWorkAgents, visibleDeveloped } from "@/stores/work-agents"
+import { useT } from "@/i18n"
 
 interface Message {
   role: "user" | "agent"
@@ -32,6 +33,7 @@ const replyOf = (agentName: string, skills: string[], question: string) =>
 
 /** Work 中使用智能体：极简对话页，只用来演示从「使用」进入后可发起对话 */
 export function Component() {
+  const t = useT()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const id = params.get("id") ?? ""
@@ -56,14 +58,14 @@ export function Component() {
   if (!agent)
     return (
       <div className="size-full flex flex-col items-center justify-center gap-3 bg-background-page">
-        <Empty description="该智能体已卸载或不存在" />
+        <Empty description={t("proto.settingsUi.workChat.empty")} />
         <button type="button" className="cursor-pointer border-none bg-transparent text-14-regular text-[var(--primary-600)]" onClick={back}>
-          返回智能体列表
+          {t("proto.settingsUi.workChat.backToList")}
         </button>
       </div>
     )
 
-  const example = agent.name === "销售周报专家" ? "帮我生成本周华东区的销售周报" : `介绍一下你能做什么`
+  const example = agent.name === "销售周报专家" ? t("proto.settingsUi.workChat.example.sales") : t("proto.settingsUi.workChat.example.generic")
   const send = (text: string) => {
     const q = text.trim()
     if (!q || thinking) return
@@ -79,7 +81,7 @@ export function Component() {
   return (
     <div className="size-full flex flex-col bg-background-page">
       <div className="shrink-0 flex items-center gap-2 px-6" style={{ height: 52, paddingLeft: 48 }}>
-        <button type="button" aria-label="返回" className="flex size-7 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent hover:bg-[var(--icon-bg-hover)]" onClick={back}>
+        <button type="button" aria-label={t("common.goBack")} className="flex size-7 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent hover:bg-[var(--icon-bg-hover)]" onClick={back}>
           <Icon name="arrow-left" size="small" />
         </button>
         <img src={publicUrl(agent.avatar)} alt="" className="size-6" />
@@ -115,7 +117,7 @@ export function Component() {
               </div>
             ),
           )}
-          {thinking && <span className="text-13-regular text-text-weak">正在思考…</span>}
+          {thinking && <span className="text-13-regular text-text-weak">{t("proto.settingsUi.workChat.thinking")}</span>}
           <div ref={bottom} />
         </div>
       </div>
@@ -124,7 +126,7 @@ export function Component() {
           <textarea
             rows={2}
             value={input}
-            placeholder={`给「${agent.name}」发消息`}
+            placeholder={t("proto.settingsUi.workChat.placeholder", { name: agent.name })}
             className="flex-1 resize-none border-none bg-transparent text-14-regular text-text-strong outline-none"
             onChange={(e) => setInput(e.currentTarget.value)}
             onKeyDown={(e) => {
@@ -136,7 +138,7 @@ export function Component() {
           />
           <button
             type="button"
-            aria-label="发送"
+            aria-label={t("prompt.action.send")}
             disabled={!input.trim() || thinking}
             className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-none bg-[var(--brand-button-primary-base)] [color:#fff] disabled:cursor-default disabled:opacity-40"
             onClick={() => send(input)}

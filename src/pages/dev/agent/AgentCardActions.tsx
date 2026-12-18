@@ -69,12 +69,12 @@ export function AgentCardActions(props: { agent: Agent; onChanged: () => void })
             {isDev ? (
               <>
                 {item("checklist", <EvaluationLabel />, () => dev.evaluate(agent))}
-                {item("submit-upload", "提交", () => void dev.publish(agent.id))}
-                {item("git-history", "发布记录", () => dev.records(agent))}
-                {item("export", "导出", () => dev.exportPkg(agent))}
+                {item("submit-upload", t("proto.devAgentUi.menu.submit"), () => void dev.publish(agent.id))}
+                {item("git-history", t("proto.devAgentUi.menu.records"), () => dev.records(agent))}
+                {item("export", t("proto.devAgentUi.menu.export"), () => dev.exportPkg(agent))}
                 <DropdownMenu.Item onSelect={() => dev.uninstall(agent)} className="group/delete flex items-center cursor-pointer gap-1" variant="destructive">
                   <Icon name="trash-16" size="small" className="group-hover/delete:text-[var(--text-on-error-base)]" />
-                  <span className="group-hover/delete:text-[var(--text-on-error-base)]">卸载</span>
+                  <span className="group-hover/delete:text-[var(--text-on-error-base)]">{t("proto.devAgentUi.menu.uninstall")}</span>
                 </DropdownMenu.Item>
               </>
             ) : (
@@ -82,7 +82,7 @@ export function AgentCardActions(props: { agent: Agent; onChanged: () => void })
               {item("test-flask", t("kcode.agentConfig.localTest"), () => void actions.localTest(agent), "localTest", true)}
               {item("cloud-test", t("kcode.agentConfig.test"), () => actions.cloudTest(agent), "test", true)}
               {item("checklist", <EvaluationLabel />, () => navigate(`/dev/agent/${encodeURIComponent(agent.id)}/evaluation`, { state: { evaluationOnboarding: true } }))}
-              {item("export", "导出", () => dialog.show(() => <AgentMigrationExportDialog agent={agent} />, undefined, { closeOnOverlayClick: false }))}
+              {item("export", t("proto.devAgentUi.menu.export"), () => dialog.show(() => <AgentMigrationExportDialog agent={agent} />, undefined, { closeOnOverlayClick: false }))}
               {item("submit-upload", t("kcode.agentConfig.submit"), () => actions.submit(agent), "submit")}
               </>
             )}

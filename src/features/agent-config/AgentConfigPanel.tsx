@@ -136,8 +136,8 @@ export const AgentConfigPanel = forwardRef<AgentConfigHandle, Props>(function Ag
         </div>
       </div>
       <ControlledConfirmDialog open={confirmEvaluation} onClose={() => setConfirmEvaluation(false)}
-        title="放弃修改并进入评测？" description="智能体配置有未保存的修改，继续将丢弃这些修改"
-        cancelText="继续编辑" confirmText="放弃并进入评测" variant="danger" onConfirm={openEvaluation} />
+        title={t("proto.agentConfig.leaveEval.title")} description={t("proto.agentConfig.leaveEval.desc")}
+        cancelText={t("proto.agentConfig.leaveEval.cancel")} confirmText={t("proto.agentConfig.leaveEval.confirm")} variant="danger" onConfirm={openEvaluation} />
       {tab === "evaluation" && <ObjectEvaluationReport objectId={`agent:${props.agent.id}`} open={url => {
         if (!readonly && changes().length) { setEvaluationUrl(url); setConfirmEvaluation(true) }
         else { dialog.close(); navigate(url) }

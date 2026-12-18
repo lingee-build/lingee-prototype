@@ -1,4 +1,5 @@
 import { useNavigate } from "react-router"
+import { tSync } from "@/i18n"
 import { WORKFLOW_CREATOR } from "@/mock/fixtures/workflow-cases"
 import type { Workflow } from "@/mock/fixtures/workflows"
 import { sessionService } from "@/services"
@@ -22,7 +23,7 @@ export function useOpenWorkflow() {
     if (!projectId) return
     let sessionId = linked?.id
     if (!sessionId) {
-      const session = await sessionService.create(projectId, `编辑工作流：${workflow.name}`)
+      const session = await sessionService.create(projectId, tSync("proto.workflowUi.session.editTitle", { name: workflow.name }))
       useSync.getState().apply({ type: "session.updated", session })
       useSync.setState((s) => ({ messages: { ...s.messages, [session.id]: [] } }))
       workflowService.linkSession(workflow.id, session.id, projectId)

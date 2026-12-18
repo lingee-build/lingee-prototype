@@ -4,28 +4,33 @@ import { TurnCard } from "./TurnCard"
 import { saveAttachment, downloadAttachment } from "@/services/evaluation-attachments"
 import { useCallback, useEffect, useId, useRef, useState, useLayoutEffect, type TextareaHTMLAttributes } from "react"
 import { Button, BrandButton, Icon, Tooltip, ConfirmDialog, useDialog } from "@/ui"
+import { useT } from "@/i18n"
 import { caseValidation, checkKind, checkValidation, checkDescription, checksOf, turnsOf, type EvalCheck, type EvalCase, type EvalTurn, type EvalAttachment } from "@/services/evaluation"
 
 function useDeleteConfirmation() {
   const dialog = useDialog()
+  const t = useT()
   return (title: string, description: string, onConfirm: () => void, hasContent = true) => {
     if (!hasContent) { onConfirm(); return }
-    dialog.show(() => <ConfirmDialog variant="danger" title={title} description={description} cancelText="取消" confirmText="删除" onConfirm={onConfirm} />)
+    dialog.show(() => <ConfirmDialog variant="danger" title={title} description={description} cancelText={t("proto.eval.cancel")} confirmText={t("proto.eval.delete")} onConfirm={onConfirm} />)
   }
 }
 
 export function AttachmentInput({ files, onChange, label, tip, children, onUploadingChange }: { onUploadingChange?: (uploading: boolean) => void; children?: React.ReactNode; files: EvalAttachment[]; onChange: (files: EvalAttachment[]) => void; label: string; tip?: string }) {
+  const t = useT()
   const [error, setError] = useState("")
   const [uploading, setUploading] = useState(false)
-  return <div className={`eval-attachments${label === "附件" ? " eval-attachments-inline" : ""}`}><div className="eval-field-heading"><span className="eval-field-label">{children ? "用户输入" : label}</span>{tip && (label === "会话附件" || label === "本轮附件") && <Tooltip value={tip}><button type="button" className="eval-field-help" aria-label={tip}><Icon name="help" size="small" /></button></Tooltip>}</div><label className="eval-upload-trigger eval-add-action">{!uploading && <Icon name="plus-small" size="small" />}<span>{uploading ? "正在保存附件…" : "添加附件"}</span><input aria-label={label} className="eval-file-input" type="file" multiple disabled={uploading} onChange={async e => {
+  /** label 仍用固定值做逻辑判断，显示时再翻译。 */
+  const labelText = label === "附件" ? t("proto.evalUi.attachment.title") : label === "会话附件" ? t("proto.evalUi.attachment.session") : label === "本轮附件" ? t("proto.evalUi.attachment.turn") : label
+  return <div className={`eval-attachments${label === "附件" ? " eval-attachments-inline" : ""}`}><div className="eval-field-heading"><span className="eval-field-label">{children ? t("proto.eval.input") : labelText}</span>{tip && (label === "会话附件" || label === "本轮附件") && <Tooltip value={tip}><button type="button" className="eval-field-help" aria-label={tip}><Icon name="help" size="small" /></button></Tooltip>}</div><label className="eval-upload-trigger eval-add-action">{!uploading && <Icon name="plus-small" size="small" />}<span>{uploading ? t("proto.evalUi.attachment.uploading") : t("proto.evalUi.attachment.add")}</span><input aria-label={labelText} className="eval-file-input" type="file" multiple disabled={uploading} onChange={async e => {
     const chosen = Array.from(e.target.files || []); e.target.value = ""
     setUploading(true)
     onUploadingChange?.(true)
     try {
       const next = await Promise.all(chosen.map(saveAttachment))
       onChange([...files, ...next]); setError("")
-    } catch { setError("附件保存失败，请重试。") } finally { setUploading(false); onUploadingChange?.(false) }
-  }} /></label>{children && <div className="eval-input-content">{children}</div>}{uploading && <p role="status">正在保存附件…</p>}{error && <p role="alert">{error}</p>}{files.map(f => <AttachmentRow key={f.id} file={f} download={() => { void downloadAttachment(f).catch(() => setError("附件无法读取，请重新添加。")) }} remove={() => onChange(files.filter(x => x.id !== f.id))} />)}</div>
+    } catch { setError(t("proto.evalUi.attachment.saveFailed")) } finally { setUploading(false); onUploadingChange?.(false) }
+  }} /></label>{children && <div className="eval-input-content">{children}</div>}{uploading && <p role="status">{t("proto.evalUi.attachment.uploading")}</p>}{error && <p role="alert">{error}</p>}{files.map(f => <AttachmentRow key={f.id} file={f} download={() => { void downloadAttachment(f).catch(() => setError(t("proto.evalUi.attachment.unreadableRewrite"))) }} remove={() => onChange(files.filter(x => x.id !== f.id))} />)}</div>
 }
 function StandardInput(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -56,12 +61,13 @@ function ExpectedAnswer({ label, checks, onChange }: {
   onChange: (value: EvalCheck[]) => void
 }) {
   checks = checks.map(simplifyCheck)
+  const t = useT()
   const natural = checks.filter(check => !check.kind || check.kind === "natural")
   const legacy = checks.filter(check => check.kind && check.kind !== "natural")
   const answer = natural.map(check => check.text).filter(text => text.trim()).join("\n")
   return <section className="eval-check-editor" aria-label={label}>
     <h3 className="eval-section-title">{label}</h3>
-    <p className="eval-muted">填写预期结果，多项要求可分行填写。</p>
+    <p className="eval-muted">{t("proto.evalUi.expected.hint")}</p>
     <div className="eval-standard-field" data-kind="natural">
       <StandardInput rows={3} aria-label={label} value={answer} onChange={event => {
         const text = event.target.value
@@ -72,6 +78,7 @@ function ExpectedAnswer({ label, checks, onChange }: {
   </section>
 }
 export function CaseEditor({ draft, update, save, cancel, editing }: { draft: EvalCase; update: (c: EvalCase) => void; save: (c: EvalCase) => void; cancel: () => void; editing: boolean }) {
+  const t = useT()
   const confirmDelete = useDeleteConfirmation()
   const prefix = useId()
   const [uploadingCount, setUploadingCount] = useState(0)
@@ -161,7 +168,7 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
     const configuredChecks = [...(draft.checks || []), ...turns.flatMap(t => t.checks)]
     for (const f of fields) {
       const check = configuredChecks.find(c => `${prefix}-${c.id}` === f.id)
-      f.setCustomValidity(check ? checkValidation(check) : f.value.trim() ? "" : f.dataset.requiredMessage || "请填写此项")
+      f.setCustomValidity(check ? checkValidation(check) : f.value.trim() ? "" : f.dataset.requiredMessage || t("proto.evalUi.form.required"))
       if (!f.checkValidity()) {
         nextErrors[f.id] = f.validationMessage
         firstInvalid ??= f
@@ -178,7 +185,7 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
       return
     }
     if (!(draft.checks?.length || turns.some(t => t.checks.length))) {
-      flushSync(() => { setErrors({ ...nextErrors, checks: "请至少添加一个检查点。" }); setExpanded(prev => ({ ...prev, [turns[0].id]: true })) })
+      flushSync(() => { setErrors({ ...nextErrors, checks: t("proto.evalUi.form.needCheck") }); setExpanded(prev => ({ ...prev, [turns[0].id]: true })) })
       formRef.current?.querySelector<HTMLElement>(".eval-check-editor")?.scrollIntoView({ block: "center" })
       formRef.current?.querySelector<HTMLTextAreaElement>(".eval-check-editor textarea")?.focus()
       return
@@ -193,68 +200,68 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
     el.setCustomValidity("")
     if (el.value.trim()) setErrors(prev => { const next = { ...prev }; delete next[el.id]; return next }) }}>
     <header className="eval-editor-header">
-      <Button type="button" variant="ghost" icon="chevron-left" className="eval-editor-back" aria-label="返回用例列表" title="返回用例列表" disabled={uploadingCount > 0} onClick={cancel} />
-      <div className="eval-grow"><input className="eval-editor-name" {...fieldProps("name", "用例名称", "请填写用例名称，不能仅包含空格。")} required title={draft.name} placeholder="例如：缺少单号时先询问" value={draft.name} onChange={e => update({...draft,name:e.target.value})}/>{fieldError("name")}
-        <div className="eval-editor-meta"><span className="eval-muted">{draft.code && `${draft.code} · `}{turns.length} 轮对话</span>{turns.length > 1 && <Button variant="ghost" onClick={() => setExpanded(Object.fromEntries(turns.map(t => [t.id,!allExpanded])))}>{allExpanded ? "全部折叠" : "全部展开"}</Button>}</div>
+      <Button type="button" variant="ghost" icon="chevron-left" className="eval-editor-back" aria-label={t("proto.evalUi.case.backToList")} title={t("proto.evalUi.case.backToList")} disabled={uploadingCount > 0} onClick={cancel} />
+      <div className="eval-grow"><input className="eval-editor-name" {...fieldProps("name", t("proto.eval.caseName"), t("proto.evalUi.case.nameRequired"))} required title={draft.name} placeholder={t("proto.evalUi.case.namePlaceholder")} value={draft.name} onChange={e => update({...draft,name:e.target.value})}/>{fieldError("name")}
+        <div className="eval-editor-meta"><span className="eval-muted">{draft.code && `${draft.code} · `}{t("proto.evalUi.case.turnCount", { count: turns.length })}</span>{turns.length > 1 && <Button variant="ghost" onClick={() => setExpanded(Object.fromEntries(turns.map(t => [t.id,!allExpanded])))}>{allExpanded ? t("proto.evalUi.collapseAll") : t("proto.evalUi.expandAll")}</Button>}</div>
       </div>
-      <div className="eval-paired-actions eval-editor-actions"><BrandButton type="button" variant="secondary" disabled={uploadingCount > 0} onClick={cancel}>取消</BrandButton><BrandButton type="submit" variant="primary" disabled={uploadingCount > 0}>保存</BrandButton></div>
+      <div className="eval-paired-actions eval-editor-actions"><BrandButton type="button" variant="secondary" disabled={uploadingCount > 0} onClick={cancel}>{t("proto.eval.cancel")}</BrandButton><BrandButton type="submit" variant="primary" disabled={uploadingCount > 0}>{t("proto.eval.save")}</BrandButton></div>
     </header>
-    {(draft.sourceProject || draft.difficulty !== undefined) && <div className="eval-case-identity">{draft.sourceProject && <label>来源项目<input readOnly value={draft.sourceProject}/></label>}{draft.difficulty !== undefined && <label>难度<input aria-label="难度" value={draft.difficulty} onChange={e=>update({...draft,difficulty:e.target.value})}/>{/^(L?4|专家)$/i.test(draft.difficulty) && <small>L4 专家难度按原值保留，不改变八维标尺。</small>}</label>}</div>}
+    {(draft.sourceProject || draft.difficulty !== undefined) && <div className="eval-case-identity">{draft.sourceProject && <label>{t("proto.evalUi.case.sourceProject")}<input readOnly value={draft.sourceProject}/></label>}{draft.difficulty !== undefined && <label>{t("proto.evalUi.case.difficulty")}<input aria-label={t("proto.evalUi.case.difficulty")} value={draft.difficulty} onChange={e=>update({...draft,difficulty:e.target.value})}/>{/^(L?4|专家)$/i.test(draft.difficulty) && <small>{t("proto.evalUi.case.expertNote")}</small>}</label>}</div>}
     {turns.map((turn, index) => <TurnCard key={turn.id} turnId={turn.id} number={index + 1} input={turn.input}
       reorder={{index,compact:!!drag,active:drag?.index===index,target:drag?.target===index&&drag.index!==index}}
-      handle={<span className="eval-turn-grip" aria-disabled={uploadingCount > 0 || turns.length < 2} title={turns.length < 2 ? "添加对话轮次后可拖动调整顺序" : "拖动调整轮次顺序"} onPointerDown={event=>{if(event.button!==0 || !event.isPrimary || uploadingCount > 0 || turns.length < 2)return;pointerStart.current={id:event.pointerId,index,x:event.clientX,y:event.clientY,width:Math.min(400,formRef.current?.clientWidth ?? 400)};formRef.current?.setPointerCapture(event.pointerId)}}><span className="eval-grip-dots" aria-hidden="true"/></span>}
-      meta={(expanded[turn.id] ?? true) ? "" : [turn.attachments.length && `附件 ${turn.attachments.length}`, turn.rules.length && `澄清回复 ${turn.rules.length}`, turn.checks.length && "已填写标准答案"].filter(Boolean).join(" · ")}
-      status={!(expanded[turn.id] ?? true) && hasTurnErrors(turn) ? <span className="eval-field-error">有未填项</span> : null}
+      handle={<span className="eval-turn-grip" aria-disabled={uploadingCount > 0 || turns.length < 2} title={turns.length < 2 ? t("proto.evalUi.turn.dragDisabled") : t("proto.evalUi.turn.drag")} onPointerDown={event=>{if(event.button!==0 || !event.isPrimary || uploadingCount > 0 || turns.length < 2)return;pointerStart.current={id:event.pointerId,index,x:event.clientX,y:event.clientY,width:Math.min(400,formRef.current?.clientWidth ?? 400)};formRef.current?.setPointerCapture(event.pointerId)}}><span className="eval-grip-dots" aria-hidden="true"/></span>}
+      meta={(expanded[turn.id] ?? true) ? "" : [turn.attachments.length && t("proto.evalUi.turn.metaAttachments", { count: turn.attachments.length }), turn.rules.length && t("proto.evalUi.turn.metaRules", { count: turn.rules.length }), turn.checks.length && t("proto.evalUi.turn.metaChecks")].filter(Boolean).join(" · ")}
+      status={!(expanded[turn.id] ?? true) && hasTurnErrors(turn) ? <span className="eval-field-error">{t("proto.evalUi.turn.incomplete")}</span> : null}
       open={expanded[turn.id] ?? true} toggle={() => setExpanded(prev => ({ ...prev, [turn.id]: !(prev[turn.id] ?? true) }))}
-      actions={turns.length > 1 ? <><Button variant="ghost" className="eval-turn-move" aria-disabled={!index} aria-label="上移" title="上移" onClick={() => {if(index)move(index,-1)}}><Icon name="arrow-up" size="small"/></Button><Button variant="ghost" className="eval-turn-move" data-direction="down" aria-disabled={index === turns.length - 1} aria-label="下移" title="下移" onClick={() => {if(index<turns.length-1)move(index,1)}}><Icon name="arrow-up" size="small"/></Button>{turns.length > 1 && <Button variant="ghost" icon="trash-16" aria-label="删除轮次" title="删除轮次" onClick={() => confirmDelete(`删除第 ${index + 1} 轮对话？`, "将移除本轮输入、附件、澄清回复及标准，保存用例后生效。", () => { const next = turnsOf(currentDraft.current).filter(t => t.id !== turn.id); if (next.length) { next[0] = { ...next[0], inherit: false }; update({ ...currentDraft.current, turns: next }) } })}></Button>}</> : undefined}>
+      actions={turns.length > 1 ? <><Button variant="ghost" className="eval-turn-move" aria-disabled={!index} aria-label={t("proto.evalUi.turn.moveUp")} title={t("proto.evalUi.turn.moveUp")} onClick={() => {if(index)move(index,-1)}}><Icon name="arrow-up" size="small"/></Button><Button variant="ghost" className="eval-turn-move" data-direction="down" aria-disabled={index === turns.length - 1} aria-label={t("proto.evalUi.turn.moveDown")} title={t("proto.evalUi.turn.moveDown")} onClick={() => {if(index<turns.length-1)move(index,1)}}><Icon name="arrow-up" size="small"/></Button>{turns.length > 1 && <Button variant="ghost" icon="trash-16" aria-label={t("proto.evalUi.turn.delete")} title={t("proto.evalUi.turn.delete")} onClick={() => confirmDelete(t("proto.evalUi.turn.deleteTitle", { index: index + 1 }), t("proto.evalUi.turn.deleteDescription"), () => { const next = turnsOf(currentDraft.current).filter(t => t.id !== turn.id); if (next.length) { next[0] = { ...next[0], inherit: false }; update({ ...currentDraft.current, turns: next }) } })}></Button>}</> : undefined}>
       <AttachmentInput onUploadingChange={onUploadingChange} label="附件" files={index === 0 ? [...draft.attachments ?? [],...turn.attachments] : turn.attachments} onChange={attachments => { const i = turnsOf(currentDraft.current).findIndex(t => t.id === turn.id); if (i >= 0) update({...currentDraft.current,attachments: i === 0 ? [] : currentDraft.current.attachments,turns:turnsOf(currentDraft.current).map((item,n)=>n===i?{...item,attachments}:item)}) }}>
-        <StandardInput className="eval-user-input" rows={2} {...fieldProps(`${turn.id}-input`, "用户输入", `请填写第 ${index + 1} 轮的用户输入，不能仅包含空格。`)} required value={turn.input} onChange={e => setTurn(index, { input: e.target.value })} />{fieldError(`${turn.id}-input`)}
+        <StandardInput className="eval-user-input" rows={2} {...fieldProps(`${turn.id}-input`, t("proto.eval.input"), t("proto.evalUi.turn.inputRequired", { index: index + 1 }))} required value={turn.input} onChange={e => setTurn(index, { input: e.target.value })} />{fieldError(`${turn.id}-input`)}
       </AttachmentInput>
-      {Object.entries(turn.sourceFields||{}).map(([key,value])=><label className="eval-source-field" key={key}><span>{key}{/^(turn|session):/.test(key) && <small>来源字段仅作预期材料，需要核对的要求请写入标准答案。</small>}</span><StandardInput aria-label={key} value={value} onChange={e=>setTurn(index,{sourceFields:{...turn.sourceFields,[key]:e.target.value}})}/></label>)}
-      <section className="eval-clarification-section eval-clarification-edit"><div className="eval-toolbar"><div className="eval-field-heading"><h3 className="eval-section-title">澄清规则{turn.rules.length > 0 && <span className="eval-section-count">（{turn.rules.length}）</span>}</h3></div><Button variant="ghost" className="eval-add-action eval-clarification-add" icon="plus-small" onClick={() => setTurn(index, { rules: [...turn.rules, { id: crypto.randomUUID(), match: "", responses: [""] }] })}>添加澄清规则</Button></div>
-      <div className="eval-clarification-hint"><Icon name="info" size="small"/><span>如果模型提出了对应的追问，评测会按顺序发送这里填写的答案。</span></div>
+      {Object.entries(turn.sourceFields||{}).map(([key,value])=><label className="eval-source-field" key={key}><span>{key}{/^(turn|session):/.test(key) && <small>{t("proto.evalUi.case.sourceFieldNote")}</small>}</span><StandardInput aria-label={key} value={value} onChange={e=>setTurn(index,{sourceFields:{...turn.sourceFields,[key]:e.target.value}})}/></label>)}
+      <section className="eval-clarification-section eval-clarification-edit"><div className="eval-toolbar"><div className="eval-field-heading"><h3 className="eval-section-title">{t("proto.evalUi.clarification.title")}{turn.rules.length > 0 && <span className="eval-section-count">{t("proto.evalUi.countParen", { count: turn.rules.length })}</span>}</h3></div><Button variant="ghost" className="eval-add-action eval-clarification-add" icon="plus-small" onClick={() => setTurn(index, { rules: [...turn.rules, { id: crypto.randomUUID(), match: "", responses: [""] }] })}>{t("proto.evalUi.clarification.add")}</Button></div>
+      <div className="eval-clarification-hint"><Icon name="info" size="small"/><span>{t("proto.evalUi.clarification.hint")}</span></div>
       {turn.rules.length > 0 && <div className="eval-clarification-list">
-        <div className="eval-clarification-columns" aria-hidden="true"><span /><span>预期追问</span><span>自动回复</span><span /></div>
-        {turn.rules.map((rule, ruleIndex) => <section className="eval-clarification-row" key={rule.id} aria-label={`澄清回复 ${ruleIndex + 1}`}>
+        <div className="eval-clarification-columns" aria-hidden="true"><span /><span>{t("proto.evalUi.clarification.match")}</span><span>{t("proto.evalUi.clarification.reply")}</span><span /></div>
+        {turn.rules.map((rule, ruleIndex) => <section className="eval-clarification-row" key={rule.id} aria-label={t("proto.evalUi.clarification.rowAria", { index: ruleIndex + 1 })}>
           <span className="eval-clarification-number">{ruleIndex + 1}</span>
           <div className="eval-clarification-cell eval-clarification-prompt">
-            <label className="eval-clarification-mobile-label" htmlFor={`${prefix}-${rule.id}-match`}>预期追问</label>
-            <StandardInput {...fieldProps(`${rule.id}-match`, "预期追问", `请填写第 ${index + 1} 轮澄清回复的追问内容，不能仅包含空格。`)} required value={rule.match} placeholder="例如：需要查询哪个核算组织？" onChange={e => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, match: e.target.value } : r) })} />
+            <label className="eval-clarification-mobile-label" htmlFor={`${prefix}-${rule.id}-match`}>{t("proto.evalUi.clarification.match")}</label>
+            <StandardInput {...fieldProps(`${rule.id}-match`, t("proto.evalUi.clarification.match"), t("proto.evalUi.clarification.matchRequired", { index: index + 1 }))} required value={rule.match} placeholder={t("proto.evalUi.clarification.matchPlaceholder")} onChange={e => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, match: e.target.value } : r) })} />
             {fieldError(`${rule.id}-match`)}
           </div>
           <div className="eval-clarification-cell eval-clarification-answer">
-            <label className="eval-clarification-mobile-label" htmlFor={`${prefix}-${rule.id}-response`}>自动回复</label>
+            <label className="eval-clarification-mobile-label" htmlFor={`${prefix}-${rule.id}-response`}>{t("proto.evalUi.clarification.reply")}</label>
             {rule.responses.map((response, answerIndex) => <div key={answerIndex}>
-              {rule.responses.length > 1 && <span className="eval-muted">问题 {answerIndex + 1} 的答案</span>}
+              {rule.responses.length > 1 && <span className="eval-muted">{t("proto.evalUi.clarification.answerLabel", { index: answerIndex + 1 })}</span>}
               {(Array.isArray(response) ? response : [response]).map((option, optionIndex) => {
                 const key = `${rule.id}-response-${answerIndex}-${optionIndex}`
                 return <div key={key}>
-                  <StandardInput {...fieldProps(key, `自动回复 ${answerIndex + 1} · ${optionIndex + 1}`, "请填写自动回复，不能仅包含空格。")} required value={option} placeholder="例如：华东公司" onChange={e => {
+                  <StandardInput {...fieldProps(key, t("proto.evalUi.clarification.replyAria", { answer: answerIndex + 1, option: optionIndex + 1 }), t("proto.evalUi.clarification.replyRequired"))} required value={option} placeholder={t("proto.evalUi.clarification.replyPlaceholder")} onChange={e => {
                     const text = e.target.value
                     setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: r.responses.map((v, n) => n !== answerIndex ? v : Array.isArray(v) ? v.map((x, k) => k === optionIndex ? text : x) : text) } : r) })
                   }} />
                   {fieldError(key)}
-                  {Array.isArray(response) && response.length > 1 && <Button variant="ghost" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: r.responses.map((v, n) => n === answerIndex ? (response.length === 2 ? response[1 - optionIndex] : response.filter((_, k) => k !== optionIndex)) : v) } : r) })}>移除此选项</Button>}
+                  {Array.isArray(response) && response.length > 1 && <Button variant="ghost" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: r.responses.map((v, n) => n === answerIndex ? (response.length === 2 ? response[1 - optionIndex] : response.filter((_, k) => k !== optionIndex)) : v) } : r) })}>{t("proto.evalUi.clarification.removeOption")}</Button>}
                 </div>
               })}
-              <Button variant="ghost" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: r.responses.map((v, n) => n === answerIndex ? [...(Array.isArray(v) ? v : [v]), ""] : v) } : r) })}>为此题添加选项</Button>
-              {rule.responses.length > 1 && <Button variant="ghost" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: r.responses.filter((_, n) => n !== answerIndex) } : r) })}>删除此答案</Button>}
+              <Button variant="ghost" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: r.responses.map((v, n) => n === answerIndex ? [...(Array.isArray(v) ? v : [v]), ""] : v) } : r) })}>{t("proto.evalUi.clarification.addOption")}</Button>
+              {rule.responses.length > 1 && <Button variant="ghost" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: r.responses.filter((_, n) => n !== answerIndex) } : r) })}>{t("proto.evalUi.clarification.deleteAnswer")}</Button>}
             </div>)}
-            <Button variant="ghost" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: [...r.responses, ""] } : r) })}>添加答案</Button>
-            <p className="eval-muted">一次提出多个问题时，按问题顺序分别填写答案。</p>
+            <Button variant="ghost" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: [...r.responses, ""] } : r) })}>{t("proto.evalUi.clarification.addAnswer")}</Button>
+            <p className="eval-muted">{t("proto.evalUi.clarification.multiHint")}</p>
           </div>
-          <div className="eval-clarification-remove-slot"><Tooltip value="删除澄清回复"><button type="button" className="eval-standard-delete eval-clarification-remove" aria-label={`删除澄清回复 ${ruleIndex + 1}`} onClick={() => confirmDelete(`删除澄清回复 ${ruleIndex + 1}？`, "将移除这组预期追问和自动回复，保存用例后生效。", () => setTurn(index, { rules: turn.rules.filter(r => r.id !== rule.id) }), !!(rule.match.trim() || rule.responses.flat().some(v => v.trim())))}><Icon name="trash-16" size="small" /></button></Tooltip></div>
+          <div className="eval-clarification-remove-slot"><Tooltip value={t("proto.evalUi.clarification.delete")}><button type="button" className="eval-standard-delete eval-clarification-remove" aria-label={t("proto.evalUi.clarification.deleteAria", { index: ruleIndex + 1 })} onClick={() => confirmDelete(t("proto.evalUi.clarification.deleteTitle", { index: ruleIndex + 1 }), t("proto.evalUi.clarification.deleteDescription"), () => setTurn(index, { rules: turn.rules.filter(r => r.id !== rule.id) }), !!(rule.match.trim() || rule.responses.flat().some(v => v.trim())))}><Icon name="trash-16" size="small" /></button></Tooltip></div>
         </section>)}
       </div>}
       </section>
-      <ExpectedAnswer label="标准答案" checks={turn.checks} onChange={checks => turns.length === 1 ? update({ ...currentDraft.current, checks: [], turns: [{ ...turn, checks, inherit: false }] }) : setTurn(index, { checks, inherit: false })} />
+      <ExpectedAnswer label={t("proto.evalUi.expected.answer")} checks={turn.checks} onChange={checks => turns.length === 1 ? update({ ...currentDraft.current, checks: [], turns: [{ ...turn, checks, inherit: false }] }) : setTurn(index, { checks, inherit: false })} />
     </TurnCard>)}
     <Button variant="ghost" className="eval-add-turn eval-add-action" icon="plus-small" onClick={() => {
       const id = crypto.randomUUID()
       flushSync(() => { update({ ...draft, checks: turns.length === 1 ? [] : draft.checks, turns: [...turns, { id, input: "", expected: "", attachments: [], rules: [] }] }); setExpanded(prev => ({ ...prev, [id]: true })) })
       formRef.current?.querySelector<HTMLTextAreaElement>(`[data-turn-id="${id}"] textarea`)?.focus()
-    }}>添加一轮对话</Button>
-    {drag && createPortal(<div className="eval-turn-drag-preview" style={{left:drag.x,top:drag.y,width:drag.width}}><span className="eval-grip-dots"/><strong>第 {drag.index+1} 轮</strong><span className="eval-turn-drag-input">{turns[drag.index]?.input.trim().split('\n')[0] || "尚未填写用户输入"}</span></div>,document.body)}
+    }}>{t("proto.evalUi.turn.add")}</Button>
+    {drag && createPortal(<div className="eval-turn-drag-preview" style={{left:drag.x,top:drag.y,width:drag.width}}><span className="eval-grip-dots"/><strong>{t("proto.evalUi.turn.label", { index: drag.index + 1 })}</strong><span className="eval-turn-drag-input">{turns[drag.index]?.input.trim().split('\n')[0] || t("proto.evalUi.turn.emptyInput")}</span></div>,document.body)}
     {errors.checks && <p className="eval-field-error" role="alert">{errors.checks}</p>}
 
   </form>

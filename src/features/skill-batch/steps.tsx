@@ -86,8 +86,8 @@ export function GroupBlock(props: {
 /** 提交成分三组（一致 / 覆盖 / 首提）的组头文案；企业与个人对仗 */
 const GROUP_TITLES = (route: BatchRoute): Record<SubmitKind, string> =>
   route === "personal"
-    ? { same: "内容与已提交版本一致，将重新提交", cover: "内容较已提交版本有变化，将提交最新内容", first: "首次提交" }
-    : { same: "内容与已有版本一致，将重新进入审核", cover: "有新内容或驳回重提，将提交最新内容", first: "首次提交" }
+    ? { same: "proto.skillBatch.group.personalSame", cover: "proto.skillBatch.group.personalCover", first: "proto.skillBatch.group.first" }
+    : { same: "proto.skillBatch.group.enterpriseSame", cover: "proto.skillBatch.group.enterpriseCover", first: "proto.skillBatch.group.first" }
 
 /** 组内排序（第 1 步与确认页共用）：企业分发按通道状态紧急度排——审核中 → 已驳回 → 已发布（saved 不会出现在一致 / 覆盖组，兜底排最后）；个人自用通道组内只有「已提交」一种状态，保持列表原序 */
 const STATUS_RANK: Record<Skill["enterpriseStatus"], number> = { submitted: 0, rejected: 1, withdrawn: 2, published: 3, saved: 4 }
@@ -152,9 +152,8 @@ export function SelectStep({ run, mode, route, scopePicker }: StepProps & { scop
 
   return (
     <>
-      <div className="flex items-center justify-between gap-3 text-[12px] text-text-weak mb-2 shrink-0">
-        <span>{t(`kcode.skillDev.batch.dialog.${hintKey}`, { count: run.selectedCount })}</span>
-        {scopePicker && <span>发布范围：{SCOPE_HINT_FIRST}</span>}
+      <div className="text-[12px] text-text-weak mb-2 shrink-0">
+        {t(`kcode.skillDev.batch.dialog.${hintKey}`, { count: run.selectedCount })}
       </div>
       <div className={cx(LIST_BOX, scopePicker && "max-h-[320px]")}>
         {mode === "submit" ? (
@@ -166,9 +165,9 @@ export function SelectStep({ run, mode, route, scopePicker }: StepProps & { scop
               return (
                 <GroupBlock
                   key={kind}
-                  title={GROUP_TITLES(route)[kind]}
+                  title={t(GROUP_TITLES(route)[kind])}
                   tone={kind === "same" ? "warn" : "neutral"}
-                  count={`${selN}/${list.length} 个`}
+                  count={t("proto.skillBatch.countOf", { sel: selN, total: list.length })}
                   closed={!!closed[kind]}
                   onToggle={() => toggleClosed(kind)}
                 >
@@ -190,6 +189,9 @@ export function SelectStep({ run, mode, route, scopePicker }: StepProps & { scop
             ))
         )}
       </div>
+      {scopePicker && (
+        <div className="mt-1.5 text-[12px] leading-4 text-text-weak shrink-0">{t("proto.skillBatch.scopeWithHint", { hint: t(SCOPE_HINT_FIRST) })}</div>
+      )}
       {run.selectedCount > BATCH_MAX && (
         <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-[8px] bg-[color-mix(in_srgb,var(--warning-600)_12%,transparent)] border border-[rgba(255,119,0,0.25)] mt-2 shrink-0">
           <Icon name="warning-circle" size="small" className="size-4 text-[#FF7700] shrink-0" />
@@ -375,8 +377,8 @@ export function DecisionStep({ run, mode, route }: StepProps) {
             </span>
           ))}
           {guides.length > 0 && (
-            <span className="text-[11px] text-text-weak leading-snug" title={`修复指引：${guides.join("；")}`}>
-              修复指引：{guides.join("；")}
+            <span className="text-[11px] text-text-weak leading-snug" title={t("proto.skillBatch.fixGuideTitle", { guides: guides.join(t("proto.skillBatch.fixGuideSep")) })}>
+              {t("proto.skillBatch.fixGuide", { guides: guides.join(t("proto.skillBatch.fixGuideSep")) })}
             </span>
           )}
         </div>
@@ -405,7 +407,7 @@ export function DecisionStep({ run, mode, route }: StepProps) {
             <GroupBlock
               title={t("kcode.skillDev.batch.dialog.resultGroupFail")}
               tone="fail"
-              count={`${run.failedItems.length} 个`}
+              count={t("proto.skillBatch.count", { count: run.failedItems.length })}
               closed={!!closed.fail}
               onToggle={() => toggleClosed("fail")}
             >
@@ -419,7 +421,7 @@ export function DecisionStep({ run, mode, route }: StepProps) {
             <GroupBlock
               title={t("kcode.skillDev.batch.dialog.resultGroupUnchecked")}
               tone="neutral"
-              count={`${run.uncheckedItems.length} 个`}
+              count={t("proto.skillBatch.count", { count: run.uncheckedItems.length })}
               closed={!!closed.unchecked}
               onToggle={() => toggleClosed("unchecked")}
             >
@@ -432,7 +434,7 @@ export function DecisionStep({ run, mode, route }: StepProps) {
             <GroupBlock
               title={t("kcode.skillDev.batch.dialog.resultGroupWarn")}
               tone="warn"
-              count={`${warnItems().length} 个`}
+              count={t("proto.skillBatch.count", { count: warnItems().length })}
               closed={!!closed.warn}
               onToggle={() => toggleClosed("warn")}
             >
@@ -461,7 +463,7 @@ export function DecisionStep({ run, mode, route }: StepProps) {
             <GroupBlock
               title={t("kcode.skillDev.batch.dialog.resultGroupPass")}
               tone="neutral"
-              count={`${passItems().length} 个`}
+              count={t("proto.skillBatch.count", { count: passItems().length })}
               closed={!!closed.pass}
               onToggle={() => toggleClosed("pass")}
             >
@@ -527,9 +529,9 @@ export function DecisionStep({ run, mode, route }: StepProps) {
           return (
             <GroupBlock
               key={kind}
-              title={titles[kind]}
+              title={t(titles[kind])}
               tone={kind === "same" ? "warn" : "neutral"}
-              count={`${selN}/${list.length} 个`}
+              count={t("proto.skillBatch.countOf", { sel: selN, total: list.length })}
               closed={!!closed[kind]}
               onToggle={() => toggleClosed(kind)}
             >
@@ -543,7 +545,7 @@ export function DecisionStep({ run, mode, route }: StepProps) {
           <GroupBlock
             title={t(isPer ? "kcode.skillDev.batch.dialog.confirmFailInstall" : "kcode.skillDev.batch.dialog.confirmFailSubmit")}
             tone="fail"
-            count={`${run.failedItems.length} 个`}
+            count={t("proto.skillBatch.count", { count: run.failedItems.length })}
             closed={!!closed.fail}
             onToggle={() => toggleClosed("fail")}
           >
@@ -557,7 +559,7 @@ export function DecisionStep({ run, mode, route }: StepProps) {
           <GroupBlock
             title={t("kcode.skillDev.batch.dialog.confirmUnchecked")}
             tone="neutral"
-            count={`${run.uncheckedItems.length} 个`}
+            count={t("proto.skillBatch.count", { count: run.uncheckedItems.length })}
             closed={!!closed.unchecked}
             onToggle={() => toggleClosed("unchecked")}
           >

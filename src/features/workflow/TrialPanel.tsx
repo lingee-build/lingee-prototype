@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react"
 import { BrandButton, Dialog, FileIcon, Icon, IconButton, Input, Markdown, SegmentedControl, Tooltip, useDialog } from "@/ui"
 import { cx } from "@/lib/cx"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { accounts } from "@/mock/fixtures/accounts"
 import { trialResult, type TrialFile, type WfGraph, type WfNode } from "@/mock/fixtures/workflow-graphs"
 import { useWorkflowDocs } from "@/stores/workflow-docs"
 import { currentDisplayName } from "@/stores/auth"
 import { currentRun, useWorkflowEditor, type RunRecord, type RunStep } from "./editor-store"
-import { humanSteps, NODE_LABEL, toolName, validate, writeSteps, type Issue } from "./graph-ops"
+import { humanSteps, nodeLabel, toolName, validate, writeSteps, type Issue } from "./graph-ops"
 import { Select } from "./fields"
 import { assigneeLabel, HumanForm, missingFields } from "./node-config"
 import { formatTokens, handleHumanTask, retryFailed, runTokens, startRun, stopRun } from "./trial-run"
@@ -22,38 +22,44 @@ interface Binding {
   recommended: string
 }
 
-const TOOL_ACCOUNTS = [
-  { value: "sandbox", label: "沙箱账套（读写）", desc: "沙箱租户数据，写入不影响生产" },
-  { value: "readonly", label: "华东区账套（只读）", desc: "只能读取，写操作会失败" },
+const toolAccounts = (t: Translate) => [
+  { value: "sandbox", label: t("proto.workflowUi.trial.accountSandbox"), desc: t("proto.workflowUi.trial.accountSandboxDesc") },
+  { value: "readonly", label: t("proto.workflowUi.trial.accountReadonly"), desc: t("proto.workflowUi.trial.accountReadonlyDesc") },
 ]
-const AGENT_VERSIONS = [
-  { value: "online", label: "线上版本", desc: "已发布的稳定版本" },
-  { value: "draft", label: "最新草稿", desc: "包含尚未发布的修改" },
+const agentVersions = (t: Translate) => [
+  { value: "online", label: t("proto.workflowUi.trial.agentOnline"), desc: t("proto.workflowUi.trial.agentOnlineDesc") },
+  { value: "draft", label: t("proto.workflowUi.trial.agentDraft"), desc: t("proto.workflowUi.trial.agentDraftDesc") },
 ]
 
-function bindingsOf(graph: WfGraph): Binding[] {
+function bindingsOf(graph: WfGraph, t: Translate): Binding[] {
   const list: Binding[] = []
   for (const node of graph.nodes)
     if (node.type === "tool" && node.config.mcpServer)
-      list.push({ key: `mcp:${node.id}`, group: "tool", label: toolName(node), desc: `${node.config.write ? "写操作 · " : ""}用于「${node.title}」`, options: TOOL_ACCOUNTS, recommended: "sandbox" })
+      list.push({
+        key: `mcp:${node.id}`,
+        group: "tool",
+        label: toolName(node),
+        desc: node.config.write ? t("proto.workflowUi.trial.bindingToolWrite", { title: node.title }) : t("proto.workflowUi.trial.bindingTool", { title: node.title }),
+        options: toolAccounts(t),
+        recommended: "sandbox",
+      })
   const agents = new Set<string>()
   for (const n of graph.nodes) {
     if (n.type === "agent" && n.config.mode !== "single" && n.config.agentRef) agents.add(n.config.agentRef)
     for (const b of n.config.body ?? []) if (b.type === "agent" && b.ref) agents.add(b.ref)
   }
-  for (const agent of agents) list.push({ key: `agent:${agent}`, group: "agent", label: agent, desc: "智能体版本", options: AGENT_VERSIONS, recommended: "online" })
+  for (const agent of agents) list.push({ key: `agent:${agent}`, group: "agent", label: agent, desc: t("proto.workflowUi.trial.bindingAgent"), options: agentVersions(t), recommended: "online" })
   // 办理人：定义里是「发起人」时推荐当前用户；定义里是成员时推荐该成员；岗位由试运行时指定一位成员
   for (const node of humanSteps(graph)) {
     const options = accounts.slice(0, 6).map((a) => ({ value: a.displayName, label: a.displayName }))
     const defined = node.config.assignee
     const recommended = defined && options.some((o) => o.value === defined) ? defined : currentDisplayName() || accounts[0].displayName
-    list.push({ key: `handler:${node.id}`, group: "handler", label: node.title, desc: `办理人 · ${assigneeLabel(defined)}`, options, recommended })
+    list.push({ key: `handler:${node.id}`, group: "handler", label: node.title, desc: t("proto.workflowUi.trial.bindingHandler", { name: assigneeLabel(defined) }), options, recommended })
   }
   return list
 }
 
 const EMPTY: Record<string, string> = {}
-const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} 秒`
 const timeOf = (ms: number) => new Date(ms).toTimeString().slice(0, 5)
 
 /**
@@ -67,7 +73,8 @@ export function TrialPanel(props: { workflowId: string; graph: WfGraph; onClose:
   const setRuntime = useWorkflowDocs((s) => s.setRuntime)
   const runs = useWorkflowEditor((s) => s.runs)
   const run = useWorkflowEditor(currentRun)
-  const bindings = useMemo(() => bindingsOf(props.graph), [props.graph])
+  const seconds = (ms: number) => t("proto.workflowUi.duration.seconds", { value: (ms / 1000).toFixed(1) })
+  const bindings = useMemo(() => bindingsOf(props.graph, t), [props.graph, t])
   const missing = bindings.filter((b) => !runtime[b.key])
   const [configOpen, setConfigOpen] = useState(missing.length > 0)
   const start = props.graph.nodes.find((n) => n.type === "start")
@@ -75,7 +82,7 @@ export function TrialPanel(props: { workflowId: string; graph: WfGraph; onClose:
   const [inputs, setInputs] = useState<Record<string, string>>(() => Object.fromEntries(params.map((p) => [p.name, p.example])))
   const [tab, setTab] = useState("steps")
   const [form, setForm] = useState<Record<string, string>>({})
-  const failedBinding = useMemo(() => bindingsOf(props.graph), [props.graph])
+  const failedBinding = useMemo(() => bindingsOf(props.graph, t), [props.graph, t])
   const issues = validate(props.graph, "full")
   const missingInputs = params.filter((p) => p.required && !inputs[p.name]?.trim())
   const canStart = !issues.length && !missing.length && !missingInputs.length
@@ -106,7 +113,10 @@ export function TrialPanel(props: { workflowId: string; graph: WfGraph; onClose:
       handlerOf,
       onFinish: (finished) => {
         const ran = finished.steps.filter((s) => s.status === "done").length
-        props.onFinished(`**试运行完成** · 沙箱环境 · 用时 ${seconds((finished.endedAt ?? Date.now()) - finished.startedAt)} · 执行 ${ran} 个步骤 · 消耗 ${formatTokens(runTokens(finished))} Token\n\n${result.summary}${result.files.length ? `\n\n运行产物：${result.files.map((f) => `\`${f.name}\``).join("、")}` : ""}`)
+        const time = seconds((finished.endedAt ?? Date.now()) - finished.startedAt)
+        const summary = t("proto.workflowUi.trial.summary", { time, steps: ran, tokens: formatTokens(runTokens(finished)) })
+        const files = result.files.length ? t("proto.workflowUi.trial.summaryFiles", { files: result.files.map((f) => `\`${f.name}\``).join(t("proto.workflowUi.list.separator")) }) : ""
+        props.onFinished(`${summary}\n\n${result.summary}${files}`)
       },
     })
   }
@@ -278,6 +288,7 @@ function RunView(props: {
   onOpenFile: (file: TrialFile) => void
 }) {
   const t = useT()
+  const seconds = (ms: number) => t("proto.workflowUi.duration.seconds", { value: (ms / 1000).toFixed(1) })
   const { run } = props
   const [open, setOpen] = useState<string>()
   const total = props.graph.nodes.length
@@ -359,7 +370,7 @@ function RunView(props: {
                   <span className="flex min-w-0 flex-1 flex-col text-left">
                     <span className="flex items-center gap-2">
                       <span className="truncate text-[14px] leading-5 text-text-strong">{step.title}</span>
-                      <span className="shrink-0 text-[12px] text-[var(--text-weaker)]">{node ? NODE_LABEL[node.type] : ""}</span>
+                      <span className="shrink-0 text-[12px] text-[var(--text-weaker)]">{node ? nodeLabel(node.type, t) : ""}</span>
                       {step.write && <span className="workflow-node-badge is-write">{t("proto.wf.tool.writeShort")}</span>}
                       {(step.attempts ?? 1) > 1 && <span className="text-[12px] text-[var(--text-weaker)]">{t("proto.wf.trial.attempt", { count: step.attempts ?? 1 })}</span>}
                     </span>

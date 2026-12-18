@@ -1,3 +1,4 @@
+import { tSync } from "@/i18n"
 import { autoLayout, NODE_TYPE_ORDER, type WfGraph, type WfNodeType } from "@/mock/fixtures/workflow-graphs"
 
 /** 工作流定义（DSL）的格式标识：「导出定义」写出这个格式，「导入」读入它 */
@@ -24,25 +25,25 @@ export function parseDsl(text: string): WorkflowDsl {
   try {
     data = JSON.parse(text)
   } catch {
-    throw new Error("文件不是有效的 JSON")
+    throw new Error(tSync("proto.workflowUi.dsl.invalidJson"))
   }
-  if (!data || typeof data !== "object") throw new Error("文件内容为空")
+  if (!data || typeof data !== "object") throw new Error(tSync("proto.workflowUi.dsl.empty"))
   const raw = data as Partial<WorkflowDsl> & Partial<WfGraph>
   const graph = (raw.graph ?? raw) as Partial<WfGraph>
-  if (!Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) throw new Error("缺少 nodes 或 edges")
+  if (!Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) throw new Error(tSync("proto.workflowUi.dsl.missingGraph"))
 
   const ids = new Set<string>()
   for (const node of graph.nodes) {
-    if (!node || typeof node.id !== "string" || !node.id) throw new Error("有节点缺少 id")
-    if (ids.has(node.id)) throw new Error(`节点 id「${node.id}」重复`)
+    if (!node || typeof node.id !== "string" || !node.id) throw new Error(tSync("proto.workflowUi.dsl.nodeMissingId"))
+    if (ids.has(node.id)) throw new Error(tSync("proto.workflowUi.dsl.nodeIdDuplicated", { id: node.id }))
     ids.add(node.id)
-    if (!TYPES.has(node.type)) throw new Error(`节点「${node.title ?? node.id}」的类型「${String(node.type)}」不支持`)
+    if (!TYPES.has(node.type)) throw new Error(tSync("proto.workflowUi.dsl.nodeTypeUnsupported", { title: node.title ?? node.id, type: String(node.type) }))
   }
   const starts = graph.nodes.filter((n) => n.type === "start").length
-  if (starts !== 1) throw new Error(starts ? "只能有一个开始节点" : "缺少开始节点")
-  if (!graph.nodes.some((n) => n.type === "end")) throw new Error("缺少结束节点")
+  if (starts !== 1) throw new Error(tSync(starts ? "proto.workflowUi.dsl.onlyOneStart" : "proto.workflowUi.dsl.missingStart"))
+  if (!graph.nodes.some((n) => n.type === "end")) throw new Error(tSync("proto.workflowUi.dsl.missingEnd"))
   for (const edge of graph.edges) {
-    if (!edge || !ids.has(edge.source) || !ids.has(edge.target)) throw new Error("有连线指向不存在的节点")
+    if (!edge || !ids.has(edge.source) || !ids.has(edge.target)) throw new Error(tSync("proto.workflowUi.dsl.edgeUnknown"))
   }
 
   // 补齐缺省字段；没有坐标时自动排布

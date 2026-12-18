@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react"
+import { useT } from "@/i18n"
 
 export function useEvaluationSplit() {
   const container = useRef<HTMLDivElement>(null)
@@ -22,11 +23,12 @@ export function EvaluationSplitter({ container, width, min, max, setWidth, setDr
   container: RefObject<HTMLDivElement | null>; width: number; min: number; max: number
   setWidth: (value: number) => void; setDragging: (value: boolean) => void
 }) {
+  const t = useT()
   const change = (value: number) => setWidth(Math.max(min, Math.min(max, value)))
   const drag = useRef(false)
-  return <div className="eval-splitter" role="separator" aria-label="调整会话宽度" aria-orientation="vertical"
+  return <div className="eval-splitter" role="separator" aria-label={t("proto.evalUi.splitter.aria")} aria-orientation="vertical"
     aria-valuemin={Math.round(min)} aria-valuemax={Math.round(max)} aria-valuenow={Math.round(width)}
-    tabIndex={0} title="拖动调整宽度，双击恢复默认；方向键微调"
+    tabIndex={0} title={t("proto.evalUi.splitter.title")}
     onDoubleClick={() => change(600)}
     onKeyDown={event => {
       const next = event.key === "ArrowLeft" ? width - 24 : event.key === "ArrowRight" ? width + 24 : event.key === "Home" ? min : event.key === "End" ? max : event.key === "Enter" ? 600 : undefined

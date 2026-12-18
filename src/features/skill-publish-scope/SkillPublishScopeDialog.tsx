@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { BrandButton, Dialog, DropdownMenu, Icon, useDialog } from "@/ui"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { cx } from "@/lib/cx"
 import type { Agent, Skill, SkillScope } from "@/mock/fixtures/dev"
 import { consoleScopeService } from "@/services"
@@ -17,11 +17,11 @@ import { channelStatusOf, entCloudOf } from "./channel-status"
  * - 发布后只能由企业管理员在 Console 修改。
  * - 审核锁：同一个技能同一时间只能在一个审核单里（单独提交或随某个智能体提交）。
  */
-export const SCOPE_HINT_FIRST = "仅首次发布可选，后续调整请联系管理员。"
-export const SCOPE_HINT_UPDATE = "仅首次发布可选，后续调整请联系管理员。"
+export const SCOPE_HINT_FIRST = "proto.skillScope.hintFirst"
+export const SCOPE_HINT_UPDATE = "proto.skillScope.hintUpdate"
 export const SCOPE_HINT_AGENT = ""
-export const SCOPE_HINT_CONSOLE = "如需调整请联系管理员。"
-export const PACKAGE_SCOPE_NOTE = "不上架商城，需上架请单独提交。"
+export const SCOPE_HINT_CONSOLE = "proto.skillScope.hintConsole"
+export const PACKAGE_SCOPE_NOTE = "proto.skillScope.packageNote"
 
 /** 首次发布 = 从未发布过。首次提交被驳回或撤回后再提交仍算首次；发布后的修改被驳回则不算 */
 export const isFirstSubmission = (skill: Pick<Skill, "everPublished">) => !skill.everPublished
@@ -34,16 +34,17 @@ export const marketLocalState = (skill?: Pick<Skill, "entChanged" | "enterpriseS
 
 
 /** 发布范围的三个取值；「智能体可见」固定勾选 */
-export const SCOPE_OPTIONS: Array<{ key: "agent" | keyof SkillScope; label: string; desc: string }> = [
-  { key: "agent", label: "智能体可见", desc: "智能体能调用该技能" },
-  { key: "mall", label: "市场可见", desc: "上架技能市场" },
-  { key: "build", label: "开发板块可见", desc: "开发板块可下载安装该技能" },
+export const SCOPE_OPTIONS: Array<{ key: "agent" | keyof SkillScope; labelKey: string; descKey: string }> = [
+  { key: "agent", labelKey: "proto.skillScope.option.agent", descKey: "proto.skillScope.option.agentDesc" },
+  { key: "mall", labelKey: "proto.skillScope.option.mall", descKey: "proto.skillScope.option.mallDesc" },
+  { key: "build", labelKey: "proto.skillScope.option.build", descKey: "proto.skillScope.option.buildDesc" },
 ]
-export const scopeLabels = (value: SkillScope) => SCOPE_OPTIONS.filter((o) => o.key === "agent" || value[o.key]).map((o) => o.label)
+export const scopeLabels = (value: SkillScope, t: Translate) => SCOPE_OPTIONS.filter((o) => o.key === "agent" || value[o.key]).map((o) => t(o.labelKey))
 
 /** 发布范围下拉（多选）：样式对齐「默认模型等级」下拉——触发器是文字 + 箭头，每项两行，左侧多选框 */
 export function ScopeChecks(props: { value: SkillScope; onChange: (value: SkillScope) => void; disabled?: boolean; readOnly?: boolean; compact?: boolean }) {
-  const text = scopeLabels(props.value).join("、")
+  const t = useT()
+  const text = scopeLabels(props.value, t).join(t("proto.session.listSeparator"))
   const size = props.compact ? "text-[12px] leading-[18px]" : "text-[14px] leading-5"
   if (props.readOnly) return <div className={cx("flex h-8 items-center px-2 text-text-strong", size)}>{text}</div>
   return (
@@ -72,9 +73,9 @@ export function ScopeChecks(props: { value: SkillScope; onChange: (value: SkillS
                 >
                   <div className="flex items-center gap-2.5">
                     <input type="checkbox" readOnly tabIndex={-1} checked={checked} disabled={fixed} className="pointer-events-none size-4 shrink-0 accent-[#495DFF]" />
-                    <span className="min-w-0 flex-1 truncate text-[15px] leading-[22px] font-[500] text-text-strong">{option.label}</span>
+                    <span className="min-w-0 flex-1 truncate text-[15px] leading-[22px] font-[500] text-text-strong">{t(option.labelKey)}</span>
                   </div>
-                  <span className="pl-[26px] text-[12px] leading-4 text-text-weak">{option.desc}{fixed ? "，默认不可取消" : ""}</span>
+                  <span className="pl-[26px] text-[12px] leading-4 text-text-weak">{t(option.descKey)}{fixed ? t("proto.skillScope.fixedLocked") : ""}</span>
                 </DropdownMenu.Item>
               )
             })}
@@ -134,14 +135,16 @@ export function SkillSubmitPathDialog(props: { skill: Skill; onConfirm: (route: 
 
 /** 已发布技能的当前发布范围（从 Console 取，只读），批量列表行尾用 */
 export function CurrentScope(props: { name: string }) {
+  const t = useT()
   const query = useQuery({ queryKey: ["consoleScope", props.name], queryFn: () => consoleScopeService.get(props.name), staleTime: 0, gcTime: 0, retry: false })
-  if (query.isError) return <button type="button" className="cursor-pointer border-none bg-transparent p-0 text-[12px] text-[var(--orange-600)]" onClick={(e) => { e.preventDefault(); void query.refetch() }}>加载失败，重试</button>
+  if (query.isError) return <button type="button" className="cursor-pointer border-none bg-transparent p-0 text-[12px] text-[var(--orange-600)]" onClick={(e) => { e.preventDefault(); void query.refetch() }}>{t("proto.skillScope.loadFailed")}</button>
   if (query.isPending) return <span className="inline-block h-3 w-20 animate-pulse rounded bg-[var(--neutral-130)]" />
-  return <span title={SCOPE_HINT_UPDATE}><ScopeChecks compact readOnly value={query.data} onChange={() => undefined} /></span>
+  return <span title={t(SCOPE_HINT_UPDATE)}><ScopeChecks compact readOnly value={query.data} onChange={() => undefined} /></span>
 }
 
 /** 单个技能企业分发的第 1 步「发布范围」：技能和发布范围合在一张卡片里；已发布的技能从 Console 取当前值，只读 */
 export function MarketScopeStep(props: { skill: Skill; scope: SkillScope; onChange: (scope: SkillScope) => void; referencedBy?: string }) {
+  const t = useT()
   const first = isFirstSubmission(props.skill)
   const current = useQuery({
     queryKey: ["consoleScope", props.skill.name],
@@ -157,19 +160,19 @@ export function MarketScopeStep(props: { skill: Skill; scope: SkillScope; onChan
         <DynamicSkillIcon name={props.skill.displayName} size={36} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[14px] font-medium text-text-strong">{props.skill.displayName}</div>
-          <div className="text-[12px] text-text-weak">{first ? "首次发布" : "更新技能内容"}</div>
+          <div className="text-[12px] text-text-weak">{t(first ? "proto.skillScope.firstRelease" : "proto.skillScope.updateContent")}</div>
         </div>
       </div>
       <div className="mx-4 h-px bg-[var(--border-weak-base)]" />
       <div className="flex items-center justify-between gap-4 px-4 py-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-[14px] leading-5 text-text-strong">发布范围</span>
-          <span className="text-[12px] leading-4 text-text-weak">{SCOPE_HINT_FIRST}</span>
+          <span className="text-[14px] leading-5 text-text-strong">{t("proto.skillScope.scopeLabel")}</span>
+          <span className="text-[12px] leading-4 text-text-weak">{t(SCOPE_HINT_FIRST)}</span>
         </div>
         {first ? (
           <ScopeChecks value={props.scope} onChange={props.onChange} />
         ) : current.isError ? (
-          <button type="button" className="shrink-0 cursor-pointer border-none bg-transparent p-0 text-[13px] text-[var(--orange-600)]" onClick={() => void current.refetch()}>加载失败，重试</button>
+          <button type="button" className="shrink-0 cursor-pointer border-none bg-transparent p-0 text-[13px] text-[var(--orange-600)]" onClick={() => void current.refetch()}>{t("proto.skillScope.loadFailed")}</button>
         ) : current.isPending ? (
           <span className="h-4 w-24 shrink-0 animate-pulse rounded bg-[var(--neutral-130)]" />
         ) : (
@@ -182,6 +185,7 @@ export function MarketScopeStep(props: { skill: Skill; scope: SkillScope; onChan
 
 /** 详情里的发布范围：每次打开从 Console 获取，未发布时保留明确的空状态。 */
 export function SkillScopeInfo(props: { skill: Skill }) {
+  const t = useT()
   const query = useQuery({
     queryKey: ["consoleScope", props.skill.name],
     queryFn: () => consoleScopeService.get(props.skill.name),
@@ -193,13 +197,13 @@ export function SkillScopeInfo(props: { skill: Skill }) {
   return (
     <div className="flex items-center justify-between gap-4">
       <div className="flex min-w-0 flex-col gap-1">
-        <span className="text-[14px] leading-5 text-text-strong">发布范围</span>
-        <span className="text-[12px] leading-4 text-text-weak">{SCOPE_HINT_FIRST}</span>
+        <span className="text-[14px] leading-5 text-text-strong">{t("proto.skillScope.scopeLabel")}</span>
+        <span className="text-[12px] leading-4 text-text-weak">{t(SCOPE_HINT_FIRST)}</span>
       </div>
       {!props.skill.everPublished ? (
-        <span className="shrink-0 px-2 text-[14px] leading-5 text-text-weak">{props.skill.personalInstalled ? "仅个人自用" : "暂未发布"}</span>
+        <span className="shrink-0 px-2 text-[14px] leading-5 text-text-weak">{t(props.skill.personalInstalled ? "proto.skillScope.personalOnly" : "proto.skillScope.notPublished")}</span>
       ) : query.isError ? (
-        <button type="button" className="shrink-0 cursor-pointer border-none bg-transparent p-0 text-[13px] text-[var(--orange-600)]" onClick={() => void query.refetch()}>加载失败，重试</button>
+        <button type="button" className="shrink-0 cursor-pointer border-none bg-transparent p-0 text-[13px] text-[var(--orange-600)]" onClick={() => void query.refetch()}>{t("proto.skillScope.loadFailed")}</button>
       ) : query.isPending ? (
         <span className="h-4 w-24 shrink-0 animate-pulse rounded bg-[var(--neutral-130)]" />
       ) : (
@@ -219,10 +223,10 @@ export const skillReadiness = (skill: Skill): SkillReadiness =>
           : entCloudOf(skill) ? "changed" : "ready"
 
 const READINESS_TEXT: Record<Exclude<SkillReadiness, "ready">, { sub: string; action?: string }> = {
-  unpublished: { sub: "未提交", action: "去提交" },
-  changed: { sub: "有修改未提交", action: "去提交" },
-  rejected: { sub: "已驳回", action: "去修改" },
-  reviewing: { sub: "审核中" },
+  unpublished: { sub: "proto.skillScope.readiness.unpublished", action: "proto.skillScope.readiness.goSubmit" },
+  changed: { sub: "proto.skillScope.readiness.changed", action: "proto.skillScope.readiness.goSubmit" },
+  rejected: { sub: "proto.skillScope.readiness.rejected", action: "proto.skillScope.readiness.goFix" },
+  reviewing: { sub: "proto.skillScope.readiness.reviewing" },
 }
 
 function SkillRow(props: { skill: Skill; sub: React.ReactNode; right?: React.ReactNode }) {
@@ -240,18 +244,19 @@ function SkillRow(props: { skill: Skill; sub: React.ReactNode; right?: React.Rea
 
 /** 提交智能体：只提交智能体本身。引用的技能需全部已发布、无未提交修改 */
 export function AgentSubmitCheckDialog(props: { agent: Agent; skills: Skill[]; onConfirm: () => void; onGoSubmit: (skill: Skill) => void }) {
+  const t = useT()
   const dialog = useDialog()
   const pending = props.skills.filter((skill) => skillReadiness(skill) !== "ready")
   const ready = props.skills.filter((skill) => skillReadiness(skill) === "ready")
   return (
-    <Dialog title="提交智能体审核" fit className="w-[560px] !rounded-[24px] overflow-hidden">
+    <Dialog title={t("proto.skillScope.submitTitle")} fit className="w-[560px] !rounded-[24px] overflow-hidden">
       <div className="space-y-4 px-5 pb-5">
         <section>
-          <div className="mb-2 text-[14px] font-medium text-text-strong">智能体</div>
+          <div className="mb-2 text-[14px] font-medium text-text-strong">{t("proto.skillScope.agentLabel")}</div>
           <div className="rounded-xl border border-[var(--border-weak-base)] px-3 py-3 text-[14px] font-medium text-text-strong">{props.agent.name}</div>
         </section>
         <section>
-          <div className="mb-2 text-[14px] font-medium text-text-strong">引用的技能 <span className="font-normal text-text-weak">{props.skills.length}</span></div>
+          <div className="mb-2 text-[14px] font-medium text-text-strong">{t("proto.skillScope.referencedSkills")} <span className="font-normal text-text-weak">{props.skills.length}</span></div>
           <div className="max-h-[360px] space-y-2 overflow-y-auto">
             {pending.map((skill) => {
               const text = READINESS_TEXT[skillReadiness(skill) as Exclude<SkillReadiness, "ready">]
@@ -259,19 +264,19 @@ export function AgentSubmitCheckDialog(props: { agent: Agent; skills: Skill[]; o
                 <SkillRow
                   key={skill.id}
                   skill={skill}
-                  sub={<span className="text-[var(--orange-600)]">{text.sub}</span>}
-                  right={text.action && <BrandButton variant="auxiliary" size="small" onClick={() => { dialog.close(); props.onGoSubmit(skill) }}>{text.action}</BrandButton>}
+                  sub={<span className="text-[var(--orange-600)]">{t(text.sub)}</span>}
+                  right={text.action && <BrandButton variant="auxiliary" size="small" onClick={() => { dialog.close(); props.onGoSubmit(skill) }}>{t(text.action)}</BrandButton>}
                 />
               )
             })}
-            {ready.map((skill) => <SkillRow key={skill.id} skill={skill} sub="已发布" />)}
+            {ready.map((skill) => <SkillRow key={skill.id} skill={skill} sub={t("proto.skillScope.readiness.published")} />)}
           </div>
-          {pending.length > 0 && <div className="mt-2 text-[12px] leading-[18px] text-text-weak">技能全部审核通过后才能提交智能体。</div>}
+          {pending.length > 0 && <div className="mt-2 text-[12px] leading-[18px] text-text-weak">{t("proto.skillScope.needAllSkillsApproved")}</div>}
         </section>
         <ReleaseBackupHint type="agent" />
         <div className="flex justify-end gap-3">
-          <BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>取消</BrandButton>
-          <BrandButton variant="primary" size="normal" disabled={pending.length > 0} onClick={() => { dialog.close(); props.onConfirm() }}>确认提交</BrandButton>
+          <BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>{t("proto.skillScope.cancel")}</BrandButton>
+          <BrandButton variant="primary" size="normal" disabled={pending.length > 0} onClick={() => { dialog.close(); props.onConfirm() }}>{t("proto.skillScope.confirmSubmit")}</BrandButton>
         </div>
       </div>
     </Dialog>

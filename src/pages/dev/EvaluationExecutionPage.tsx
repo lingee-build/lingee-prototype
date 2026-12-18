@@ -3,9 +3,11 @@ import {useNavigate,useParams,useSearchParams} from 'react-router'
 import {loadSalesEvaluationDemo} from '@/services/evaluation'
 import {hydrateExecutionSession} from '@/services/evaluation-execution-session'
 import {Button} from '@/ui'
+import {useT} from '@/i18n'
 
 /** 兼容已发布的报告链接，进入与 Build 相同的普通会话工作区。 */
 export function Component() {
+  const t=useT()
   const {mode,objectId,runId,sessionId}=useParams(),[query]=useSearchParams(),navigate=useNavigate()
   const [missing,setMissing]=useState(false)
   const search=query.toString()
@@ -22,5 +24,5 @@ export function Component() {
     })()
     return()=>{active=false}
   },[mode,objectId,runId,sessionId,search,navigate])
-  return <div className="p-6" role="status">{missing?<><Button variant="ghost" icon="arrow-left" onClick={()=>navigate(`/dev/${mode}/${encodeURIComponent(objectId??'')}/evaluation?${search}`)}>返回评测报告</Button><p>找不到该用例的执行会话。</p></>:'正在打开执行会话…'}</div>
+  return <div className="p-6" role="status">{missing?<><Button variant="ghost" icon="arrow-left" onClick={()=>navigate(`/dev/${mode}/${encodeURIComponent(objectId??'')}/evaluation?${search}`)}>{t('proto.evalUi.executionPage.back')}</Button><p>{t('proto.evalUi.executionPage.missing')}</p></>:t('proto.evalUi.executionPage.opening')}</div>
 }

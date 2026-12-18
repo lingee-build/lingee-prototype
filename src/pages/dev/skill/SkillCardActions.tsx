@@ -53,7 +53,7 @@ export function SkillCardActions(props: { skill: Skill; handlers: SkillActionHan
               </DropdownMenu.Item>
               <DropdownMenu.Item onSelect={() => handlers.onExport(skill)} className={ITEM}>
                 <Icon name="export" size="small" />
-                <span>导出</span>
+                <span>{t("proto.devCard.export.btn")}</span>
               </DropdownMenu.Item>
               <DropdownMenu.Item onSelect={() => handlers.onCheck(skill)} className={ITEM}>
                 <Icon name="shield-check" size="small" />

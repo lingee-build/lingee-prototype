@@ -5,6 +5,8 @@ type Keys = keyof typeof en
 export const dict = {
   "ui.sessionReview.title": "会话变更",
   "ui.sessionReview.title.lastTurn": "上一轮变更",
+  "ui.sessionReview.title.git": "Git 变更",
+  "ui.sessionReview.title.branch": "分支变更",
   "ui.sessionReview.diffStyle.unified": "统一",
   "ui.sessionReview.diffStyle.split": "拆分",
   "ui.sessionReview.openFile": "打开文件",
@@ -235,7 +237,9 @@ export const dict = {
   "ui.planCard.stat.taskCount": "完成任务数",
   "ui.planCard.stat.artifacts": "开发产物",
   "ui.planCard.stat.docs": "文档",
+  "ui.planCard.stat.form": "表单",
   "ui.planCard.stat.forms": "{{count}} 个表单",
+  "ui.planCard.stat.api": "API",
   "ui.planCard.stat.apis": "{{count}} 个 API",
   "ui.planCard.stat.docSep": "、",
   "ui.planCard.footer": "你可以继续对话修改应用",

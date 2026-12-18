@@ -1,4 +1,5 @@
 import { useEffect } from "react"
+import { tSync } from "@/i18n"
 import { useNavigate } from "react-router"
 import { devStore } from "@/mock/dev-store"
 import { devActionEnv, type DevActionKind, type DevActionRequest, type DevActionResult } from "@/mock/dev-action"
@@ -30,7 +31,7 @@ const CONFIRM: ReadonlySet<DevActionKind> = new Set(["check", "install", "submit
 const APP_UNSUPPORTED: ReadonlySet<DevActionKind> = new Set(["check", "install", "withdraw"])
 
 /** 确认界面打不开时的说法（PRD 异常口径：不执行，并告知可以从开发页卡片菜单操作） */
-const UNAVAILABLE = "暂时无法从这里发起，可以从开发页卡片菜单操作"
+const unavailableMessage = () => tSync("proto.devAction.unavailable")
 
 /**
  * 会话页的「动作宿主」：剧本走到 action 步骤时，由它打开开发页现有的确认界面，并把结果回传给会话。
@@ -64,11 +65,11 @@ export function useDevActionHost(sessionId?: string) {
 async function runRequest(request: DevActionRequest, options: TriggerOptions): Promise<DevActionResult> {
   const skill = request.kind === "skill" ? devStore.skills.find((x) => x.id === request.id) : undefined
   const app = request.kind === "mcpapp" ? devStore.mcpApps.find((x) => x.appCode === request.id) : undefined
-  if (!skill && !app) return { status: "failed", reason: request.kind === "skill" ? "技能已不存在，请刷新后重试" : "业务组件已不存在，请刷新后重试" }
+  if (!skill && !app) return { status: "failed", reason: tSync(request.kind === "skill" ? "proto.devAction.skillMissing" : "proto.devAction.mcpAppMissing") }
 
   // 演示变体：确认界面打不开（能力未就绪）→ 不执行，告知去开发页卡片菜单操作
-  if (devActionEnv.confirmUnavailable && CONFIRM.has(request.action)) return { status: "failed", reason: UNAVAILABLE }
-  if (app && APP_UNSUPPORTED.has(request.action)) return { status: "failed", reason: "业务组件没有这个动作" }
+  if (devActionEnv.confirmUnavailable && CONFIRM.has(request.action)) return { status: "failed", reason: unavailableMessage() }
+  if (app && APP_UNSUPPORTED.has(request.action)) return { status: "failed", reason: tSync("proto.devAction.appActionUnsupported") }
 
   // 本地测试 / 技能云端测试：只打开测试会话、不改对象状态，不确认、直接打开
   if (request.action === "localTest" || (request.action === "cloudTest" && request.kind === "skill")) {
@@ -83,7 +84,7 @@ async function runRequest(request: DevActionRequest, options: TriggerOptions): P
     const triggerOptions = { ...options, onResult: resolve }
     if (skill) openSkillConfirm(skill, request.action as SkillConfirmAction, triggerOptions, request.exportPath)
     else if (app) openMcpAppConfirm(app, request.action as McpAppConfirmAction, triggerOptions, request.exportPath)
-    else resolve({ status: "failed", reason: "没有找到要操作的对象" })
+    else resolve({ status: "failed", reason: tSync("proto.devAction.targetNotFound") })
   })
 }
 
@@ -98,7 +99,7 @@ function goFixSkills(entries: FixEntry[]) {
   const projectId = fixEntries[0].skill.projectId
   void (async () => {
     if (!useSync.getState().ready) await useSync.getState().bootstrap()
-    const session = await sessionService.create(projectId, `修复 · ${fixEntries.map((x) => x.skill.displayName).join("、")}`)
+    const session = await sessionService.create(projectId, tSync("proto.devAction.fixSessionTitle", { names: fixEntries.map((x) => x.skill.displayName).join(tSync("proto.session.listSeparator")) }))
     useSync.getState().apply({ type: "session.updated", session: structuredClone(session) })
     useSync.setState((s) => ({ messages: { ...s.messages, [session.id]: [] } }))
     usePrompt.getState().setDraft(prompt, session.id)
@@ -117,7 +118,7 @@ function goFixApp(entries: FixEntry[]) {
   const fields = entry.items.map((x) => x.checkId).join("、")
   const draft = `/mcp-apps-builder 修复【${app.appName}】上传前校验未通过的问题：info.json 有 ${entry.items.length} 项必填字段缺失（${fields}），请补全后重新构建打包。`
   void (async () => {
-    const session = await createEditSession({ title: `修复「${app.appName}」上传前校验`, projectId: app.projectId, target: { mcpapp: app.appCode }, requireProject: true, draft })
+    const session = await createEditSession({ title: tSync("proto.devAction.fixUploadCheckTitle", { name: app.appName }), projectId: app.projectId, target: { mcpapp: app.appCode }, requireProject: true, draft })
     if (!session) return
     useSync.getState().apply({ type: "session.updated", session })
     useSync.setState((s) => ({ messages: { ...s.messages, [session.id]: [] } }))

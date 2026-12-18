@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react"
 import { marked } from "marked"
 import { Button, Icon } from "@/ui"
+import { useT } from "@/i18n"
 import reference from "@/vendor/build-evaluation/evaluation-placeholder-reference.md?raw"
 
 const [intro, ...sections] = reference.replace(/^# .*\r?\n+/, "").split(/^## /m)
@@ -11,6 +12,7 @@ const chapters = sections.map(section => {
 const markdown = (text: string) => ({ __html: marked.parse(text, { async: false }) })
 
 export function EvaluationPlaceholderHelp({ drawer }: { drawer: React.RefObject<HTMLDialogElement | null> }) {
+  const t = useT()
   const id = useId()
   const headings = useRef<(HTMLHeadingElement | null)[]>([])
   const body = useRef<HTMLDivElement>(null)
@@ -26,9 +28,9 @@ export function EvaluationPlaceholderHelp({ drawer }: { drawer: React.RefObject<
   return <dialog ref={drawer} className="eval-syntax-drawer" aria-labelledby={id} onClose={() => setActive(-1)}>
     <div className="eval-syntax-scrim" aria-hidden="true" onClick={() => drawer.current?.close()} />
     <div className="eval-syntax-panel">
-      <header><h2 id={id}><span aria-hidden="true">{"{{...}} "}</span>占位符语法</h2><Button variant="ghost" icon="close" aria-label="关闭" onClick={() => drawer.current?.close()} /></header>
-      <nav aria-label="章节导航">
-        <div className="eval-syntax-nav-title"><span aria-hidden="true"><Icon name="side-list" size="small" /></span>章节导航</div>
+      <header><h2 id={id}><span aria-hidden="true">{"{{...}} "}</span>{t("proto.evalUi.placeholder.syntax")}</h2><Button variant="ghost" icon="close" aria-label={t("proto.evalUi.close")} onClick={() => drawer.current?.close()} /></header>
+      <nav aria-label={t("proto.evalUi.placeholder.chapters")}>
+        <div className="eval-syntax-nav-title"><span aria-hidden="true"><Icon name="side-list" size="small" /></span>{t("proto.evalUi.placeholder.chapters")}</div>
         <div className="eval-syntax-nav-items">{chapters.map((chapter, index) => <Button key={chapter.title} variant="secondary" size="small"
           aria-current={active === index ? "location" : undefined} onClick={() => scrollTo(index)}>{chapter.title}</Button>)}</div>
       </nav>
