@@ -42,7 +42,9 @@ export function AgentDrawer(props: { id: string; working: boolean }) {
           <span className="flex min-w-0 items-center gap-2"><span className="text-[16px] leading-6 font-semibold text-text-strong truncate">{agent.name}</span><DevStatusTag id={agent.id} withVersion /></span>
           <CodeTags code={agent.id} tags={agent.tags} />
         </span>
-        <span className="ml-auto flex items-center gap-1">
+        <span className="ml-auto flex items-center gap-2">
+          {/* 打开文件：在访达中打开本地目录 */}
+          <BrandButton variant="secondary" size="normal" icon="open-file" data-testid="open-local-files" onClick={() => devActions.openFiles(agent)}>{t("proto.shell.openFiles")}</BrandButton>
           <BrandButton variant="primary" size="normal" icon="submit-upload" disabled={props.working} onClick={() => void devActions.publish(agent.id)}>{t("proto.shell.submit")}</BrandButton>
         </span>
       </div>

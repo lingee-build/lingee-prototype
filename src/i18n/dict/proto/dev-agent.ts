@@ -131,6 +131,7 @@ export const zh: Record<string, string> = {
   "proto.devAgentUi.menu.eval": "评测",
   "proto.devAgentUi.menu.submit": "提交",
   "proto.devAgentUi.menu.records": "发布记录",
+  "proto.devAgentUi.menu.openFiles": "打开文件",
   "proto.devAgentUi.menu.export": "导出",
   "proto.devAgentUi.menu.uninstall": "卸载",
 
@@ -260,6 +261,7 @@ export const zh: Record<string, string> = {
   "proto.devAgentUi.submit.resultPending": "已提交审核",
   "proto.devAgentUi.submit.resultJoined": "已加入：{{spaces}}",
   "proto.devAgentUi.submit.resultReviewing": "待空间管理员审核：{{spaces}}",
+  "proto.devAgentUi.submit.tenantBackupHint": "审核通过后将备份到“发布存档”。",
   "proto.devAgentUi.submit.next": "下一步",
   "proto.devAgentUi.submit.prev": "上一步",
   "proto.devAgentUi.submit.fix": "去修复",
@@ -462,6 +464,7 @@ export const en: Record<string, string> = {
   "proto.devAgentUi.menu.eval": "Evaluate",
   "proto.devAgentUi.menu.submit": "Submit",
   "proto.devAgentUi.menu.records": "Publish history",
+  "proto.devAgentUi.menu.openFiles": "Open files",
   "proto.devAgentUi.menu.export": "Export",
   "proto.devAgentUi.menu.uninstall": "Uninstall",
 
@@ -584,6 +587,7 @@ export const en: Record<string, string> = {
   "proto.devAgentUi.submit.resultPending": "Submitted for review",
   "proto.devAgentUi.submit.resultJoined": "Joined: {{spaces}}",
   "proto.devAgentUi.submit.resultReviewing": "Awaiting space admin review: {{spaces}}",
+  "proto.devAgentUi.submit.tenantBackupHint": "After approval, it will be backed up to \"Release archive\".",
   "proto.devAgentUi.submit.next": "Next",
   "proto.devAgentUi.submit.prev": "Back",
   "proto.devAgentUi.submit.fix": "Fix issues",

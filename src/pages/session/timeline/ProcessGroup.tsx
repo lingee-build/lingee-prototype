@@ -82,7 +82,7 @@ export function TurnProcessGroup({ messages, working, children }: { messages: Me
   useEffect(() => { if (!working) return; const timer = setInterval(() => setNow(Date.now()),1000); return () => clearInterval(timer) },[working])
   const start = messages[0]?.time.created ?? now
   const end = completed ? Math.max(...messages.map(m => m.time.completed ?? now)) : now
-  const seconds = Math.max(0, Math.round((end-start)/1000))
+  const seconds = Math.max(0, Math.round((end-start-messages.reduce((t,m)=>t+(m.time.waited ?? 0),0))/1000))
   const duration = seconds < 60 ? t('ui.message.duration.seconds',{count:seconds}) : t('ui.message.duration.minutesSeconds',{minutes:Math.floor(seconds/60),seconds:seconds%60})
   const aborted = messages.some(m => m.parts.some(p => p.type === 'tool' && p.state === 'running' && !toolPartWaiting(p))) && completed
   // 确认窗口开着、等用户操作：标签如实写「等待确认」，而不是一直显示「处理中」；

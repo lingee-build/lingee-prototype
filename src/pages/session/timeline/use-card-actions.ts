@@ -28,7 +28,7 @@ export function useCardActions(projectId: string): CardClick {
       const [type, id] = (config.id || "").split(":")
       const target = type === "skill" ? devStore.skills.find(s => s.id === id && s.projectId === projectId) : type === "agent" ? devStore.agents.find(a => a.id === id && a.projectId === projectId) : undefined
       if (!target) return showToast({ variant: "error", title: t("proto.shell.evalTargetUnavailable") })
-      return navigate(`/dev/${type}/${id}/evaluation`)
+      return navigate(`/dev/${type}/${id}/evaluation${config.run ? `?run=${encodeURIComponent(config.run)}&view=report` : ""}`)
     }
     if (kind === "kdskill" || kind === "kdskill-local-test") {
       const id = config.id || (config.directory ?? "").split("/").pop() || ""

@@ -79,7 +79,7 @@ export interface ExecutionPlanPart {
  * 不是模型文本、不走 render 指令。卡上的按钮经 devCardAction 分发回程序侧（services/dev-action-trigger）。
  * data 必须是纯 JSON：message.part.updated 事件走 structuredClone 深拷贝。
  */
-export type DevCardAction = "check" | "install" | "submit" | "export" | "withdraw" | "delete"
+export type DevCardAction = "check" | "install" | "submit" | "export" | "withdraw" | "delete" | "cloudTest"
 export type DevCardState = "pending" | "executing" | "done" | "cancelled" | "failed" | "expired"
 
 /** 各动作在卡上需要的字段，全部可选；由程序侧按动作读写 */
@@ -96,6 +96,14 @@ export interface DevActionCardData {
   conflict?: boolean
   /** 冲突时用户已勾选「确认覆盖」；删除时用户已勾选「我确认删除本地工程文件」 */
   confirmed?: boolean
+  /** 业务组件提交：产物与上次上传的线上版本一致（卡上「仍然上传」提醒） */
+  unchanged?: boolean
+  /** 业务组件提交：审核状态（mcpStatus）——提交确认文案按它选线上 key */
+  appStatus?: string
+  /** 业务组件导出：打包后代码有改动，导出的可能是旧产物（勾选「我了解」后才能继续） */
+  stale?: boolean
+  /** 业务组件导出：已勾选「我了解导出的可能是旧产物」 */
+  staleConfirmed?: boolean
   /** 检查 / 提交的检查进度（0–100） */
   progress?: number
   pass?: number
@@ -112,6 +120,8 @@ export interface DevActionCardPart {
   type: "dev-action-card"
   action: DevCardAction
   state: DevCardState
+  /** 对象类型：业务组件的提交 / 导出 / 删除 / 云端测试卡与技能同名动作的形态不同（缺省 = 技能） */
+  kind?: "skill" | "mcpapp"
   /** 对象显示名（卡标题用） */
   name: string
   /** 技能目录名：标题与说明里补充定位信息 */
@@ -124,7 +134,7 @@ export interface Message {
   id: string
   sessionId: string
   role: "user" | "assistant"
-  time: { created: number; completed?: number }
+  time: { created: number; completed?: number; /** 等待用户回复的时长，不计入处理耗时 */ waited?: number }
   parts: Part[]
   agent?: string
   model?: string
@@ -145,6 +155,7 @@ export interface QuestionOption {
 }
 
 export interface QuestionInfo {
+  required?: boolean
   question: string
   options: QuestionOption[]
   multiple?: boolean

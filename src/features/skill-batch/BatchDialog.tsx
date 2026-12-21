@@ -127,7 +127,8 @@ export function BatchDialog(props: BatchDialogProps) {
   }
 
   return (
-    <Dialog fit className="w-[560px] !self-center !rounded-[24px] overflow-hidden shadow-[0px_6px_16px_0px_rgba(0,0,0,0.12)]" style={{ maxHeight: "min(520px, calc(100vh - 32px))" }}>
+    // 决策步（结果 / 提交确认）每行带提示明细，比一行一个技能的其他步骤高
+    <Dialog fit className="w-[560px] !self-center !rounded-[24px] overflow-hidden shadow-[0px_6px_16px_0px_rgba(0,0,0,0.12)]" style={{ maxHeight: `min(${run.phase === "decision" ? 640 : 520}px, calc(100vh - 32px))` }}>
       <div className="relative flex flex-col min-h-0 w-full px-5 pt-5 pb-5">
         <button
           type="button"

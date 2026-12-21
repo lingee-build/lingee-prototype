@@ -3,17 +3,23 @@ import { useT } from "@/i18n"
 import { cx } from "@/lib/cx"
 import { devCardAction } from "@/services/dev-action-trigger"
 import { ScopeChecks } from "@/features/skill-publish-scope/SkillPublishScopeDialog"
+import { submitConfirmKey } from "@/features/mcp-app-detail/status"
+import type { McpApp } from "@/mock/fixtures/dev"
 import type { DevActionCardData, DevActionCardPart, DevCardState } from "@/mock/types"
 
 /**
- * 会话内确认卡 / 结果卡（PRD《会话方式发起-技能》v0.8 §5）：渲染程序按票据推入当轮消息的卡 part。
- * 检查直接执行（结果卡：进度、结论、「去修复」）；安装 / 提交 / 导出 / 撤回 / 删除先在卡上确认再执行。
+ * 会话内确认卡 / 结果卡（PRD《会话方式发起-技能》v0.8 §5、《会话方式发起-业务组件》v0.5 §5）：
+ * 渲染程序按票据推入当轮消息的卡 part。技能的检查与业务组件的云端测试直接执行（结果卡）；
+ * 其余动作先在卡上确认再执行（确认卡）。业务组件卡（kind=mcpapp）与技能同名动作的形态不同。
  * 卡不持有任何本地状态：勾选、步骤、进度都在 part.data 里（程序侧经 ticket 增量更新），
  * 按钮 / 勾选统一经 devCardAction 按 partId 分发回程序侧——渲染层只分发、不判断。
  */
 
 /** 技能导出包内的条目数（与 createDemoArtifactPackage 打包的内容一致） */
 const EXPORT_PACKED = 4
+
+/** 业务组件交付包内的条目数（与 createDemoMcpAppPackage 打包的内容一致） */
+const APP_EXPORT_PACKED = 3
 
 export function DevActionCard(props: { part: DevActionCardPart }) {
   const t = useT()
@@ -51,18 +57,18 @@ function EndBody(props: { part: DevActionCardPart }) {
   const t = useT()
   const d = props.part.data
   const send = (kind: string) => devCardAction(props.part.id, kind)
-  // 「去修复」只在有明细时出现：检查完成不通过、提交被检查拦下（结论已带回会话，点了直接转修复会话）
+  // 「去修复」只在有明细时出现：检查完成不通过、提交 / 云端测试被上传前校验拦下（结论已带回会话，点了直接转修复会话）
   const goFixable =
     props.part.state !== "cancelled" &&
-    (props.part.action === "check" || props.part.action === "submit") &&
+    (props.part.action === "check" || props.part.action === "submit" || props.part.action === "cloudTest") &&
     (d.fixEntries?.length ?? 0) > 0
   return (
     <>
       {props.part.action === "check" && d.pass !== undefined && (
         <p className="text-[13px] leading-[20px] text-text-base">{t("proto.devCard.check.summary", { pass: d.pass ?? 0, fail: d.fail ?? 0 })}</p>
       )}
-      {props.part.action === "submit" && props.part.state === "failed" && (d.reasons?.length ?? 0) > 0 && <Reasons reasons={d.reasons ?? []} />}
       {props.part.action === "check" && (d.reasons?.length ?? 0) > 0 && <Reasons reasons={d.reasons ?? []} />}
+      {(props.part.action === "submit" || props.part.action === "cloudTest") && props.part.state === "failed" && (d.reasons?.length ?? 0) > 0 && <Reasons reasons={d.reasons ?? []} />}
       {d.note && <p className="text-[13px] leading-[20px] text-text-weak">{d.note}</p>}
       {goFixable && (
         <div className="flex justify-end gap-3">
@@ -108,8 +114,87 @@ function ExecutingBody(props: { part: DevActionCardPart }) {
 /* ───────────────────────── 待确认：各动作的确认形态 ───────────────────────── */
 
 function PendingBody(props: { part: DevActionCardPart }) {
-  // 检查没有确认卡（直接执行、结果落卡），pending 态按理不会出现；提交卡按步骤走，其余是单步确认
+  // 检查与云端测试没有确认卡（直接执行、结果落卡），pending 态按理不会出现；业务组件卡按 kind 走自己的形态，提交卡按步骤走
+  if (props.part.kind === "mcpapp") return <AppConfirmBody part={props.part} />
   return <ConfirmBody part={props.part} data={props.part.data} />
+}
+
+/* ───────────────────────── 业务组件确认卡：提交 / 导出 / 删除（文案与开发页确认框同一组线上 key） ───────────────────────── */
+
+/** 提交（会话卡）：确认（产物未修改时先勾「仍然上传」）后直接上传，校验与结论都收敛在卡上 */
+function AppSubmitConfirm(props: { part: DevActionCardPart }) {
+  const t = useT()
+  const d = props.part.data
+  const send = (kind: string, arg?: unknown) => devCardAction(props.part.id, kind, arg)
+  return (
+    <>
+      <p className="text-[13px] leading-[20px] text-text-base">{t(submitConfirmKey((d.appStatus ?? "") as McpApp["mcpStatus"]))}</p>
+      <p className="text-[13px] leading-[20px] text-text-weak">{t("proto.releaseBackup.hint.mcpApp")}</p>
+      {d.unchanged && <Warn text={t("kcode.mcpApp.preview.unchanged.description")} />}
+      {d.unchanged && <ConfirmCheck checked={!!d.confirmed} label={t("kcode.mcpApp.preview.unchanged.confirm")} onChange={(checked) => send("toggleConfirm", checked)} />}
+      <div className="flex justify-end gap-3">
+        <BrandButton variant="auxiliary" size="normal" onClick={() => send("cancel")}>{t("kcode.skillDev.action.cancel")}</BrandButton>
+        <BrandButton variant="primary" size="normal" disabled={!!d.unchanged && !d.confirmed} onClick={() => send("confirm")}>{t("kcode.mcpApp.submit.confirmBtn")}</BrandButton>
+      </div>
+    </>
+  )
+}
+
+/** 导出（会话卡）：选目录 + 旧产物 / 同名覆盖勾选 */
+function AppExportConfirm(props: { part: DevActionCardPart }) {
+  const t = useT()
+  const d = props.part.data
+  const send = (kind: string, arg?: unknown) => devCardAction(props.part.id, kind, arg)
+  return (
+    <>
+      <p className="text-[13px] leading-[20px] text-text-base">{t("proto.devCard.app.export.desc", { packed: APP_EXPORT_PACKED })}</p>
+      <div className="flex items-center gap-2">
+        <span className="shrink-0 text-[12px] leading-[18px] text-text-weak">{t("proto.devCard.export.dir")}</span>
+        <span className="min-w-0 flex-1 truncate rounded-[8px] border border-[var(--border-weak-base)] bg-[var(--input-base)] px-2.5 py-1.5 text-[13px] leading-[20px] text-text-base">
+          {d.dir || t("proto.devCard.export.dirPlaceholder")}
+        </span>
+        <BrandButton variant="auxiliary" size="normal" onClick={() => send("pickDir")}>{t("proto.devCard.export.pickDir")}</BrandButton>
+      </div>
+      {d.stale && <Warn text={t("proto.devCard.app.export.stale")} />}
+      {d.stale && <ConfirmCheck checked={!!d.staleConfirmed} label={t("proto.devCard.app.export.staleConfirm")} onChange={(checked) => send("toggleStale", checked)} />}
+      {d.dir && d.conflict && <Warn text={t("proto.devCard.app.export.conflict")} />}
+      {d.dir && d.conflict && <ConfirmCheck checked={!!d.confirmed} label={t("proto.devCard.app.export.confirm")} onChange={(checked) => send("toggleConfirm", checked)} />}
+      <div className="flex justify-end gap-3">
+        <BrandButton variant="auxiliary" size="normal" onClick={() => send("cancel")}>{t("kcode.skillDev.action.cancel")}</BrandButton>
+        <BrandButton
+          variant="primary"
+          size="normal"
+          disabled={!d.dir?.trim() || (!!d.conflict && !d.confirmed) || (!!d.stale && !d.staleConfirmed)}
+          onClick={() => send("confirm")}
+        >
+          {t(d.conflict ? "proto.devCard.export.overwriteBtn" : "proto.devCard.export.btn")}
+        </BrandButton>
+      </div>
+    </>
+  )
+}
+
+/** 删除（会话卡）：勾选「我确认删除该业务组件」后才能删除 */
+function AppDeleteConfirm(props: { part: DevActionCardPart }) {
+  const t = useT()
+  const d = props.part.data
+  const send = (kind: string, arg?: unknown) => devCardAction(props.part.id, kind, arg)
+  return (
+    <>
+      <Warn text={t("kcode.mcpApp.delete.confirm.uploaded")} />
+      <ConfirmCheck checked={!!d.confirmed} label={t("proto.devCard.app.delete.confirm")} onChange={(checked) => send("toggleConfirm", checked)} />
+      <div className="flex justify-end gap-3">
+        <BrandButton variant="auxiliary" size="normal" onClick={() => send("cancel")}>{t("kcode.skillDev.action.cancel")}</BrandButton>
+        <BrandButton variant="primary" size="normal" disabled={!d.confirmed} onClick={() => send("confirm")}>{t("kcode.mcpApp.action.delete")}</BrandButton>
+      </div>
+    </>
+  )
+}
+
+function AppConfirmBody(props: { part: DevActionCardPart }) {
+  if (props.part.action === "submit") return <AppSubmitConfirm part={props.part} />
+  if (props.part.action === "export") return <AppExportConfirm part={props.part} />
+  return <AppDeleteConfirm part={props.part} />
 }
 
 function ConfirmBody(props: { part: DevActionCardPart; data: DevActionCardData }) {

@@ -95,9 +95,10 @@ export function useAgentActions(onChanged: () => void) {
 
     /** 提交：先选路径（参考技能提交）。企业分发走原 Console 审核流程；个人自用检测通过后直接进个人 Work */
     submit(agent: Agent) {
+      if (useBundles.getState().submitting.includes(agent.id)) return void showToast({ variant: "default", title: `「${agent.name}」正在后台提交`, description: "完成后可刷新列表查看状态" })
       // 智能体自身没改，但下级（技能 / 业务组件）有更新时，也允许提交企业分发
       void Promise.all([skillService.list(), mcpAppService.list()]).then(([skills, apps]) => {
-        const depsChanged = resolveBundle(agent, skills, apps).some((x) => x.kind !== "agent" && x.role === "submit")
+        const depsChanged = resolveBundle(agent, skills, apps).some((x) => x.kind !== "agent" && x.role === "submit" && x.changed)
         // 整单审核中：原提交人可以再次整单提交，覆盖原审核单；其他人不能
         const pending = useBundles.getState().records.find((r) => r.status === "pending" && r.agentId === agent.id)
         const reason = agent.backendStatus === "submitted"

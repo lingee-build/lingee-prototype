@@ -214,9 +214,10 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
           <div className="flex flex-col items-center gap-3 py-8 text-center" data-testid="publish-result">
             <Icon name="circle-check" className="size-12 text-[var(--green-600,#1a9b4b)]" />
             <span className="text-[18px] font-medium text-text-strong">{result === "active" ? t("proto.devAgentUi.submit.resultSuccess") : t("proto.devAgentUi.submit.resultPending")}</span>
+            {scope === "tenant" && result !== "active" && <span className="text-[13px] text-[var(--neutral-500)]">{t("proto.devAgentUi.submit.tenantBackupHint")}</span>}
             {spaceResult && <span className="text-[13px] text-text-weak">
               {spaceResult.joined.length > 0 && t("proto.devAgentUi.submit.resultJoined", { spaces: spaceResult.joined.map(spaceName).join(t("proto.session.listSeparator")) })}
-              {spaceResult.joined.length > 0 && spaceResult.reviewing.length > 0 && "；"}
+              {spaceResult.joined.length > 0 && spaceResult.reviewing.length > 0 && t("proto.session.listSeparator")}
               {spaceResult.reviewing.length > 0 && t("proto.devAgentUi.submit.resultReviewing", { spaces: spaceResult.reviewing.map(spaceName).join(t("proto.session.listSeparator")) })}
             </span>}
             <div className="w-full text-left">

@@ -29,7 +29,7 @@ import type { DevActionResult } from "../dev-action"
 /**
  * 会话方式发起业务组件动作（PRD《会话方式发起-业务组件》§4 功能点 1–4）。
  * 剧本只扮演「模型」那部分：判断动作与对象、该澄清就问、按程序返回的结构化结果组织语言。
- * 打开哪个确认界面、能不能执行、结果是什么，全在 services/dev-action-trigger.ts（程序侧）里。
+ * 推哪张确认卡 / 结果卡、能不能执行、结果是什么，全在 services/dev-action-trigger.ts（程序侧）里。
  *
  * 与技能篇（dev-action-skill.ts）的差异：
  * - 只有五个动作：本地测试、云端测试、提交、导出、删除；检查 / 安装 / 撤回 / 构建打包是业务组件没有的动作，各有说明与替代做法；
@@ -65,20 +65,20 @@ const describeOf = (c: DevCandidate) => {
   return `${c.dir ? `目录：${c.dir} · ` : ""}状态：${statusText(c.status)}${busy ? ` · ${busy}` : ""}`
 }
 
-/** 打开确认界面前的那一句（PRD：弹窗出现前会话里说「已为你打开确认窗口」；不弹窗的动作说明「已开始」） */
+/** 卡出现前的那一句（PRD v0.5：程序在会话里推确认卡，卡出现前会话里说「已在会话里发出确认卡」；不确认的动作说明「已开始」） */
 const OPENING: Partial<Record<DevActionKind, (app: McpApp) => string>> = {
   localTest: (app) => `好的，本地测试「${app.appName}」。这一步不弹确认（与卡片菜单一致），直接打开测试会话。`,
-  // 云端测试不弹确认、直接走上传前校验再上传：info.json 缺必填项时实际弹的是「上传前校验未通过」、没有上传，
+  // 云端测试不确认、直接走上传前校验再上传：info.json 缺必填项时结果卡会列出未通过项、不上传，
   // 这时开场白不能说「已开始上传到测试环境」，如实说成先做上传前校验
   cloudTest: (app) => missingRequired(app).length > 0
-    ? `好的，云端测试「${app.appName}」。这一步不弹确认（与卡片菜单一致），先做上传前校验，通过后上传到测试环境。`
-    : `好的，云端测试「${app.appName}」。这一步不弹确认（与卡片菜单一致），已开始上传到测试环境。`,
-  submit: (app) => `好的，提交「${app.appName}」。已为你打开「提交业务组件」确认窗口。`,
-  // 导出先查产物配置：缺配置时程序打开的是现有「产物待修复」界面（AC-15，与卡片菜单同一行为），这时不能说「已为你打开选目录窗口」
+    ? `好的，云端测试「${app.appName}」。这一步不确认（与卡片菜单一致），先做上传前校验，通过后上传到测试环境。`
+    : `好的，云端测试「${app.appName}」。这一步不确认（与卡片菜单一致），已开始上传到测试环境。`,
+  submit: (app) => `好的，提交「${app.appName}」。已在会话里发出确认卡，你在卡上确认后开始上传。`,
+  // 导出先查产物配置：缺配置时程序打开的是现有「产物待修复」界面（AC-15，与卡片菜单同一行为），这时不能说「已发出确认卡」
   export: (app) => artifactMissing("mcpapp", app.appCode)
     ? `好的，导出「${app.appName}」。先检查产物配置，缺的文件要先补上才能导出。`
-    : `好的，导出「${app.appName}」。已为你打开选目录窗口，选好目录后开始导出。`,
-  delete: (app) => `好的，删除「${app.appName}」。已为你打开「删除确认」窗口，请在里面确认。`,
+    : `好的，导出「${app.appName}」。已在会话里发出确认卡，选好导出目录后开始导出。`,
+  delete: (app) => `好的，删除「${app.appName}」。已在会话里发出确认卡，请勾选确认后删除。`,
 }
 
 /** 业务组件没有的动作 → 说明与替代做法（PRD 澄清规则最后一行） */
@@ -165,7 +165,7 @@ export function devActionMcpAppScenario(ctx: ScenarioContext): Scenario {
  */
 function sequenceGuard(run: Run, action: DevActionKind): (() => string | undefined) | undefined {
   if (action === "localTest" || action === "cloudTest") return undefined
-  return () => (hasActionHost(run.ctx.sessionId) ? undefined : `${run.app?.appName ?? "这个业务组件"}的${ACTION_LABEL[action]}没有发起：上一步已打开测试会话，当前不在原来的会话里，确认窗口弹不出来。测试没问题的话，回到原会话说一句「${ACTION_LABEL[action]}」，我再打开确认窗口。`)
+  return () => (hasActionHost(run.ctx.sessionId) ? undefined : `${run.app?.appName ?? "这个业务组件"}的${ACTION_LABEL[action]}没有发起：上一步已打开测试会话，当前不在原来的会话里，确认卡发不出来。测试没问题的话，回到原会话说一句「${ACTION_LABEL[action]}」，我再发确认卡。`)
 }
 
 /**
@@ -382,14 +382,14 @@ function fireSteps(run: Run, action: DevActionKind, todo: number, inSequence: bo
       { todo, action: request, then: () => [...doneSteps(action, app), ...(after?.() ?? [])] },
     ]
   }
-  // 云端测试：不弹确认（与按钮一致），上传到测试环境；上传前校验不通过时由程序侧弹「上传前校验未通过」
+  // 云端测试：不确认（与按钮一致），上传到测试环境；上传前校验不通过时结论与「去修复」都在结果卡上
   if (action === "cloudTest") {
     return [
       { todo, text: opening, tools: [trigger] },
       { todo, action: request, then: () => [...doneSteps(action, app), ...(after?.() ?? [])] },
     ]
   }
-  // 需要确认：先说「已为你打开确认窗口」，再由程序打开现有界面并等结果
+  // 需要确认：先说「已在会话里发出确认卡」，再由程序推卡并等结果
   return [
     { todo, text: opening, tools: [trigger] },
     { todo, action: request, then: (step) => [replyOf(action, app, step.result), ...(after?.() ?? [])] },
@@ -406,7 +406,7 @@ function doneSteps(action: DevActionKind, app: McpApp): ScenarioStep[] {
         : "上传沙箱成功，你可以开始制作技能使用业务组件。",
     }]
   }
-  // 上传前校验不通过：程序侧已经弹过「上传前校验未通过」；用户取消时这里说明未通过的原因
+  // 上传前校验不通过：结果卡上已经列出未通过项与「去修复」；用户点「去修复」转走时状态是 transfer
   if (r.status === "cancelled" && r.reason) return [{ text: `${r.reason}，没有上传。` }]
   if (r.status === "transfer") return [{ text: "已转到修复会话，修完再回来重新发起。" }]
   return [{ text: `${r.reason ?? (action === "localTest" ? "测试会话没有打开" : "云端测试没有完成")}。` }]
@@ -444,8 +444,8 @@ const declaresBizTools = (app: McpApp) => connectorsOf(app).some((conn) => {
   return Array.isArray(tools) && tools.length > 0
 })
 
-/** 还有一个会话发起的确认窗口没处理（全局占用，不属于某个对象）：拦截时原样说，不冠对象名 */
-const PENDING_WINDOW = "你还有一个确认窗口没处理，先在窗口里确认或取消，再来发起这个动作"
+/** 还有一个会话发出的确认卡或开发页窗口没处理（全局占用，不属于某个对象）：拦截时原样说，不冠对象名 */
+const PENDING_WINDOW = "你还有一个会话发出的确认卡或开发页窗口没处理（确认卡 / 选目录 / 补缺失文件），先处理完再来发起这个动作"
 
 function precheckOf(app: McpApp, action: DevActionKind): string | undefined {
   // 同一组件有动作正在进行中（如上传进行中）：不再发起，与卡片菜单的置灰同口径（PRD AC-16）

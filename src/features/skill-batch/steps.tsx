@@ -7,11 +7,12 @@ import { cx } from "@/lib/cx"
 import { useLocaleStore, useT } from "@/i18n"
 import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
 import { skillDetailOf } from "@/mock/fixtures/skill-detail"
-import { ReleaseBackupHint } from "@/features/release-backup/ReleaseBackupDialog"
 import { conclusionOf, type InspectionScenario } from "@/mock/fixtures/inspection-report"
 import { BATCH_MAX, type BatchItem, type BatchMode, type BatchRoute, type BatchRun } from "./use-batch-run"
 
 export const LIST_BOX = "max-h-[220px] min-h-0 overflow-y-auto rounded-[10px] border border-[var(--border-weak-base)]"
+/** 结果步/提交步列表：行下带提示明细，比一行一个技能的检测步高 */
+export const RESULT_LIST_BOX = "max-h-[420px] min-h-0 overflow-y-auto rounded-[10px] border border-[var(--border-weak-base)]"
 const hasWarn = (item: BatchItem) => item.failed.some((x) => x.level === "warn")
 
 /** 检测项归两类：资源存在性单独一类，其余（平台 scan 的元数据/结构/安全 + Build 本地规则）合并为「规范与安全检测」。
@@ -444,7 +445,7 @@ export function DecisionStep({ run, mode, route }: StepProps) {
     return (
       <div className="flex flex-col gap-2 flex-1 min-h-0">
         <span className="text-[13px] text-text-base">{summary()}</span>
-        <div className={LIST_BOX}>
+        <div className={RESULT_LIST_BOX}>
           {/* 与提交确认页共用分组形态（GroupBlock 折叠 + failRow 类别行/修复指引）；组顺序＝需处理程度降序：不通过 → 未检测 → 有提示 → 通过 */}
           {run.failedItems.length > 0 && (
             <GroupBlock
@@ -555,7 +556,7 @@ export function DecisionStep({ run, mode, route }: StepProps) {
         {/* 去向说明的 N 取勾选数，与主按钮同源；统计行的通过/不通过数按检查结论固定（PRD 需求项 4） */}
         {t(isPer ? "kcode.skillDev.batch.dialog.aboutPersonal" : "kcode.skillDev.batch.dialog.aboutEnterprise", { count: run.confirmCount })}
       </span>
-      <div className={LIST_BOX}>
+      <div className={RESULT_LIST_BOX}>
         {groups.map(({ kind, list }) => {
           const selN = list.filter((x) => run.confirmSet.has(x.skill.id)).length
           return (
@@ -644,7 +645,7 @@ export function SummaryStep({ run, mode, route }: StepProps) {
     : t(route === "personal" ? "kcode.skillDev.batch.dialog.installDoneTitle" : "kcode.skillDev.batch.dialog.submitDoneTitle")
   const text = danger
     ? t("kcode.skillDev.batch.dialog.deleteDoneTxt", { count: done })
-    : t(route === "personal" ? "kcode.skillDev.batch.dialog.installDoneTxt" : "kcode.skillDev.batch.dialog.submitDoneTxt", { count: done })
+    : t(route === "personal" ? "kcode.skillDev.batch.dialog.installDoneTxt" : "kcode.skillDev.batch.dialog.submitDoneTxtBackup", { count: done })
   return (
     <div className="flex flex-col items-center gap-2 py-8 text-center">
       <div className={cx("flex size-12 items-center justify-center rounded-full", danger ? "bg-[var(--danger-50)]" : "bg-[var(--success-50)]")}>
@@ -652,7 +653,6 @@ export function SummaryStep({ run, mode, route }: StepProps) {
       </div>
       <span className={cx("text-[16px] font-medium", danger ? "text-[var(--danger-600)]" : "text-text-strong")}>{title}</span>
       <span className="text-[13px] text-[var(--neutral-500)]">{text}</span>
-      {!danger && route === "enterprise" ? <div className="mt-3 w-full text-left"><ReleaseBackupHint type="skill" /></div> : null}
     </div>
   )
 }

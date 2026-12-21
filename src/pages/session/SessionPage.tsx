@@ -21,7 +21,7 @@ import { spaceName } from "@/features/dev-agent/catalog"
 import { PromptInput } from "@/features/prompt-input/PromptInput"
 import { PageActions } from "@/features/side-panel/PageActions"
 import { PreviewPanel } from "@/features/side-panel/PreviewPanel"
-import { useWorkflowLayout } from "@/features/workflow/layout-store"
+import { defaultAgentChat, isAgentDrawer, useWorkflowLayout } from "@/features/workflow/layout-store"
 import { useSidebarActions } from "@/features/sidebar/use-sidebar-actions"
 import { usePanel } from "@/stores/panel"
 import { usePrompt } from "@/stores/prompt"
@@ -97,6 +97,8 @@ export function Component() {
   const previewOpen = usePanel((s) => !!s.view && (s.view !== "review" || !!sessionId))
   // 工作流画布：会话、画布、右栏默认 1:1:1，分隔线可以拖动（比例记在 workflow layout store；右栏收起时画布占满剩余宽度）
   const workflowOpen = usePanel((s) => s.view === "drawer" && s.drawer?.kind === "workflow")
+  const agentOpen = usePanel(s => s.view === "drawer" && isAgentDrawer(s.drawer?.kind))
+  const agentChat = useWorkflowLayout(s => s.agentChat ?? defaultAgentChat)
   const workflowChat = useWorkflowLayout((s) => s.chat)
   const resizing = useWorkflowLayout((s) => s.dragging)
   const sessionCollapsed = usePanel((s) => s.sessionCollapsed) && previewOpen
@@ -173,6 +175,8 @@ export function Component() {
   useEffect(() => {
     if (!sessionId && search.get("demo") === "procurement") setDraft(procurementPrompt)
     const demo = search.get("demo") ?? ""
+    // 新任务页默认走方案二；只有从方案一链接进入时才用方案一
+    if (!sessionId && demo !== "agent-spec") sessionStorage.setItem("proto-agent-mode", "arch")
     if (!sessionId && (demo === "agent-spec" || demo === "agent-arch")) {
       sessionStorage.setItem("proto-agent-mode", demo === "agent-arch" ? "arch" : "spec")
       setDraft(PRODUCTION_PROMPT)
@@ -222,7 +226,12 @@ export function Component() {
             resizing && "!transition-none",
           )}
           // 收起时也给一个明确的宽度（100%）：从 auto 过渡浏览器不会插值，面板开合会先跳一下
-          style={{ width: sessionCollapsed ? 0 : previewOpen ? (workflowOpen ? `${workflowChat * 100}%` : SESSION_WIDTH) : "100%" }}
+          style={{
+            width: sessionCollapsed ? 0 : !previewOpen ? "100%"
+              : workflowOpen ? `${workflowChat * 100}%`
+              : agentOpen ? `clamp(min(40%, 320px), ${agentChat * 100}%, max(60%, 100% - 360px))`
+              : SESSION_WIDTH,
+          }}
         >
           <div className={cx("min-h-0 relative", sessionId ? "flex-1 overflow-hidden" : "w-full shrink-0 overflow-visible")}>
             {session ? (
