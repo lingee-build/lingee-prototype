@@ -112,7 +112,7 @@ export function buildBatchFixPrompt(entries: SkillFixEntry[]) {
 
   if (failCount > 0 || warnCount > 0) {
     const names = [...new Set([...fixGroups, ...warnGroups].map((g) => g.name))]
-    lines.push(failCount > 0 ? `技能「${names.join("、")}」检测未通过，请帮我修复：` : `技能「${names.join("、")}」检测有提示项，请帮我处理：`)
+    lines.push(failCount > 0 ? `技能「${names.join("、")}」检测未通过，请帮我修复：` : `技能「${names.join("、")}」检测通过，有提示项建议处理：`)
   }
   if (failCount > 0) {
     lines.push("")

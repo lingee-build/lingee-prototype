@@ -110,21 +110,37 @@ export function BatchDialog(props: BatchDialogProps) {
       {t("kcode.skillDev.action.cancel")}
     </BrandButton>
   )
+  /** 去修复带的不通过项 + 有提示项（提示项不阻断提交，但也给去修复入口，指令里归提示段）；未检测的项不给去修复（PRD：检测失败只给重试，不提供去修复） */
+  const fixableItems = () => [
+    ...run.failedItems,
+    ...run.passItems.filter((item) => item.failed.some((x) => x.level === "warn")),
+  ]
   const goFix = () => {
-    // 带上失败明细与提示项（warn 不阻断提交但一并带给修复会话，指令里单独标注）供拼分层指令；资源缺失（N3）由会话里的澄清卡处理
-    // 未检测的项不给去修复（PRD：检测失败只给重试，不提供去修复），只带真正不通过的项
-    const entries: SkillFixEntry[] = run.failedItems.map((item) => ({
+    // 资源缺失（N3）由会话里的澄清卡处理
+    const entries: SkillFixEntry[] = fixableItems().map((item) => ({
       skill: item.skill,
       items: item.failed.map((x) => ({
         checkId: x.id,
         status: x.level === "block" ? ("fail" as const) : ("warn" as const),
-        reason: x.msg ? `${x.name}：${x.msg}` : x.name,
-        detail: x.fix,
+        name: x.name,
+        reason: x.msg,
+        suggestion: x.fix,
       })),
     }))
     props.onGoFix?.(entries)
     dialog.close()
   }
+  /** 去修复按钮：有不通过项用红边，只有提示项用橙边（与行下明细同色） */
+  const goFixButton = (hasFail: boolean) => (
+    <BrandButton
+      variant="auxiliary"
+      size="normal"
+      onClick={goFix}
+      className={hasFail ? "!border-[#fca5a5] !text-[#dc2626]" : "!border-[#fdba74] !text-[#a16207]"}
+    >
+      {t("kcode.skillDev.batch.dialog.goFix")}
+    </BrandButton>
+  )
 
   return (
     // 决策步（结果 / 提交确认）每行带提示明细，比一行一个技能的其他步骤高
@@ -204,21 +220,20 @@ export function BatchDialog(props: BatchDialogProps) {
               <BrandButton variant="auxiliary" size="normal" onClick={cancelRunning} disabled={props.mode === "delete"}>
                 {t("kcode.skillDev.action.cancel")}
               </BrandButton>
-              {props.mode !== "delete" && (
+              {/* 检测期间不显示主按钮：「检测中」顶部固定行已有、行内转圈已表示进行中，按钮再写一遍是第三次重复且像可点；检测完自动进结果步 */}
+              {run.phase === "uploading" && (
                 <BrandButton variant="primary" size="normal" disabled>
-                  {t(run.phase === "uploading" ? "kcode.skillDev.batch.dialog.uploading" : "kcode.skillDev.batch.dialog.checking")}
+                  {t("kcode.skillDev.batch.dialog.uploading")}
                 </BrandButton>
               )}
             </>
           )}
           {run.phase === "decision" && props.mode === "check" && (
             <>
-              {run.failedItems.length > 0 ? (
+              {fixableItems().length > 0 ? (
                 <>
                   {cancelButton}
-                  <BrandButton variant="auxiliary" size="normal" onClick={goFix} className="!border-[#fca5a5] !text-[#dc2626]">
-                    {t("kcode.skillDev.batch.dialog.goFix")}
-                  </BrandButton>
+                  {goFixButton(run.failedItems.length > 0)}
                 </>
               ) : (
                 <BrandButton variant="primary" size="normal" onClick={dialog.close}>
@@ -230,11 +245,7 @@ export function BatchDialog(props: BatchDialogProps) {
           {run.phase === "decision" && props.mode === "submit" && (
             <>
               {cancelButton}
-              {run.failedItems.length > 0 && (
-                <BrandButton variant="auxiliary" size="normal" onClick={goFix} className="!border-[#fca5a5] !text-[#dc2626]">
-                  {t("kcode.skillDev.batch.dialog.goFix")}
-                </BrandButton>
-              )}
+              {fixableItems().length > 0 && goFixButton(run.failedItems.length > 0)}
               <BrandButton variant="primary" size="normal" onClick={upload} disabled={run.confirmCount === 0}>
                 {t(route === "personal" ? "kcode.skillDev.batch.dialog.confirmInstallCount" : "kcode.skillDev.batch.dialog.confirmSubmitCount", { count: run.confirmCount })}
               </BrandButton>
