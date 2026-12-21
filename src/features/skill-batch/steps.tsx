@@ -362,9 +362,6 @@ export function CheckingStep({ run }: StepProps) {
       <div className={LIST_BOX}>
         {run.scoped.map((item) => {
           const status = statusOf(item)
-          // 有结论且有未通过/提示项：行下展开与提交步同一结构（类别行 + 修复指引）；通过且无提示、检测中、待检测只占一行
-          const done = item.status === "pass" || item.status === "fail"
-          const lines = done ? item.failed.filter((x) => (item.status === "fail" ? x.level === "block" : x.level === "warn")) : []
           return (
             <div key={item.skill.id} className="px-3.5 py-2.5 border-b border-[var(--border-weak-base)] last:border-b-0">
               <div className="flex items-center gap-2.5">
@@ -382,11 +379,7 @@ export function CheckingStep({ run }: StepProps) {
                   )}
                 </span>
               </div>
-              {lines.length > 0 && (
-                <div className="pl-[32px] flex flex-col gap-0.5">
-                  <IssueLines items={lines} tone={item.status === "fail" ? "fail" : "warn"} />
-                </div>
-              )}
+              {/* 检测中只通报结论，不展开明细：错误描述与修复指引在结果步、提交步看，三处状态词与颜色同一套 */}
             </div>
           )
         })}

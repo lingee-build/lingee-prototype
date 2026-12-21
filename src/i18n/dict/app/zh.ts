@@ -3233,7 +3233,6 @@ export const dict = {
     "kcode.skillDev.inspect.fail": "检测不通过",
     "kcode.skillDev.inspect.incomplete": "未检测",
   "kcode.skillDev.batch.dialog.next": "下一步",
-  "kcode.skillDev.batch.dialog.checking": "检测中…",
   "kcode.skillDev.batch.dialog.resourceUpdatingName": "正在更新：{{name}}",
   "kcode.skillDev.batch.dialog.uploading": "提交中…",
   "kcode.skillDev.batch.dialog.uploadingName": "正在提交：{{name}}",

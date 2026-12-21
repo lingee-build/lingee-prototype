@@ -42,14 +42,20 @@ export function CheckTab(props: {
   // 全部通过时报告里没有问题项、分组为空，得分头也不用给折叠箭头
   const hasProblem = props.view.groups.length > 0
 
-  // 整单去修复：带全部未通过项，阻断归必修段、提示项单列成段，分层口径同 PRD 需求项 5
-  const fixAll = () => {
-    const items = props.view.groups
+  // 整单去修复：带全部未通过项（阻断 + 提示），阻断归必修段、提示项单列成段，分层口径同 PRD §6
+  const fixAllItems = () =>
+    props.view.groups
       .flatMap((group) => group.items)
       .filter((item) => item.status === "fail" || item.status === "warn")
       .map((item) => fixItemOf(fixBriefOf(item)))
+  const fixAll = () => {
+    const items = fixAllItems()
+    if (items.length === 0) return
     props.onFixAll?.(items)
   }
+  // 有不通过项红边，只有提示项橙边（与行内级别标签、批量弹窗同色）
+  const hasFail = () => props.view.groups.some((group) => group.items.some((item) => item.status === "fail"))
+  const showFixAll = () => props.checked && props.state !== "incomplete" && !!props.onFixAll && fixAllItems().length > 0
 
   const recheck = async () => {
     setChecking(true)
@@ -87,8 +93,13 @@ export function CheckTab(props: {
           )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          {props.checked && props.state === "fail" && props.onFixAll && (
-            <BrandButton variant="auxiliary" size="normal" className="!border-[var(--danger-200)] !text-[var(--danger-600)]" onClick={fixAll}>
+          {showFixAll() && (
+            <BrandButton
+              variant="auxiliary"
+              size="normal"
+              className={hasFail() ? "!border-[var(--danger-200)] !text-[var(--danger-600)]" : "!border-[var(--orange-200)] !text-[var(--orange-600)]"}
+              onClick={fixAll}
+            >
               {t("kcode.skillPreview.check.fixPrompt")}
             </BrandButton>
           )}

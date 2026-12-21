@@ -3348,7 +3348,6 @@ export const dict = {
   "kcode.skillDev.inspect.fail": "Check failed",
   "kcode.skillDev.inspect.incomplete": "Not checked",
   "kcode.skillDev.batch.dialog.next": "Next",
-  "kcode.skillDev.batch.dialog.checking": "Checking…",
   "kcode.skillDev.batch.dialog.resourceUpdatingName": "Updating: {{name}}",
   "kcode.skillDev.batch.dialog.uploading": "Submitting…",
   "kcode.skillDev.batch.dialog.uploadingName": "Submitting: {{name}}",
