@@ -21,8 +21,6 @@ export const slashCommands: SlashCommand[] = [
   { id: "standalone-build", title: "/general-app-builder", description: "开发通用应用", kind: "skill", scope: "builtin" },
   { id: "app-build", title: "/cosmic-app-builder", description: "开发苍穹应用", kind: "skill", scope: "builtin" },
   { id: "mcp-apps-builder", title: "/mcp-apps-builder", description: "开发业务组件", kind: "skill", scope: "builtin" },
-  { id: "delivery-notice-query", title: "/delivery-notice-query", description: "发货通知单查询", kind: "skill", scope: "project" },
-  { id: "leave-request", title: "/leave-request", description: "办理请假申请", kind: "skill", scope: "user" },
   { id: "session.new", title: "/new", descriptionKey: "command.session.new", kind: "command" },
   { id: "session.compact", title: "/compact", descriptionKey: "command.session.compact", kind: "command" },
   { id: "session.undo", title: "/undo", descriptionKey: "command.session.undo", kind: "command" },

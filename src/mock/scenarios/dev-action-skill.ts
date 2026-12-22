@@ -4,6 +4,7 @@ import {
   ACTION_LABEL, CONFIRM_ACTIONS, artifactMissing,   contextDevObject,
   devActionEnv,
   locateDevObject,
+  locateInOtherProjects,
   maskDevObjectNames,
   matchByNameInText,
   parseDevAction,
@@ -59,8 +60,6 @@ const describeOf = (c: DevCandidate) => {
   const busy = devObjectBusyReason("skill", c.id)
   return `${c.dir ? `目录：${c.dir} · ` : ""}企业分发：${ENT_STATUS_TEXT[c.status] ?? c.status}${busy ? ` · ${busy}` : ""}`
 }
-const list = (items: DevCandidate[], max = 8) =>
-  `${items.slice(0, max).map((x) => `- ${x.name}（${x.code}）`).join("\n")}${items.length > max ? `\n- …共 ${items.length} 个` : ""}`
 
 /** 打开确认界面前的那一句（PRD v0.8：程序在会话里下发确认卡，卡出现前会话里说「已在会话里发出确认卡」；直接执行的动作说「已开始」） */
 const OPENING: Record<DevActionKind, (skill: Skill) => string> = {
@@ -220,13 +219,22 @@ function locateSteps(run: Run, todo: number, next: (todo: number) => ScenarioSte
 
   // 当前工程没有技能
   if (inProject.length === 0) return [{ todo, text: "当前工程里还没有技能。可以先让我创建一个，或从技能开发页导入。", stop: true }]
-  // 一次多个 / 都、全部
+  // 一次多个 / 都、全部：点名「合同和销售这两个」时只列点名域的候选（同名靠编码区分），说「都」时列工程内技能
   if (parsed.multiple) {
+    const spoken = (parsed.multiNames ?? []).flatMap((name) => locateDevObject("skill", ctx.projectId, name))
+    const pickFrom = [...new Map(spoken.map((c) => [c.id, c])).values()]
+    const options = (pickFrom.length > 0 ? pickFrom : inProject).map((c) => ({ label: labelOf(c), description: describeOf(c) }))
     return [{
       todo,
-      reasoning: "用户一次点了多个技能。会话发起一次只能对一个技能操作，不猜，列出来让用户选一个。",
-      text: `一次只能对一个技能操作。当前工程里有这些技能，告诉我要对哪一个：\n\n${list(inProject)}`,
-      stop: true,
+      reasoning: parsed.multiNames
+        ? `用户一次点名了${parsed.multiNames.map((x) => `「${x}」`).join()}多个技能。会话发起一次只能对一个技能操作，不猜，用提问卡让用户在点名的技能里选一个，选了就接着办。`
+        : "用户一次点了多个技能。会话发起一次只能对一个技能操作，不猜，用提问卡让用户选一个，选了就接着办。",
+      question: [{ question: "一次只能对一个技能操作。要对哪一个操作？", options }],
+      onAnswer: (answers) => {
+        const picked = (pickFrom.length > 0 ? pickFrom : inProject).find((c) => labelOf(c) === answers[0]?.[0])
+        run.skill = picked ? skillOf(picked) : undefined
+      },
+      then: () => (run.skill ? [{ todo, reasoning: `用户选了「${run.skill!.displayName}」。` }, ...next(todo)] : [{ todo, text: "没有确认要对哪个技能操作，本次不发起。", stop: true }]),
     }]
   }
   // 没说是哪个技能：取当前会话正在开发的技能，没有上下文就问一次
@@ -266,14 +274,34 @@ function locateSteps(run: Run, todo: number, next: (todo: number) => ScenarioSte
       then: () => (run.skill ? [{ todo, reasoning: `用户选了「${run.skill!.displayName}」。` }, ...next(todo)] : [{ todo, text: "没有确认要对哪个技能操作，本次不发起。", stop: true }]),
     }]
   }
-  // 找不到：给出接近的技能名。当前工程里还有业务组件时一并列出——两边都定不到时这句话路由到技能篇，只列技能会让用户以为组件不可选
+  // 找不到：程序顺带查其他工程——对象在其他工程时如实告知去向（对象范围仍是当前工程，不发起跨工程动作）；
+  // 当前工程有接近候选时提问卡照常，附一句跨工程提示。选了候选就续跑动作——不再是一段纯文本长清单
   const near = locateDevObject("skill", ctx.projectId, parsed.query.slice(0, 2))
+  const cross = locateInOtherProjects("skill", ctx.projectId, parsed.query)
   const apps = devStore.mcpApps.filter((x) => x.projectId === ctx.projectId)
-  const appNote = apps.length ? `业务组件有：${apps.map((x) => `「${x.appName}」`).join("、")}。` : ""
+  const appNote = apps.length ? "要对业务组件操作时，带上「组件」再说一遍。" : ""
+  const crossNote = cross.length
+    ? `「${cross[0].name}」在「${cross[0].projectName}」工程里，会话发起的动作只对当前工程的对象，请到那个项目的会话里操作。`
+    : ""
+  // 当前工程没有接近候选、对象查实就在其他工程：一句话告知去向，不列一屏无关候选
+  if (near.length === 0 && cross.length > 0) {
+    return [{
+      todo,
+      reasoning: `当前工程没有匹配到「${parsed.query}」，但在其他工程查到了它。对象范围是当前工程，如实告知去向，不发起。`,
+      text: `当前工程里没有名为「${parsed.query}」的技能；${crossNote}要对当前工程的技能操作，带上名字再说一遍。${appNote}`,
+      stop: true,
+    }]
+  }
+  const pickFrom = near.length > 0 ? near : inProject
   return [{
     todo,
-    text: `当前工程里没有找到名为「${parsed.query}」的技能。${near.length ? `接近的有：${near.map((x) => `「${x.name}」`).join("、")}。` : `当前工程里的技能有：${inProject.map((x) => `「${x.name}」`).join("、")}。`}${appNote}告诉我要对哪一个操作。`,
-    stop: true,
+    reasoning: `没有匹配到「${parsed.query}」。不猜对象，用提问卡给出${near.length > 0 ? "接近的" : "工程内"}候选让用户选${cross.length ? "，并附一句它在其他工程的信息" : ""}。`,
+    question: [{ question: `当前工程里没有找到名为「${parsed.query}」的技能。要对哪个技能操作？${crossNote}${appNote}`, options: pickFrom.map((c) => ({ label: labelOf(c), description: describeOf(c) })) }],
+    onAnswer: (answers) => {
+      const picked = pickFrom.find((c) => labelOf(c) === answers[0]?.[0])
+      run.skill = picked ? skillOf(picked) : undefined
+    },
+    then: () => (run.skill ? [{ todo, reasoning: `用户选了「${run.skill!.displayName}」。` }, ...next(todo)] : [{ todo, text: "没有确认要对哪个技能操作，本次不发起。", stop: true }]),
   }]
 }
 

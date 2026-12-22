@@ -3368,7 +3368,7 @@ export const dict = {
   "kcode.skillDev.batch.dialog.deleteConfirmBody": "{{count}} selected skills will be deleted. This action cannot be undone.",
   "kcode.skillDev.batch.dialog.deleteLocalWarn": "This only deletes local project files. Versions already uploaded to Enterprise Management (Console) are unaffected; contact your admin to delete those.",
   "kcode.skillDev.batch.dialog.deleteDoneTitle": "Deletion complete",
-  "kcode.skillDev.batch.dialog.deleteDoneTxt": "{{count}} skills deleted successfully.",
+  "kcode.skillDev.batch.dialog.deleteDoneTxt": "{{count}} skill(s) deleted from local project files.\nVersions already uploaded to Enterprise Management (Console) are unaffected; contact your admin to delete those.",
   "kcode.skillDev.batch.dialog.deleteDoneFail": "{{count}} failed to delete.",
   "kcode.skillDev.batch.dialog.submitDoneTitle": "Submitted! Awaiting admin review",
   "kcode.skillDev.batch.dialog.submitDoneTxt": "Your {{count}} skills have entered the enterprise distribution review process and will be published to the team skill market once approved.",

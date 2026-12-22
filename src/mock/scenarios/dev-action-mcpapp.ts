@@ -10,6 +10,7 @@ import {
   contextDevObject,
   devActionEnv,
   locateDevObject,
+  locateInOtherProjects,
   matchByNameInText,
   parseDevAction,
   rememberDevObject,
@@ -32,7 +33,7 @@ import type { DevActionResult } from "../dev-action"
  * 推哪张确认卡 / 结果卡、能不能执行、结果是什么，全在 services/dev-action-trigger.ts（程序侧）里。
  *
  * 与技能篇（dev-action-skill.ts）的差异：
- * - 只有五个动作：本地测试、云端测试、提交、导出、删除；检查 / 安装 / 撤回 / 构建打包是业务组件没有的动作，各有说明与替代做法；
+ * - 只有五个动作：本地测试、云端测试、提交、导出、删除。组件没有的动作（检查 / 安装 / 撤回）告知没有及替代做法；构建打包是开发页现有操作、不在会话动作集，告知去开发页操作（本需求不改动其行为）；预览沿用普通会话现有的组件预览（mcp-app-regular-access 剧本，不在本剧本）；
  * - 云端测试、提交、导出要求先构建打包；上传前校验不通过会弹「上传前校验未通过」（程序侧）；
  * - 只说「上传」时要问一次：上传到测试环境（云端测试）还是提交到正式环境（提交）。
  */
@@ -56,8 +57,6 @@ const projectApps = (projectId: string): DevCandidate[] =>
   }))
 
 const labelOf = (c: DevCandidate) => `${c.name} · ${c.code}`
-const list = (items: DevCandidate[], max = 8) =>
-  `${items.slice(0, max).map((x) => `- ${x.name}（${x.code}）`).join("\n")}${items.length > max ? `\n- …共 ${items.length} 个` : ""}`
 /** 澄清卡候选的说明：目录 + 状态 + 此刻有没有动作在进行中（与卡片菜单的置灰同口径，让用户选之前就看得到，不用等选完才被拦）。
  *  目录按 PRD AC-38 列出：同名候选要让人分得清是哪一个 */
 const describeOf = (c: DevCandidate) => {
@@ -204,12 +203,22 @@ function locateSteps(run: Run, todo: number, next: (todo: number) => ScenarioSte
   // 当前工程没有业务组件
   if (inProject.length === 0) return [{ todo, text: "当前工程里还没有业务组件。可以先让我创建一个，或从业务组件开发页导入。", stop: true }]
   // 一次多个 / 都、全部
+  // 一次多个 / 都、全部：点名「库存和报销这两个」时只列点名域的候选，说「都」时列工程内组件
   if (parsed.multiple) {
+    const spoken = (parsed.multiNames ?? []).flatMap((name) => locateDevObject("mcpapp", ctx.projectId, name))
+    const pickFrom = [...new Map(spoken.map((c) => [c.id, c])).values()]
+    const options = (pickFrom.length > 0 ? pickFrom : inProject).map((c) => ({ label: labelOf(c), description: describeOf(c) }))
     return [{
       todo,
-      reasoning: "用户一次点了多个组件。会话发起一次只能对一个业务组件操作，不猜，列出来让用户选一个。",
-      text: `一次只能对一个业务组件操作。当前工程里有这些业务组件，告诉我要对哪一个：\n\n${list(inProject)}`,
-      stop: true,
+      reasoning: parsed.multiNames
+        ? `用户一次点名了${parsed.multiNames.map((x) => `「${x}」`).join()}多个组件。会话发起一次只能对一个业务组件操作，不猜，用提问卡让用户在点名的组件里选一个，选了就接着办。`
+        : "用户一次点了多个组件。会话发起一次只能对一个业务组件操作，不猜，用提问卡让用户选一个，选了就接着办。",
+      question: [{ question: "一次只能对一个业务组件操作。要对哪一个操作？", options }],
+      onAnswer: (answers) => {
+        const picked = (pickFrom.length > 0 ? pickFrom : inProject).find((c) => labelOf(c) === answers[0]?.[0])
+        run.app = picked ? appOf(picked) : undefined
+      },
+      then: () => (run.app ? [{ todo, reasoning: `用户选了「${run.app!.appName}」。` }, ...next(todo)] : [{ todo, text: "没有确认要对哪个业务组件操作，本次不发起。", stop: true }]),
     }]
   }
   // 没说是哪个组件：取当前会话正在开发的组件，没有上下文就问一次
@@ -252,12 +261,32 @@ function locateSteps(run: Run, todo: number, next: (todo: number) => ScenarioSte
       then: () => (run.app ? [{ todo, reasoning: `用户选了「${run.app!.appName}」。` }, ...next(todo)] : [{ todo, text: "没有确认要对哪个业务组件操作，本次不发起。", stop: true }]),
     }]
   }
-  // 找不到：说明，并给出接近的组件供选择
+  // 找不到：程序顺带查其他工程——对象在其他工程时如实告知去向（对象范围仍是当前工程，不发起跨工程动作）；
+  // 当前工程有接近候选时提问卡照常，附一句跨工程提示。选了候选就续跑动作——不再是一段纯文本长清单
   const near = locateDevObject("mcpapp", ctx.projectId, parsed.query.slice(0, 2))
+  const cross = locateInOtherProjects("mcpapp", ctx.projectId, parsed.query)
+  const crossNote = cross.length
+    ? `「${cross[0].name}」在「${cross[0].projectName}」工程里，会话发起的动作只对当前工程的对象，请到那个项目的会话里操作。`
+    : ""
+  // 当前工程没有接近候选、对象查实就在其他工程：一句话告知去向，不列一屏无关候选
+  if (near.length === 0 && cross.length > 0) {
+    return [{
+      todo,
+      reasoning: `当前工程没有匹配到「${parsed.query}」，但在其他工程查到了它。对象范围是当前工程，如实告知去向，不发起。`,
+      text: `当前工程里没有名为「${parsed.query}」的业务组件；${crossNote}要对当前工程的组件操作，带上名称或 appCode 再说一遍。`,
+      stop: true,
+    }]
+  }
+  const pickFrom = near.length > 0 ? near : inProject
   return [{
     todo,
-    text: `当前工程里没有找到名为「${parsed.query}」的业务组件。${near.length ? `接近的有：${near.map((x) => `「${x.name}」`).join("、")}。` : `当前工程里的业务组件有：${inProject.map((x) => `「${x.name}」`).join("、")}。`}告诉我要对哪一个操作。`,
-    stop: true,
+    reasoning: `没有匹配到「${parsed.query}」。不猜对象，用提问卡给出${near.length > 0 ? "接近的" : "工程内"}候选让用户选${cross.length ? "，并附一句它在其他工程的信息" : ""}。`,
+    question: [{ question: `当前工程里没有找到名为「${parsed.query}」的业务组件。要对哪一个操作？${crossNote}`, options: pickFrom.map((c) => ({ label: labelOf(c), description: describeOf(c) })) }],
+    onAnswer: (answers) => {
+      const picked = pickFrom.find((c) => labelOf(c) === answers[0]?.[0])
+      run.app = picked ? appOf(picked) : undefined
+    },
+    then: () => (run.app ? [{ todo, reasoning: `用户选了「${run.app!.appName}」。` }, ...next(todo)] : [{ todo, text: "没有确认要对哪个业务组件操作，本次不发起。", stop: true }]),
   }]
 }
 

@@ -13,6 +13,7 @@ import { mcpAppRegularAccessScenario } from "./mcp-app-regular-access"
 import { matchSkillComponentUsage, skillComponentUsageScenario } from "./skill-component-usage"
 import { skillComponentTestScenario, isSkillComponentTest } from "./skill-component-test"
 import { skillCreateScenario } from "./skill-create"
+import { skillRunScenario } from "./skill-run"
 import { workflowCreateScenario } from "./workflow-create"
 import { workflowEditScenario } from "./workflow-edit"
 import { workflowService } from "@/services/workflow"
@@ -20,6 +21,7 @@ import { WORKFLOW_CREATOR } from "../fixtures/workflow-cases"
 import { devActionMcpAppScenario, isDevActionMcpAppPrompt } from "./dev-action-mcpapp"
 import { devActionSkillScenario, isDevActionPrompt } from "./dev-action-skill"
 import { devStore } from "../dev-store"
+import { usePersonalSkills } from "@/stores/personal-skills"
 import { contextDevObject, locateDevObject, maskDevObjectNames, matchByNameInText, parseDevAction } from "../dev-action"
 import type { Scenario, ScenarioContext } from "./types"
 
@@ -83,6 +85,13 @@ export function pickScenario(ctx: ScenarioContext): Scenario {
   const linked = ctx.sessionId ? workflowService.bySession(ctx.sessionId) : undefined
   if (linked) return workflowEditScenario(ctx, linked)
   if (skill === WORKFLOW_CREATOR) return workflowCreateScenario(ctx)
+  // / 唤出的是「已存在的技能」（工程技能，或安装到个人技能库的）：走运行剧本，不误进「创建技能」。
+  // 与斜杠菜单同源：工程按当前工程过滤，个人库跨工程可用、停用的不可唤出
+  if (skill) {
+    const existing = devStore.skills.find((s) => s.name === skill && s.projectId === ctx.projectId) ??
+      usePersonalSkills.getState().items.find((p) => p.name === skill && p.enabled)
+    if (existing) return skillRunScenario(ctx, skill, { displayName: existing.displayName, desc: existing.desc })
+  }
   return skillCreateScenario(ctx)
 }
 

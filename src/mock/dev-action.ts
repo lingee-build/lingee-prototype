@@ -98,6 +98,24 @@ export function matchByNameInText(kind: DevObjectKind, projectId: string, text: 
   return hits.length > 0 && !(hits.length > 1 && hits[0].name.length === hits[1].name.length) ? hits[0] : undefined
 }
 
+/**
+ * 名字在其他工程里的命中（跨工程提示用）：当前工程没找到时，程序顺带查其他工程，
+ * 查到就如实告知它在哪个工程——对象范围仍是当前工程，不发起跨工程动作（PRD 澄清规则「找不到」）。
+ */
+export function locateInOtherProjects(kind: DevObjectKind, projectId: string, query: string): Array<DevCandidate & { projectName: string }> {
+  const q = norm(query)
+  if (q.length < 2) return []
+  // 候选连同所属工程一起带出：提示里要写「X 在「工程名」里」
+  const withProject = (
+    kind === "skill"
+      ? devStore.skills.filter((x) => x.projectId !== projectId).map((x) => ({ cand: skillCandidate(x), projectId: x.projectId }))
+      : devStore.mcpApps.filter((x) => x.projectId !== projectId).map((x) => ({ cand: appCandidate(x), projectId: x.projectId }))
+  ).map(({ cand, projectId: pid }) => ({ ...cand, projectName: projects.find((p) => p.id === pid)?.name ?? pid }))
+  const exact = withProject.filter((x) => norm(x.code) === q || norm(x.name) === q)
+  if (exact.length > 0) return exact.slice(0, 2)
+  return withProject.filter((x) => norm(x.name).includes(q) || norm(x.code).includes(q)).slice(0, 2)
+}
+
 export const skillCandidate = (skill: Skill): DevCandidate => ({
   kind: "skill",
   id: skill.id,
@@ -177,7 +195,9 @@ export interface ParsedDevAction {
   ambiguousUpload: boolean
   /** 用户一次点了多个对象 / 说「都」「全部」 */
   multiple: boolean
-  /** 说了业务组件没有的动作 */
+  /** 一句话点名「A 和 B」时拆出的对象名（各自都能在当前工程定位到）；说「都 / 全部」时没有它，候选列工程内全部 */
+  multiNames?: string[]
+  /** 说了业务组件没有、或不在会话动作集的动作（检查 / 安装 / 撤回 / 构建打包） */
   unsupported?: "check" | "install" | "withdraw" | "package"
   exportPath?: string
   /** 一句话里的多个动作，按说的顺序（如「云端测一下，没问题就提交」） */
@@ -191,8 +211,10 @@ const ACTION_SPLIT = /本地|云端|远程|远端|线上|测试|测一下|测一
 /** 抽对象名时要去掉的口语成分：对象类型词、条件与连接词、语气词、标点 */
 const FILLER =
   /(这个|那个|该|当前|这些|那些)?(业务组件|卡片组件|组件|技能)|这些|那些|该|当前|没问题|可以|通过|成功|的话|如果|然后|之后|以后|ok|okay|好的|好|嗯|[，。,.！!？?、；;：:\s]+/gi
-/** 段首的客套与介词、段尾的语气词：只在两头去掉，不碰名字中间的字（如「办理请假申请」里的「请」） */
-const LEAD = /^(请|帮我|帮忙|麻烦|给我|要|想|把|将|给|再|就|都|也|到)/
+/** 段首的客套与介词、段尾的语气词：只在两头去掉，不碰名字中间的字（如「办理请假申请」里的「请」）。
+ *  段首含第一人称代词（我 / 我们 / 您…）：「我要安装技能」这类话剥完只剩动作词与类型词，对象名判为「没说」，
+ *  走「没说是哪个」的提问分支，而不是把「我要」当技能名去查。 */
+const LEAD = /^(请|帮我|帮忙|麻烦|给我|我|我们|你|您|咱|咱们|俺|要|想|把|将|给|再|就|都|也|到)/
 const TAIL = /(到个人技能库|到个人库|到个人|到我的|到企业|到正式环境|到测试环境|一下|吧|呢|啊|呀|了|的|到|就|也|再|都)+$/
 
 /**
@@ -221,6 +243,22 @@ function objectNameOf(text: string, known: string[] = []): string | undefined {
     if (name.length > 0) return name
   }
   return undefined
+}
+
+/** 一句话点名多个对象的连接词（「合同和销售」「库存、报销」） */
+const MULTI_SPLIT = /和|与|、|以及|还有|跟|加上/
+/** 点名多个时的指代与数量尾（「这两个」「俩」）：剥掉后剩下的才是对象名 */
+const COUNT_TAIL = /(这两个|这几个|那两个|那些个|两个|三个|四个|多个|几个|俩|仨)+$/
+/**
+ * 「合同和销售这两个」按连接词拆开、剥掉指代尾，得到用户点名的几个对象名。
+ * 拆出的名字由调用方各自定位：至少两个命中才算真的点了多个对象（PRD 澄清规则「一次说了多个」），
+ * 一个都没命中时不动，落回「找不到」分支，不误伤只说了一个名字的话。
+ */
+function splitMultiQuery(query: string): string[] {
+  return query
+    .split(MULTI_SPLIT)
+    .map((seg) => seg.replace(COUNT_TAIL, "").trim())
+    .filter((seg) => seg.length >= 2)
 }
 
 /** 当前工程里的对象名（显示名、技能目录名 / 组件编码）：判动作词之前先把它们从原话里摘出去，名字里的动作词（「费用报销提交」「提交信息生成」）不算动作 */
@@ -356,6 +394,16 @@ export function parseDevAction(prompt: string, projectId?: string): ParsedDevAct
   const saysSkill = has(/技能/) && !has(/组件/)
   const saysApp = has(/组件|业务组件|卡片组件/)
   result.kind = saysApp && !saysSkill ? "mcpapp" : saysSkill ? "skill" : undefined
+  // 一次点名了「合同和销售这两个」：拆开各自定位，至少两个名字有命中才按「一次只能对一个」处理；
+  // 说「都 / 全部」的 multiple 上面已判。点名了引号对象或完整对象名的也不拆（那是明确的一个对象）
+  if (projectId && result.kind && result.query && !quoted && !known?.name && !result.multiple) {
+    const kind = result.kind
+    const hits = splitMultiQuery(result.query).filter((name) => locateDevObject(kind, projectId, name).length > 0)
+    if (hits.length >= 2) {
+      result.multiple = true
+      result.multiNames = hits
+    }
+  }
   return result
 }
 

@@ -238,6 +238,9 @@ export function SelectStep({ run, mode, route, scopePicker }: StepProps & { scop
   )
 }
 
+/** 删除确认表格的栅格：复选框固定 40px，其余三列按 技能 60% / 技能类型 20% / 状态 20% 分配；表头与数据行必须同一模板 */
+const DELETE_TABLE_GRID = "grid grid-cols-[40px_minmax(0,6fr)_minmax(0,2fr)_minmax(0,2fr)] items-center"
+
 /** 删除确认：顶部橙色警告条 + 技能列表表格（复选框 / 技能 / 技能类型 / 状态）*/
 export function DeleteConfirmStep({ run }: StepProps) {
   const t = useT()
@@ -266,7 +269,7 @@ export function DeleteConfirmStep({ run }: StepProps) {
       {/* 技能列表表格 */}
       <div className="flex flex-col flex-1 min-h-0 overflow-hidden rounded-[8px] border border-[var(--neutral-100)]">
         {/* 表头 */}
-        <div className="grid grid-cols-[40px_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)] items-center shrink-0 bg-[var(--neutral-50)] px-2 py-2">
+        <div className={cx(DELETE_TABLE_GRID, "shrink-0 bg-[var(--neutral-50)] px-2 py-2")}>
           <span className="flex justify-center">
             <input
               type="checkbox"
@@ -284,7 +287,7 @@ export function DeleteConfirmStep({ run }: StepProps) {
           {run.items.map((item) => {
             const detail = skillDetailOf(item.skill)
             return (
-              <div key={item.skill.id} className="grid grid-cols-[40px_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)] items-center px-2 py-2.5 border-t border-[var(--neutral-100)]">
+              <div key={item.skill.id} className={cx(DELETE_TABLE_GRID, "px-2 py-2.5 border-t border-[var(--neutral-100)]")}>
                 <span className="flex justify-center">
                   <input
                     type="checkbox"
@@ -308,7 +311,7 @@ export function DeleteConfirmStep({ run }: StepProps) {
                 </span>
                 <span className="min-w-0 pr-2">
                   {item.skill.category ? (
-                    <span className="inline-block rounded-[4px] bg-[var(--neutral-100)] px-1.5 py-0.5 text-[12px] leading-[16px] text-text-weak truncate max-w-full">
+                    <span className="inline-block rounded-[4px] bg-[var(--neutral-100)] px-1.5 py-0.5 text-[12px] leading-[16px] text-text-weak truncate max-w-full" title={item.skill.category}>
                       {item.skill.category}
                     </span>
                   ) : (
@@ -645,7 +648,8 @@ export function SummaryStep({ run, mode, route }: StepProps) {
         <Icon name="circle-check" size="medium" className={cx("size-6", danger ? "text-[var(--danger-500)]" : "text-[var(--success-500)]")} />
       </div>
       <span className={cx("text-[16px] font-medium", danger ? "text-[var(--danger-600)]" : "text-text-strong")}>{title}</span>
-      <span className="text-[13px] text-[var(--neutral-500)]">{text}</span>
+      {/* 删除结果带 Console 提示，文案里用 \n 分两行；whitespace-pre-line 让它换行 */}
+      <span className={cx("text-[13px] text-[var(--neutral-500)]", danger && "whitespace-pre-line")}>{text}</span>
     </div>
   )
 }

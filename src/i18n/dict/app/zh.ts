@@ -3253,7 +3253,7 @@ export const dict = {
   "kcode.skillDev.batch.dialog.deleteConfirmBody": "已选 {{count}} 个技能将被删除，此操作不可撤销。",
   "kcode.skillDev.batch.dialog.deleteLocalWarn": "本次操作仅删除本地工程文件。企业管理（Console）已上传的版本不受影响，如需删除，请联系企业管理员。",
   "kcode.skillDev.batch.dialog.deleteDoneTitle": "删除完成",
-  "kcode.skillDev.batch.dialog.deleteDoneTxt": "{{count}} 个技能已成功删除。",
+  "kcode.skillDev.batch.dialog.deleteDoneTxt": "{{count}} 个技能已从本地工程文件成功删除。\n企业管理（Console）已上传的版本不受影响，如需删除，请联系企业管理员。",
   "kcode.skillDev.batch.dialog.deleteDoneFail": "{{count}} 个删除失败。",
   "kcode.skillDev.batch.dialog.submitDoneTitle": "提交成功！等待管理员审核",
   "kcode.skillDev.batch.dialog.submitDoneTxt": "你提交的 {{count}} 个技能已进入企业分发审核流程，审核通过后将自动发布至企业市场。",
