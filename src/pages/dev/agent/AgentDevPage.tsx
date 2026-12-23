@@ -26,7 +26,7 @@ import { useDevList } from "@/features/dev-page/use-dev-list"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { AgentCardActions } from "./AgentCardActions"
 import { AgentMigrationImportDialog } from "@/features/agent-migration/MigrationDialog"
-import { ReleaseBackupCreateEntry } from "@/features/release-backup/ReleaseBackupDialog"
+import { ReleaseBackupCreateEntry, ReleaseBackupMenuButton } from "@/features/release-backup/ReleaseBackupDialog"
 
 const TABS = ["all", "saved", "submitted", "published", "rejected"]
 /** 开发智能体 / 团队的状态筛选：未提交 / 审核中 / 空间发布 / 租户发布 / 已驳回 */
@@ -78,11 +78,9 @@ export function AgentDevPage() {
       searchPlaceholder={t("kcode.agentDev.search")}
       addBeforeAction={<>
         {purpose === "business" ? <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <AgentMigrationImportDialog onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>{t("proto.devAgentUi.import.submit")}</BrandButton> : <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <DevImportDialog kind={purpose} onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>{t("proto.devAgentUi.import.submit")}</BrandButton>}
+        <ReleaseBackupMenuButton type="agent" agentPurpose={purpose} />
         <ReleaseBackupCreateEntry
           createLabel={t("kcode.agentDev.add")}
-          type="agent"
-          agentPurpose={purpose}
-          // 新建统一进入新会话，并默认选中对应的创建助手
           onCreate={() => {
             useDevAgents.getState().pick({ agentId: purpose === "business" ? "sys:biz-creator" : "sys:dev-creator", source: "system" })
             void startSession("/ai-partner-creator ")

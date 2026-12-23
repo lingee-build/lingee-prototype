@@ -14,7 +14,7 @@ import { actionRank, matchCategory } from "@/features/mcp-app-detail/status"
 import { StatusText } from "@/features/mcp-app-detail/McpAppStatusLine"
 import { McpAppCardActions } from "./McpAppCardActions"
 import { McpAppUploadDialog } from "./McpAppUploadDialog"
-import { ReleaseBackupCreateEntry } from "@/features/release-backup/ReleaseBackupDialog"
+import { ReleaseBackupCreateEntry, ReleaseBackupMenuButton } from "@/features/release-backup/ReleaseBackupDialog"
 
 /**
  * 业务组件开发页：卡片列表 + 状态页签（待提交 / 审核中 / 已发布 / 需处理）+ 搜索。
@@ -54,7 +54,8 @@ export function McpAppDevPage() {
           >
             {t("kcode.mcpApp.upload.button")}
           </BrandButton>
-          <ReleaseBackupCreateEntry createLabel={t("kcode.mcpApp.add")} type="mcpApp" onCreate={() => startSession("/mcp-apps-builder ")} />
+          <ReleaseBackupMenuButton type="mcpApp" />
+          <ReleaseBackupCreateEntry createLabel={t("kcode.mcpApp.add")} onCreate={() => startSession("/mcp-apps-builder ")} />
         </>
       }
       tabs={[

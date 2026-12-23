@@ -39,48 +39,54 @@ function isAssociationDownloadable(association: BackupAssociation, agentPurpose:
   return agentPurpose === "business" ? association.source === "local" : association.backupStatus === "backed"
 }
 
-export function ReleaseBackupCreateEntry(props: { createLabel: string; onCreate: () => void; type: ReleaseArtifactType; agentPurpose?: ReleaseAgentPurpose }) {
+export function ReleaseBackupCreateEntry(props: { createLabel: string; onCreate: () => void }) {
+  return (
+    <BrandButton variant="primary" size="normal" icon="plus-fill" iconSize="xs" onClick={props.onCreate}>
+      {props.createLabel}
+    </BrandButton>
+  )
+}
+
+export function ReleaseBackupMenuButton(props: { type: ReleaseArtifactType; agentPurpose?: ReleaseAgentPurpose }) {
   const t = useT()
   const dialog = useDialog()
   return (
-    <div className="flex items-stretch">
-      <BrandButton variant="primary" size="normal" icon="plus-fill" iconSize="xs" className="!rounded-r-none" onClick={props.onCreate}>
-        {props.createLabel}
-      </BrandButton>
-      <DropdownMenu placement="bottom-end" gutter={4}>
-        <DropdownMenu.Trigger asChild>
-          <BrandButton
-            variant="primary"
-            size="normal"
-            className="-ml-px !rounded-l-none !px-2"
-            aria-label={t("proto.releaseBackup.createMenu")}
-            data-testid="release-archive-menu-trigger"
+    <DropdownMenu placement="bottom-end" gutter={4}>
+      <DropdownMenu.Trigger asChild>
+        <button
+          type="button"
+          aria-label={t("proto.releaseBackup.entry")}
+          data-testid="release-archive-menu-trigger"
+          className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent transition-colors hover:bg-surface-base-hover [--icon-base:var(--icon-strong-base)]"
+        >
+          <Icon name="dot-grid" size="small" />
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="w-[208px] p-1" style={{ zIndex: 1000 }}>
+          <DropdownMenu.Item
+            className="flex cursor-pointer items-center gap-2 rounded-[8px] px-3 py-2"
+            onSelect={() => dialog.show(() => <ReleaseBackupDialog artifactType={props.type} agentPurpose={props.agentPurpose} />, undefined, { closeOnOverlayClick: false })}
           >
-            <span aria-hidden="true" className="mr-1 h-4 w-px bg-current opacity-30" />
-            <Icon name="chevron-down-16" size="small" />
-          </BrandButton>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content className="w-[208px] p-1" style={{ zIndex: 1000 }}>
-            <DropdownMenu.Item
-              className="flex cursor-pointer items-center gap-2 rounded-[8px] px-3 py-2"
-              onSelect={() => dialog.show(() => <ReleaseBackupDialog artifactType={props.type} agentPurpose={props.agentPurpose} />, undefined, { closeOnOverlayClick: false })}
-            >
-              <Icon name="archive" size="small" className="size-4 shrink-0 text-text-weak" />
-              <DropdownMenu.ItemLabel className="text-[13px] font-medium leading-5 text-text-strong">{t("proto.releaseBackup.entry")}</DropdownMenu.ItemLabel>
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu>
-    </div>
+            <Icon name="archive" size="small" className="size-4 shrink-0 text-text-weak" />
+            <DropdownMenu.ItemLabel className="text-[13px] font-medium leading-5 text-text-strong">{t("proto.releaseBackup.entry")}</DropdownMenu.ItemLabel>
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu>
   )
+}
+
+/** 备份提示的文案 key：智能体按用途（开发 / 团队）和是否已发布取不同措辞 */
+export function releaseBackupHintKey(type: ReleaseArtifactType, agentPurpose?: ReleaseAgentPurpose, published?: boolean) {
+  return type === "agent" && agentPurpose && agentPurpose !== "business"
+    ? `proto.releaseBackup.hint.${agentPurpose}${published ? ".published" : ""}`
+    : `proto.releaseBackup.hint.${type}`
 }
 
 export function ReleaseBackupHint(props: { type: ReleaseArtifactType; agentPurpose?: ReleaseAgentPurpose; published?: boolean }) {
   const t = useT()
-  const hintKey = props.type === "agent" && props.agentPurpose && props.agentPurpose !== "business"
-    ? `proto.releaseBackup.hint.${props.agentPurpose}${props.published ? ".published" : ""}`
-    : `proto.releaseBackup.hint.${props.type}`
+  const hintKey = releaseBackupHintKey(props.type, props.agentPurpose, props.published)
   return (
     <div className="flex items-start gap-2 rounded-[12px] bg-[rgba(73,93,255,0.06)] px-3 py-2.5" role="note">
       <Icon name="archive" size="small" className="mt-0.5 size-4 shrink-0 text-[var(--primary-600)]" />
