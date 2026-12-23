@@ -219,7 +219,7 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
               {spaceResult && spaceResult.joined.length > 0 && t("proto.devAgentUi.submit.resultJoined", { spaces: spaceResult.joined.map(spaceName).join(t("proto.session.listSeparator")) })}
               {spaceResult && spaceResult.joined.length > 0 && spaceResult.reviewing.length > 0 && t("proto.session.listSeparator")}
               {spaceResult && spaceResult.reviewing.length > 0 && t("proto.devAgentUi.submit.resultReviewing", { spaces: spaceResult.reviewing.map(spaceName).join(t("proto.session.listSeparator")) })}
-              {spaceResult && (spaceResult.joined.length > 0 || spaceResult.reviewing.length > 0) && t("proto.releaseBackup.inlineJoin")}
+              {spaceResult && (spaceResult.joined.length > 0 || spaceResult.reviewing.length > 0) && t("proto.session.listSeparator")}
               {t(releaseBackupHintKey("agent", isTeam ? "devTeam" : "dev", result === "active"))}
             </span>
           </div>

@@ -13,7 +13,8 @@ import type { TileStatus } from "@/ui/tile/Tile"
 const LIFE_TILE: Record<string, TileStatus> = { unsubmitted: "saved", reviewing: "submitted", space: "published", tenant: "published", rejected: "rejected" }
 import { AgentGuideBubble, agentTabs } from "@/features/dev-agent/AgentTypeGuide"
 import { DevImportDialog } from "@/features/dev-agent/DevImportDialog"
-import { BrandButton, Icon, Tooltip } from "@/ui"
+import { BrandButton, DropdownMenu, Icon, Tooltip } from "@/ui"
+import { cx } from "@/lib/cx"
 import { useDevAgentActions } from "@/features/dev-agent/actions"
 import { publicUrl } from "@/lib/public-url"
 import { useT, type Translate } from "@/i18n"
@@ -26,8 +27,58 @@ import { useDevList } from "@/features/dev-page/use-dev-list"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { AgentCardActions } from "./AgentCardActions"
 import { AgentMigrationImportDialog } from "@/features/agent-migration/MigrationDialog"
-import { ReleaseBackupCreateEntry, ReleaseBackupMenuButton } from "@/features/release-backup/ReleaseBackupDialog"
+import { ReleaseBackupEntry } from "@/features/release-backup/ReleaseBackupDialog"
 
+/** 导入按钮图标尺寸与技能页一致（14px） */
+const IMPORT_ICON = "[&_[data-component=icon]]:!w-[14px] [&_[data-component=icon]]:!h-[14px]"
+const CREATE_OPTIONS: Array<{ value: Purpose; label: string; desc: string; icon: "ai-partner" | "code-slash" | "artifact-stack"; tone: string; color: string }> = [
+  { value: "business", label: "业务智能体", desc: "处理业务任务，发布到 Work 使用", icon: "ai-partner", tone: "bg-[rgba(73,93,255,0.08)] text-[var(--primary-600)]", color: "var(--primary-600)" },
+  { value: "dev", label: "开发智能体", desc: "承担某类开发工作，在 Build 中使用", icon: "code-slash", tone: "bg-[rgba(4,181,69,0.08)] text-[#0f9d58]", color: "#0f9d58" },
+  { value: "devTeam", label: "开发智能体团队", desc: "编排多个开发智能体，协作完成任务", icon: "artifact-stack", tone: "bg-[rgba(255,153,0,0.10)] text-[#d97706]", color: "#d97706" },
+]
+/** 「新建」下拉：三类智能体，图标 + 名称 + 一行说明；当前页签对应的类型以浅蓝底 + 蓝色名称标示默认项 */
+function AgentCreateMenu(props: { current: Purpose; label: string; onSelect: (kind: Purpose) => void }) {
+  return (
+    <DropdownMenu placement="bottom-end" gutter={6}>
+      <DropdownMenu.Trigger asChild>
+        <BrandButton variant="primary" size="normal" icon="plus-fill" iconSize="xs">
+          {props.label}
+          <Icon name="chevron-down-16" size="small" className="ml-0.5 size-3.5" />
+        </BrandButton>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="w-max min-w-[240px] !p-2" style={{ zIndex: 1000 }}>
+          <div className="flex flex-col gap-0.5">
+            {CREATE_OPTIONS.map((option) => {
+              const active = option.value === props.current
+              return (
+                <DropdownMenu.Item
+                  key={option.value}
+                  aria-current={active || undefined}
+                  className={cx(
+                    "!h-auto !gap-3 !rounded-[12px] !py-2.5 !pl-3 !pr-5",
+                    active && "!bg-[rgba(73,93,255,0.06)]",
+                  )}
+                  onSelect={() => props.onSelect(option.value)}
+                >
+                  <span className={cx("flex size-8 shrink-0 items-center justify-center rounded-[8px] [--icon-base:currentColor]", option.tone)}>
+                    <Icon name={option.icon} size="small" className="size-4" style={{ color: option.color }} />
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <DropdownMenu.ItemLabel className={cx("text-[14px] font-medium leading-5", active ? "text-[var(--primary-600)]" : "text-text-strong")}>
+                      {option.label}
+                    </DropdownMenu.ItemLabel>
+                    <span className="truncate text-[12px] leading-[18px] text-text-weak">{option.desc}</span>
+                  </span>
+                </DropdownMenu.Item>
+              )
+            })}
+          </div>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu>
+  )
+}
 const TABS = ["all", "saved", "submitted", "published", "rejected"]
 /** 开发智能体 / 团队的状态筛选：未提交 / 审核中 / 空间发布 / 租户发布 / 已驳回 */
 const devFilters = (t: Translate) => [{ value: "all", label: t("proto.devAgentUi.filter.all") }, ...Object.entries(DEV_LIFECYCLE_LABEL).map(([value, labelKey]) => ({ value, label: t(labelKey) }))]
@@ -76,13 +127,16 @@ export function AgentDevPage() {
       onSearchChange={data.setQuery}
       onRefresh={data.refresh}
       searchPlaceholder={t("kcode.agentDev.search")}
+      toolIcons={<ReleaseBackupEntry type="agent" agentPurpose={purpose} />}
       addBeforeAction={<>
-        {purpose === "business" ? <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <AgentMigrationImportDialog onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>{t("proto.devAgentUi.import.submit")}</BrandButton> : <BrandButton variant="secondary" size="normal" icon="import-24" onClick={() => dialog.show(() => <DevImportDialog kind={purpose} onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>{t("proto.devAgentUi.import.submit")}</BrandButton>}
-        <ReleaseBackupMenuButton type="agent" agentPurpose={purpose} />
-        <ReleaseBackupCreateEntry
-          createLabel={t("kcode.agentDev.add")}
-          onCreate={() => {
-            useDevAgents.getState().pick({ agentId: purpose === "business" ? "sys:biz-creator" : "sys:dev-creator", source: "system" })
+        {purpose === "business" ? <BrandButton variant="secondary" size="normal" icon="import-24" iconSize="xs" className={IMPORT_ICON} onClick={() => dialog.show(() => <AgentMigrationImportDialog onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton> : <BrandButton variant="secondary" size="normal" icon="import-24" iconSize="xs" className={IMPORT_ICON} onClick={() => dialog.show(() => <DevImportDialog kind={purpose} onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton>}
+        {/* 新建：下拉选择要创建的智能体类型，默认选中当前页签 */}
+        <AgentCreateMenu
+          current={purpose}
+          label={t("kcode.agentDev.add")}
+          onSelect={(kind) => {
+            if (kind !== purpose) { setPurpose(kind); data.setTab("all") }
+            useDevAgents.getState().pick({ agentId: kind === "business" ? "sys:biz-creator" : "sys:dev-creator", source: "system" })
             void startSession("/ai-partner-creator ")
           }}
         />

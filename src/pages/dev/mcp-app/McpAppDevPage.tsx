@@ -14,7 +14,7 @@ import { actionRank, matchCategory } from "@/features/mcp-app-detail/status"
 import { StatusText } from "@/features/mcp-app-detail/McpAppStatusLine"
 import { McpAppCardActions } from "./McpAppCardActions"
 import { McpAppUploadDialog } from "./McpAppUploadDialog"
-import { ReleaseBackupCreateEntry, ReleaseBackupMenuButton } from "@/features/release-backup/ReleaseBackupDialog"
+import { ReleaseBackupEntry } from "@/features/release-backup/ReleaseBackupDialog"
 
 /**
  * 业务组件开发页：卡片列表 + 状态页签（待提交 / 审核中 / 已发布 / 需处理）+ 搜索。
@@ -42,6 +42,7 @@ export function McpAppDevPage() {
     <DevPageLayout
       title={t("kcode.mcpApp.title")}
       searchWrapperStyle={{ background: "color-mix(in srgb, var(--surface-raised-stronger-non-alpha) 64%, transparent)" }}
+      toolIcons={<ReleaseBackupEntry type="mcpApp" />}
       addBeforeAction={
         <>
           <BrandButton
@@ -49,13 +50,12 @@ export function McpAppDevPage() {
             size="normal"
             icon="import-24"
             iconSize="xs"
-            className="[&_[data-component=icon]]:!w-[14px] [&_[data-component=icon]]:!h-[14px] [--brand-button-secondary-hover:#6D80FF]"
+            className="[&_[data-component=icon]]:!w-[14px] [&_[data-component=icon]]:!h-[14px]"
             onClick={() => dialog.show(() => <McpAppUploadDialog onUploaded={refresh} />)}
           >
             {t("kcode.mcpApp.upload.button")}
           </BrandButton>
-          <ReleaseBackupMenuButton type="mcpApp" />
-          <ReleaseBackupCreateEntry createLabel={t("kcode.mcpApp.add")} onCreate={() => startSession("/mcp-apps-builder ")} />
+          <BrandButton variant="primary" size="normal" icon="plus-fill" iconSize="xs" onClick={() => startSession("/mcp-apps-builder ")}>{t("kcode.mcpApp.add")}</BrandButton>
         </>
       }
       tabs={[

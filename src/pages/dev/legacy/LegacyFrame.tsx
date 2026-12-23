@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { icons } from "@/ui/icon/icons.gen"
 
 /**
  * 旧版 Lingee 原型（应用开发原型/lingee）的静态嵌入页。
@@ -49,9 +50,17 @@ export function LegacyFrame(props: { view: "apps" | "collab"; title: string; onS
             "#view-apps .apps-head{display:none!important}" +
             "#view-apps{max-width:1200px;margin:0 auto;padding:0 40px 56px 24px!important}" +
             "#view-apps .apps-toolbar{margin-bottom:16px}" +
+            // 工具栏顺序与其它产物页一致：搜索 ｜ 刷新（白底圆角图标按钮） ｜ 新建
+            "#view-apps .apps-head-right{gap:12px}" +
+            "#view-apps .apps-search{order:1}#view-apps .apps-refresh{order:2}#view-apps .apps-new-wrap{order:3}" +
+            "#view-apps .apps-refresh{width:36px;height:36px;border-radius:10px;border:1px solid var(--border-weak-base,#e6e8ee);background:#fff;color:#4b5161}" +
+            "#view-apps .apps-refresh:hover{background:#f5f6f8}#view-apps .apps-refresh .ic{width:16px;height:16px}" +
             // 应用页背景透明，透出 iframe 的 bg-background-page，和其它产物页签同色（协作页不动）
             (props.view === "apps" ? "html,body,.main,#view-apps{background:transparent!important}" : "")
           doc.head.appendChild(style)
+          // 刷新图标换成主应用同一个 refresh 图标，与其它产物页保持一致
+          const refreshBtn = doc.querySelector("#view-apps .apps-refresh")
+          if (refreshBtn) refreshBtn.innerHTML = `<svg class="ic" viewBox="0 0 16 16" fill="none" aria-hidden="true">${icons.refresh}</svg>`
           }
           // 协作开发：去掉「智能体」「智能体团队」页签（开发智能体改在新任务「+ → 开发智能体团队 → 开发能力管理」中管理）
           if (doc && props.view === "collab") {

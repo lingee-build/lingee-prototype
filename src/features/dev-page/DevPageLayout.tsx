@@ -13,6 +13,8 @@ export interface DevPageLayoutProps {
   filter?: ReactNode
   /** 渲染在「新建」按钮左侧的自定义操作区 */
   addBeforeAction?: ReactNode
+  /** 低频图标工具，排在刷新之后、操作按钮之前（如备份恢复） */
+  toolIcons?: ReactNode
   tabs: Array<{ value: string; label: ReactNode }>
   tab: string
   onTabChange: (value: string) => void
@@ -62,19 +64,6 @@ export function DevPageLayout(props: DevPageLayoutProps) {
             <div className="flex items-center justify-between">
               <SegmentedControl className="dev-page-tabs" value={props.tab} onChange={props.onTabChange} items={props.tabs} />
               <div className="flex items-center gap-3 ml-auto">
-                {props.onRefresh && (
-                  <Tooltip value={refreshLabel} placement="top" gutter={4}>
-                    <button
-                      type="button"
-                      aria-label={refreshLabel}
-                      disabled={spinning}
-                      onClick={() => void refresh()}
-                      className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent transition-colors hover:bg-surface-base-hover disabled:cursor-default [--icon-base:var(--icon-strong-base)]"
-                    >
-                      <Icon name="refresh" size="small" className={spinning ? "dev-page-refresh-spin" : ""} />
-                    </button>
-                  </Tooltip>
-                )}
                 {props.filter}
                 <div className="flex items-center">
                   <Search
@@ -84,6 +73,18 @@ export function DevPageLayout(props: DevPageLayoutProps) {
                     wrapperStyle={props.searchWrapperStyle}
                   />
                 </div>
+                {(props.onRefresh || props.toolIcons) && (
+                  <div className="flex items-center gap-2">
+                    {props.onRefresh && (
+                      <Tooltip value={refreshLabel} placement="top" gutter={4}>
+                        <button type="button" aria-label={refreshLabel} disabled={spinning} onClick={() => void refresh()} className={TOOL_ICON_BUTTON}>
+                          <Icon name="refresh" size="small" className={spinning ? "dev-page-refresh-spin" : ""} />
+                        </button>
+                      </Tooltip>
+                    )}
+                    {props.toolIcons}
+                  </div>
+                )}
                 {(props.onAdd || props.addBeforeAction) && (
                   <div className="flex items-center gap-3">
                     {props.addBeforeAction}
@@ -121,3 +122,6 @@ export function DevPageLayout(props: DevPageLayoutProps) {
 export const DEV_GRID = "grid auto-rows-fr grid-cols-1 gap-4 pb-6 md:grid-cols-2 [@media(min-width:1100px)]:grid-cols-3"
 export const DOT_BUTTON =
   "flex size-[28px] cursor-pointer items-center justify-center rounded-[8px] bg-transparent border-none transition-colors hover:bg-[var(--surface-base)] [--icon-base:var(--icon-strong-base)]"
+/** 工具栏低频图标按钮：36px 白底圆角方块，与「导入」「新建」等高，图标为中性灰 */
+export const TOOL_ICON_BUTTON =
+  "flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border border-[var(--border-weak-base)] bg-background-white transition-colors hover:bg-[var(--surface-base)] disabled:cursor-default [--icon-base:var(--icon-strong-base)]"

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { BrandButton, Dialog, DropdownMenu, Icon, SegmentedControl, showToast, Tooltip, useDialog } from "@/ui"
+import { BrandButton, Dialog, Icon, SegmentedControl, showToast, Tooltip, useDialog } from "@/ui"
 import { useT } from "@/i18n"
 import { cx } from "@/lib/cx"
 import { publicUrl } from "@/lib/public-url"
@@ -17,6 +17,7 @@ import {
   type ReleaseBackup,
 } from "./release-backup-data"
 import { useReleaseBackupStore } from "./release-backup-store"
+import { TOOL_ICON_BUTTON } from "@/features/dev-page/DevPageLayout"
 
 const nextAssociationType: Record<ReleaseArtifactType, ReleaseArtifactType | null> = {
   agent: "skill",
@@ -39,45 +40,25 @@ function isAssociationDownloadable(association: BackupAssociation, agentPurpose:
   return agentPurpose === "business" ? association.source === "local" : association.backupStatus === "backed"
 }
 
-export function ReleaseBackupCreateEntry(props: { createLabel: string; onCreate: () => void }) {
-  return (
-    <BrandButton variant="primary" size="normal" icon="plus-fill" iconSize="xs" onClick={props.onCreate}>
-      {props.createLabel}
-    </BrandButton>
-  )
-}
-
-export function ReleaseBackupMenuButton(props: { type: ReleaseArtifactType; agentPurpose?: ReleaseAgentPurpose }) {
+/** 备份恢复是低频的查看/下载入口，做成工具栏图标按钮，与刷新并列。 */
+export function ReleaseBackupEntry(props: { type: ReleaseArtifactType; agentPurpose?: ReleaseAgentPurpose }) {
   const t = useT()
   const dialog = useDialog()
+  const label = t("proto.releaseBackup.entry")
   return (
-    <DropdownMenu placement="bottom-end" gutter={4}>
-      <DropdownMenu.Trigger asChild>
-        <button
-          type="button"
-          aria-label={t("proto.releaseBackup.entry")}
-          data-testid="release-archive-menu-trigger"
-          className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[8px] border-none bg-transparent transition-colors hover:bg-surface-base-hover [--icon-base:var(--icon-strong-base)]"
-        >
-          <Icon name="dot-grid" size="small" />
-        </button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content className="w-[208px] p-1" style={{ zIndex: 1000 }}>
-          <DropdownMenu.Item
-            className="flex cursor-pointer items-center gap-2 rounded-[8px] px-3 py-2"
-            onSelect={() => dialog.show(() => <ReleaseBackupDialog artifactType={props.type} agentPurpose={props.agentPurpose} />, undefined, { closeOnOverlayClick: false })}
-          >
-            <Icon name="archive" size="small" className="size-4 shrink-0 text-text-weak" />
-            <DropdownMenu.ItemLabel className="text-[13px] font-medium leading-5 text-text-strong">{t("proto.releaseBackup.entry")}</DropdownMenu.ItemLabel>
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu>
+    <Tooltip value={label} placement="top" gutter={4}>
+      <button
+        type="button"
+        aria-label={label}
+        data-testid="release-archive-entry"
+        className={TOOL_ICON_BUTTON}
+        onClick={() => dialog.show(() => <ReleaseBackupDialog artifactType={props.type} agentPurpose={props.agentPurpose} />, undefined, { closeOnOverlayClick: false })}
+      >
+        <Icon name="cloud-restore" size="small" />
+      </button>
+    </Tooltip>
   )
 }
-
-/** 备份提示的文案 key：智能体按用途（开发 / 团队）和是否已发布取不同措辞 */
 export function releaseBackupHintKey(type: ReleaseArtifactType, agentPurpose?: ReleaseAgentPurpose, published?: boolean) {
   return type === "agent" && agentPurpose && agentPurpose !== "business"
     ? `proto.releaseBackup.hint.${agentPurpose}${published ? ".published" : ""}`

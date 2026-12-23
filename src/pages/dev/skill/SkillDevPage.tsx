@@ -5,13 +5,13 @@ import { openSkillConfirm } from "@/services/dev-action-trigger"
 import { guardArtifactConfig } from "@/features/artifact-config/config-state"
 import { guardUpgrade } from "@/features/artifact-upgrade/UpgradeGate"
 import { useState } from "react"
-import { BrandButton, ConfirmDialog, Empty, showToast, useDialog } from "@/ui"
+import { BrandButton, ConfirmDialog, Empty, Icon, Tooltip, showToast, useDialog } from "@/ui"
 import { cx } from "@/lib/cx"
 import { useT } from "@/i18n"
 import { SkillSubmitPathDialog, isFirstSubmission } from "@/features/skill-publish-scope/SkillPublishScopeDialog"
 import type { Skill } from "@/mock/fixtures/dev"
 import { consoleScopeService, skillService } from "@/services"
-import { DEV_GRID, DevPageLayout } from "@/features/dev-page/DevPageLayout"
+import { DEV_GRID, DevPageLayout, TOOL_ICON_BUTTON } from "@/features/dev-page/DevPageLayout"
 import { useDevList } from "@/features/dev-page/use-dev-list"
 import { useDuplicatedCodes } from "@/features/dev-page/duplicated-codes"
 import { useEditSession } from "@/features/dev-page/use-edit-session"
@@ -25,7 +25,7 @@ import { UploadDialog } from "./UploadDialog"
 import { BatchDialog, type BatchDialogProps } from "@/features/skill-batch/BatchDialog"
 import { SkillDetailDialog } from "@/features/skill-detail/SkillDetailDialog"
 import { InstallPersonalSkillDialog } from "@/features/skill-install/InstallPersonalSkillDialog"
-import { ReleaseBackupCreateEntry, ReleaseBackupMenuButton } from "@/features/release-backup/ReleaseBackupDialog"
+import { ReleaseBackupEntry } from "@/features/release-backup/ReleaseBackupDialog"
 
 // 页签 → 企业通道状态
 const TAB_STATUS: Record<string, Skill["enterpriseStatus"]> = {
@@ -171,18 +171,22 @@ export function SkillDevPage() {
     <DevPageLayout
       title={t("kcode.skillDev.pageTitle")}
       searchWrapperStyle={{ background: "color-mix(in srgb, var(--surface-raised-stronger-non-alpha) 64%, transparent)", width: 220 }}
-      addBeforeAction={
-        <>
-          <BrandButton
-            variant="auxiliary"
-            size="normal"
-            icon={batchMode ? "close" : "grid-16"}
-            iconSize="xs"
-            className={cx(HEADER_ICON, batchMode && "!bg-[var(--surface-base)] !border-[var(--border-weak-base)]")}
+      toolIcons={<>
+        <ReleaseBackupEntry type="skill" />
+        <Tooltip value={t(batchMode ? "kcode.skillDev.batch.cancelSelect" : "kcode.skillDev.batch.enter")} placement="top" gutter={4}>
+          <button
+            type="button"
+            aria-label={t(batchMode ? "kcode.skillDev.batch.cancelSelect" : "kcode.skillDev.batch.enter")}
+            aria-pressed={batchMode}
+            className={cx(TOOL_ICON_BUTTON, batchMode && "!border-[var(--primary-600)] [--icon-base:var(--primary-600)]")}
             onClick={() => (batchMode ? exitBatch() : setBatchMode(true))}
           >
-            {t(batchMode ? "kcode.skillDev.batch.cancelSelect" : "kcode.skillDev.batch.enter")}
-          </BrandButton>
+            <Icon name={batchMode ? "close" : "grid-16"} size="small" />
+          </button>
+        </Tooltip>
+      </>}
+      addBeforeAction={
+        <>
           <BrandButton
             variant="secondary"
             size="normal"
@@ -202,8 +206,7 @@ export function SkillDevPage() {
           >
             {t("kcode.skillDev.action.upload")}
           </BrandButton>
-          <ReleaseBackupMenuButton type="skill" />
-          <ReleaseBackupCreateEntry createLabel={t("kcode.skillDev.action.new")} onCreate={() => startSession("/kingdee-skill-creator ")} />
+          <BrandButton variant="primary" size="normal" icon="plus-fill" iconSize="xs" onClick={() => startSession("/kingdee-skill-creator ")}>{t("kcode.skillDev.action.new")}</BrandButton>
         </>
       }
       tabs={["all", "unsubmitted", "pending", "published", "rejected"].map((value) => ({ value, label: t(`kcode.skillDev.filter.${value}`) }))}
