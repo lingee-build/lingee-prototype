@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { BrandButton, ConfirmDialog, DropdownMenu, Icon, showToast, useDialog } from "@/ui"
+import { BrandButton, ConfirmDialog, DropdownMenu, Icon, showToast, Tooltip, useDialog } from "@/ui"
 import { useT } from "@/i18n"
 import type { Agent } from "@/mock/fixtures/dev"
 import { agentService } from "@/services"
@@ -12,6 +12,8 @@ import { useDevAgentActions } from "@/features/dev-agent/actions"
 import { TeamConfigView } from "@/features/dev-agent/TeamDialogs"
 import { AgentStatusTag } from "@/features/agent-config/AgentStatusTag"
 
+/** 抽屉页签行的图标按钮：与侧栏顶部图标同款（透明底、28px、悬停浅灰、图标色 --icon-fill） */
+const DRAWER_TOOL = "session-preview-header-icon p-0 border-none bg-transparent cursor-pointer inline-flex items-center justify-center outline-none text-[var(--icon-fill)] transition-colors"
 const Spinner = () => (
   <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid", borderTopColor: "transparent", borderRadius: "50%", animation: "spin 1s linear infinite" }} />
 )
@@ -35,7 +37,23 @@ export function AgentDrawer(props: { id: string; working: boolean }) {
   const agent = query.data
   if (!agent) return null
   // 开发智能体 / 团队：编辑会话里配置只读，只能通过左侧对话修改；标题右侧放「发布」与「…」
-  if (agent.purpose === "dev" || agent.purpose === "devTeam") return (
+  if (agent.purpose === "dev" || agent.purpose === "devTeam") {
+    // 页签行右侧的低频工具：刷新 / 打开文件（打开文件在前，刷新在后），只放图标，悬停显示名称
+    const devTools = (
+      <span className="flex items-center gap-1.5">
+        <Tooltip value={t("proto.shell.openFiles")} placement="top" gutter={4}>
+          <button type="button" aria-label={t("proto.shell.openFiles")} data-testid="open-local-files" className={DRAWER_TOOL} onClick={() => devActions.openFiles(agent)}>
+            <Icon name="folder-16" size="small" />
+          </button>
+        </Tooltip>
+        <Tooltip value={t("session.files.refresh")} placement="top" gutter={4}>
+          <button type="button" aria-label={t("session.files.refresh")} className={DRAWER_TOOL} onClick={() => { void query.refetch(); setRefreshKey((v) => v + 1) }}>
+            <Icon name="refresh" size="small" />
+          </button>
+        </Tooltip>
+      </span>
+    )
+    return (
     <div className="agent-config-drawer size-full h-full flex flex-col bg-background-page" data-testid="locked-config">
       <div className="shrink-0 px-5 pt-3 flex items-center gap-2">
         <span className="flex min-w-0 flex-col">
@@ -43,16 +61,15 @@ export function AgentDrawer(props: { id: string; working: boolean }) {
           <CodeTags code={agent.id} tags={agent.tags} />
         </span>
         <span className="ml-auto flex items-center gap-2">
-          {/* 打开文件：在访达中打开本地目录 */}
-          <BrandButton variant="secondary" size="normal" icon="open-file" data-testid="open-local-files" onClick={() => devActions.openFiles(agent)}>{t("proto.shell.openFiles")}</BrandButton>
           <BrandButton variant="primary" size="normal" icon="submit-upload" disabled={props.working} onClick={() => void devActions.publish(agent.id)}>{t("proto.shell.submit")}</BrandButton>
         </span>
       </div>
       <div className="relative flex-1 min-h-0 overflow-y-auto p-5">
-        {agent.purpose === "devTeam" ? <TeamConfigView agent={agent} /> : <AgentConfigPanel key={refreshKey} agent={agent} readonly />}
+        {agent.purpose === "devTeam" ? <TeamConfigView key={refreshKey} agent={agent} head={devTools} /> : <AgentConfigPanel key={refreshKey} agent={agent} readonly action={devTools} />}
       </div>
     </div>
   )
+  }
   const locked = props.working || saving || !!actions.busy
 
   const save = async () => {

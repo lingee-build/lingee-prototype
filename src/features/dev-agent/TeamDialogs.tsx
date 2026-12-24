@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { useEffect, useRef, useState } from "react"
 import { BrandButton, Dialog, Icon, Input, SegmentedControl, showToast, useDialog } from "@/ui"
 import { useT } from "@/i18n"
@@ -141,9 +142,9 @@ export function TeamDetailDialog(props: { agent: Agent; initialTab?: string; onC
 }
 
 /** 编辑页右侧：只读展示，与详情一致 */
-export function TeamConfigView(props: { agent: Agent }) {
+export function TeamConfigView(props: { agent: Agent; head?: ReactNode }) {
   const records = useDevAgents((s) => s.records)
-  return <TeamView hideHead m={teamModelOf(props.agent, devVersion(records, props.agent.id))} evaluation={<TeamEvalPanel agent={props.agent} />} />
+  return <TeamView hideHead head={props.head} m={teamModelOf(props.agent, devVersion(records, props.agent.id))} evaluation={<TeamEvalPanel agent={props.agent} />} />
 }
 
 /** 团队各成员的分工产出示例（模拟数据） */
