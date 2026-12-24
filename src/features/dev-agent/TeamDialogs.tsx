@@ -7,8 +7,6 @@ import { publicUrl } from "@/lib/public-url"
 import type { Agent, DevTeamConfig } from "@/mock/fixtures/dev"
 import { useDevAgents } from "@/stores/dev-agents"
 import { TeamView, teamModelOf } from "./TeamView"
-import { useNavigate } from "react-router"
-import { usePrompt } from "@/stores/prompt"
 import { TeamAvatar } from "./AgentPicker"
 import { DevStatusTag } from "./parts"
 import { devVersion } from "./use-dev-agent"
@@ -119,19 +117,10 @@ export function TeamDetailDialog(props: { agent: Agent; initialTab?: string; onC
   const t = useT()
   const actions = useDevAgentActions(props.onChanged)
   const records = useDevAgents((s) => s.records)
-  const version = records.find((r) => r.agentId === props.agent.id && r.activeVersion && !r.revoked)?.activeVersion
-  const navigate = useNavigate()
-  const dialog = useDialog()
-  const chat = (q?: string) => {
-    dialog.close()
-    useDevAgents.getState().pick({ agentId: props.agent.id, source: "agentTeam" })
-    if (q) usePrompt.getState().setDraft(q)
-    navigate("/")
-  }
   return (
     <Dialog title={t("proto.devAgentUi.team.detailTitle")} fit className="!w-[760px] !max-w-[92vw] overflow-hidden">
       <div className="flex flex-col px-5 pb-5 overflow-y-auto" style={{ height: "min(720px, 80vh)" }} data-testid="team-detail">
-        <TeamView m={teamModelOf(props.agent, devVersion(records, props.agent.id))} status={<DevStatusTag id={props.agent.id} />} initialTab={props.initialTab} onTrigger={version ? chat : undefined}
+        <TeamView m={teamModelOf(props.agent, devVersion(records, props.agent.id))} status={<DevStatusTag id={props.agent.id} />} initialTab={props.initialTab}
           evaluation={<TeamEvalPanel agent={props.agent} />}
           head={<>
             <BrandButton variant="primary" size="normal" onClick={() => actions.edit(props.agent)}>{t("kcode.agentDev.menu.edit")}</BrandButton>
