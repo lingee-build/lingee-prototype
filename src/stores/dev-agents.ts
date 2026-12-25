@@ -6,6 +6,22 @@ import { SPACES, type DemoRole } from "@/features/dev-agent/catalog"
  * 开发智能体的发布、审核、共享、安装与会话选择（演示用内存状态，刷新恢复初始数据，与 mock 资产库一致）。
  * 一个智能体只有一份源资产；个人 / 团队 / 租户各有独立的发布记录，分别记录生效版本与待审版本。
  */
+const LAST_USED_KEY = "proto:dev-agent-last-used"
+function loadLastUsed(): Record<string, number> {
+  try {
+    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(LAST_USED_KEY)
+    return raw ? (JSON.parse(raw) as Record<string, number>) : {}
+  } catch {
+    return {}
+  }
+}
+function saveLastUsed(value: Record<string, number>) {
+  try {
+    localStorage.setItem(LAST_USED_KEY, JSON.stringify(value))
+  } catch {
+    // 隐私模式等场景写不进去，只影响排序记忆
+  }
+}
 export type PublishScope = "personal" | "team" | "tenant"
 export interface PendingVersion {
   version: string
@@ -128,6 +144,9 @@ interface DevAgentState {
   /** 新建会话时选中的开发智能体（undefined = Build 默认智能体） */
   picked?: { agentId: string; source: AgentSource }
   sessionAgents: Record<string, SessionAgent>
+  /** 开发智能体 / 团队的最后使用时间（毫秒），用它发起过会话才记录；按用户保存在本地 */
+  lastUsed: Record<string, number>
+  clearLastUsed: () => void
   /** 我添加的开发智能体团队 */
   addedTeams: string[]
   /** 从「我添加的」移除的个人 / 空间智能体（不影响发布记录与源资产） */
@@ -198,6 +217,7 @@ const initial = () => ({
   draftRev: {} as Record<string, number>,
   picked: undefined,
   sessionAgents: {} as Record<string, SessionAgent>,
+  lastUsed: loadLastUsed(),
   addedTeams: [] as string[],
   hiddenAdded: [] as string[],
 })
@@ -319,7 +339,13 @@ export const useDevAgents = create<DevAgentState>()((set, get) => {
     linkSpace: (spaceId, agentId) => set((s) => ({ spaceLinks: { ...s.spaceLinks, [spaceId]: [...new Set([...(s.spaceLinks[spaceId] ?? []), agentId])] } })),
     unlinkSpace: (spaceId, agentId) => set((s) => ({ spaceLinks: { ...s.spaceLinks, [spaceId]: (s.spaceLinks[spaceId] ?? []).filter((x) => x !== agentId) } })),
     uninstall: (agentId) => set((s) => ({ installs: s.installs.filter((x) => x.agentId !== agentId), picked: s.picked?.agentId === agentId ? undefined : s.picked })),
-    bindSession: (sessionId, info) => set((s) => ({ sessionAgents: { ...s.sessionAgents, [sessionId]: info } })),
+    clearLastUsed: () => { saveLastUsed({}); set({ lastUsed: {} }) },
+    bindSession: (sessionId, info) => set((s) => {
+      // 用某个开发智能体 / 团队发起会话 = 用过一次，记录时间供「+ → 开发智能体」排序
+      const lastUsed = { ...s.lastUsed, [info.agentId]: Date.now() }
+      saveLastUsed(lastUsed)
+      return { sessionAgents: { ...s.sessionAgents, [sessionId]: info }, lastUsed }
+    }),
     addTeam: (id) => get().install(id),
     removeTeam: (id) => get().uninstall(id),
     hideAdded: (id) => set((s) => ({ hiddenAdded: [...new Set([...s.hiddenAdded, id])], picked: s.picked?.agentId === id ? undefined : s.picked })),

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router"
 import { DropdownMenu, Icon } from "@/ui"
 import { useT } from "@/i18n"
@@ -23,9 +23,10 @@ export function TeamAvatar(props: { members: string[]; size?: number }) {
 }
 
 /**
- * 「+」菜单里的「开发智能体团队」子菜单：搜索，我添加的团队、分隔线、我添加的智能体，底部进入开发能力管理。
+ * 「+」菜单里的「开发智能体」子菜单：搜索；「最近选择」（按最后使用时间倒序，可清空）、分隔线、其余（默认顺序）；团队靠叠放头像区分，不加文字标记；底部进入开发能力管理。
  * 仅新建会话时出现；会话创建后不支持中途切换。
  */
+const RECENT_LIMIT = 3
 export function AgentSubMenu() {
   const t = useT()
   const navigate = useNavigate()
@@ -34,8 +35,36 @@ export function AgentSubMenu() {
   const [q, setQ] = useState("")
   const match = (name: string) => !q.trim() || name.toLowerCase().includes(q.trim().toLowerCase())
   const teamIds = addedTeamIds(store, all)
-  const teams = teamsOf(all).filter((t) => teamIds.includes(t.id) && match(t.name))
-  const agents = addedAgents(store, mine).filter((a) => match(lookup(a.agentId)?.name ?? ""))
+  // 团队与智能体合成一个列表：最近选择（按最后使用时间倒序，最多 3 个）在前；其余按加入列表的时间倒序，不区分官方预置与自己添加
+  type Entry = { id: string; name: string; avatar: ReactNode; onSelect: () => void }
+  const entries: Entry[] = [
+    ...teamsOf(all).filter((x) => teamIds.includes(x.id)).map((x) => ({
+      id: x.id, name: x.name, avatar: <TeamAvatar members={x.members} />,
+      onSelect: () => store.pick({ agentId: x.id, source: "agentTeam" }),
+    })),
+    ...addedAgents(store, mine).flatMap((a) => {
+      const info = lookup(a.agentId)
+      return info ? [{
+        id: a.agentId, name: info.name, avatar: <img src={publicUrl(info.avatar)} alt="" className="size-5 rounded-full" />,
+        onSelect: () => { store.setSpace(a.spaceId); store.pick({ agentId: a.agentId, source: a.source }) },
+      }] : []
+    }),
+  ].filter((x) => match(x.name))
+  // 加入列表的时间：安装时间 > 自建资产的创建时间；官方预置没有时间，视为开通时就在，排最后并保持官方顺序（稳定排序）
+  const joinedAt = (id: string) => store.installs.find((i) => i.agentId === id)?.installedAt ?? all.find((a) => a.id === id)?.createdAt ?? ""
+  entries.sort((x, y) => joinedAt(y.id).localeCompare(joinedAt(x.id)))
+  // 「最近选择」最多 3 个，超出的回到下方按默认顺序排列，避免挤占子菜单可视区
+  const used = entries.filter((x) => store.lastUsed[x.id]).sort((x, y) => store.lastUsed[y.id] - store.lastUsed[x.id]).slice(0, RECENT_LIMIT)
+  const unused = entries.filter((x) => !used.includes(x))
+  // 6 行 × 32px + 5 个 2px 间距；有「最近选择」时再加标题行（20px）与分隔线（9px）的高度，保证仍露出 6 个选项
+  const listMaxHeight = 6 * 32 + 5 * 2 + (used.length ? 20 + 2 + (unused.length ? 9 + 2 : 0) : 0)
+  const item = (x: Entry) => (
+    <DropdownMenu.Item key={x.id} className={row} onSelect={x.onSelect}>
+      {x.avatar}
+      <span className="flex-1 truncate">{x.name}</span>
+      {store.picked?.agentId === x.id && <Icon name="check-small" size="small" />}
+    </DropdownMenu.Item>
+  )
   const row = "flex items-center gap-2 px-2 cursor-pointer text-[14px] leading-[20px] text-[var(--neutral-700)]"
   return (
     <DropdownMenu.Sub>
@@ -47,9 +76,9 @@ export function AgentSubMenu() {
         <Icon name="chevron-right" size="small" />
       </DropdownMenu.SubTrigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.SubContent className="w-[290px] p-1 rounded-[16px] flex flex-col gap-[2px]" data-testid="agent-submenu">
-          <div className="px-1 pb-1 pt-0.5">
-            <div className="flex h-8 items-center gap-1 rounded-[10px] border border-[var(--border-weak-base)] px-2.5">
+        <DropdownMenu.SubContent className="w-[240px] p-1 rounded-[16px] flex flex-col gap-[2px]" data-testid="agent-submenu">
+          <div className="pb-1">
+            <div className="flex h-8 items-center gap-1 rounded-[10px] border border-[var(--border-weak-base)] px-2">
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
@@ -60,26 +89,29 @@ export function AgentSubMenu() {
               <Icon name="search-16" size="small" className="text-[var(--neutral-400)]" />
             </div>
           </div>
-          {teams.map((t) => (
-            <DropdownMenu.Item key={t.id} className={row} onSelect={() => store.pick({ agentId: t.id, source: "agentTeam" })}>
-              <TeamAvatar members={t.members} />
-              <span className="flex-1 truncate">{t.name}</span>
-              {store.picked?.agentId === t.id && <Icon name="check-small" size="small" />}
-            </DropdownMenu.Item>
-          ))}
-          {teams.length > 0 && agents.length > 0 && <DropdownMenu.Separator className="mx-2" />}
-          {agents.map((a) => {
-            const info = lookup(a.agentId)
-            if (!info) return null
-            return (
-              <DropdownMenu.Item key={a.agentId} className={row} onSelect={() => { store.setSpace(a.spaceId); store.pick({ agentId: a.agentId, source: a.source }) }}>
-                <img src={publicUrl(info.avatar)} alt="" className="size-5 rounded-full" />
-                <span className="flex-1 truncate">{info.name}</span>
-                {store.picked?.agentId === a.agentId && <Icon name="check-small" size="small" />}
-              </DropdownMenu.Item>
-            )
-          })}
-          {!teams.length && !agents.length && <div className="px-2 py-3 text-center text-[12px] text-text-weak">{t("proto.devAgentUi.picker.empty")}</div>}
+          {/* 列表区：最多露出 6 个选项，超出在区域内滚动；搜索框与「开发能力管理」固定 */}
+          <div className="menu-scroll flex shrink-0 flex-col gap-[2px] overflow-y-auto" style={{ maxHeight: listMaxHeight, width: "calc(100% + 4px)" /* 多出的 4px 正好放滚动条，落在容器右内边距里，内容宽度与搜索框一致 */ }} data-testid="agent-submenu-list">
+            {/* 最近选择：样式与「引用知识」一致，无记录时不显示 */}
+            {used.length > 0 && (
+              <div className="flex items-center justify-between px-2 pt-1">
+                <span className="text-[11px] leading-4 text-[var(--neutral-400)]">{t("proto.devAgentUi.picker.recent")}</span>
+                <span
+                  role="button"
+                  tabIndex={0}
+                  className="flex cursor-pointer items-center gap-1 text-[11px] leading-4 text-[var(--neutral-400)] hover:text-[var(--neutral-600)] [--icon-fill:currentColor]"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => { e.stopPropagation(); store.clearLastUsed() }}
+                >
+                  <Icon name="trash-16" size="xs" className="shrink-0" />
+                  {t("proto.devAgentUi.picker.clearRecent")}
+                </span>
+              </div>
+            )}
+            {used.map(item)}
+            {used.length > 0 && unused.length > 0 && <DropdownMenu.Separator className="mx-2" />}
+            {unused.map(item)}
+          </div>
+          {!entries.length && <div className="px-2 py-3 text-center text-[12px] text-text-weak">{t("proto.devAgentUi.picker.empty")}</div>}
           <DropdownMenu.Separator className="mx-2" />
           <DropdownMenu.Item className={row} onSelect={() => navigate("/dev/tools")}>
             <Icon name="settings-gear" size="small" className="text-[var(--neutral-600)]" />

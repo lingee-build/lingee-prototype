@@ -230,3 +230,19 @@ details[open] > .changelog-version-heading .changelog-chevron { transform: rotat
 [data-component="switch"][data-readonly][data-checked] [data-slot="switch-control"] {
   background-color: #B7C1FF;
 }
+
+/* 下拉菜单内的滚动区：细滚动条，平时隐藏，鼠标移入列表区时才淡出（参考「连接器」子菜单） */
+/* 只用 ::-webkit-scrollbar 定宽 4px：若同时写 scrollbar-width，Chrome 会改用标准属性，滚动条变宽、挤占内容 */
+.menu-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.menu-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.menu-scroll::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: transparent;
+}
+.menu-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.16);
+}

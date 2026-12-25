@@ -76,7 +76,9 @@ export const zh: Record<string, string> = {
   "proto.devAgentUi.guide.ok": "知道了",
 
   // 选择器
-  "proto.devAgentUi.picker.searchPlaceholder": "搜索开发智能体/开发智能体团队",
+  "proto.devAgentUi.picker.searchPlaceholder": "搜索",
+  "proto.devAgentUi.picker.recent": "最近选择",
+  "proto.devAgentUi.picker.clearRecent": "清空全部",
   "proto.devAgentUi.picker.empty": "没有匹配的开发智能体",
   "proto.devAgentUi.picker.manage": "开发能力管理",
   "proto.devAgentUi.picker.clear": "取消选择",
@@ -411,7 +413,9 @@ export const en: Record<string, string> = {
   "proto.devAgentUi.guide.tip.dev": "Development agents and teams: handle development tasks and are used in Build",
   "proto.devAgentUi.guide.ok": "Got it",
 
-  "proto.devAgentUi.picker.searchPlaceholder": "Search development agents or teams",
+  "proto.devAgentUi.picker.searchPlaceholder": "Search",
+  "proto.devAgentUi.picker.recent": "Recent",
+  "proto.devAgentUi.picker.clearRecent": "Clear all",
   "proto.devAgentUi.picker.empty": "No matching development agents",
   "proto.devAgentUi.picker.manage": "Manage capabilities",
   "proto.devAgentUi.picker.clear": "Clear selection",
