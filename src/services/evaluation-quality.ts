@@ -35,7 +35,7 @@ export function qualityOf(result: EvalResult): Quality {
   if (result.judging || ['running', 'pending'].includes(result.status)) return incomplete('待评分')
   if (['cancelled', 'skipped'].includes(result.status)) return incomplete('未完成执行')
   const failure = result.roundResults?.find(turn => turn.issue)?.issue || result.demoFailure
-  const blocked = result.status === 'blocked' && ['connection_failed', 'tool_unavailable', 'timeout'].includes(failure || '')
+  const blocked = result.status === 'blocked' && ['connection_failed', 'tool_unavailable'].includes(failure || '')
   if (blocked) return summarizeScores(qualityRubric.map(() => 0), true, result.evidence)
   if (result.demoQualityFailure || result.demoJudgingFailure || result.status === 'blocked') return incomplete('评分未完成')
   const trace = result.reviewTrace

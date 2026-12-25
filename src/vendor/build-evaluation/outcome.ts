@@ -14,8 +14,8 @@ export function caseOutcome(quality?: Quality) {
 export const outcomeLabels: Record<CaseOutcome, string> = {
   pass: "通过",
   fail: "未通过",
-  blocked: "环境阻塞",
-  unscored: "评分未完成",
+  blocked: "执行失败 · 环境问题",
+  unscored: "执行失败",
 }
 
 export function outcomeCounts(cases: { quality?: Quality }[]) {
@@ -44,7 +44,7 @@ export function averageQuality(cases: { quality?: Quality }[]) {
 export const scoringLabels = {
   scoring: "评分中",
   scoring_failed: "评分失败",
-  not_scored: "未评分",
+  not_scored: "未执行",
 } as const
 
 export function scoringStatus(item: { state?: string; quality?: Quality }) {

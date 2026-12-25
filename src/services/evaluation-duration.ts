@@ -26,7 +26,7 @@ export function runDuration(run: EvalRun, now = Date.now()): EvaluationDuration 
 }
 
 export function caseDuration(result: EvalResult, run: EvalRun, now = Date.now()): EvaluationDuration {
-  if (result.status === "pending") return { text: "待执行", running: false }
+  if (result.status === "pending") return { text: "排队中", running: false }
   if (result.status === "skipped") return { text: "未执行", running: false }
   const running = isActiveRun(run) && (result.status === "running" || !!result.judging)
   return duration(result.timing?.started, result.timing?.ended, running, now)

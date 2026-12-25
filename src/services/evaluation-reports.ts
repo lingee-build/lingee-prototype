@@ -1,11 +1,12 @@
-import { useEvaluation, isActiveRun, replaceEvaluationReports } from "./evaluation"
+import { useEvaluation, occupiesSlot, replaceEvaluationReports } from "./evaluation"
 import { useEvaluationRepairs } from "./evaluation-repair"
 import { useEvaluationConversations } from "./evaluation-conversations"
 
 export function removeEvaluationReport(objectId: string, runId: string) {
   const state = useEvaluation.getState()
   const report = state.runs[objectId]?.find(run => run.id === runId)
-  if (!report || isActiveRun(report)) throw new Error("评测尚未结束，无法删除报告。")
+  if (!report || occupiesSlot(report)) throw new Error("评测进行中，无法删除报告。请先停止评测。")
+  if (report.status === "stop_unconfirmed") throw new Error("无法确认用例是否已停止执行。请先点「继续评测」完成确认，再删除。")
   const reports = state.runs[objectId].filter(run => run.sourceRunId === runId)
   const repairs = Object.values(useEvaluationRepairs.getState().items).filter(item => item.runIds?.includes(runId))
   const messages = Object.values(useEvaluationConversations.getState().items).filter(item =>

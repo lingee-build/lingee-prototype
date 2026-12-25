@@ -1,5 +1,5 @@
 import {qualityOf,qualitySummary} from "@/services/evaluation-quality"
-import { verdictLabel, type EvalRun } from '@/services/evaluation'
+import { verdictLabel, conclusionCounts, runPhase, runPhaseLabels, type EvalRun } from '@/services/evaluation'
 
 export interface ReportContextSelection { runs: EvalRun[]; source: string; error?: string }
 /** 报告只属于本轮上下文；显式引用失败时不回退，连续指代保留讨论范围。 */
@@ -44,8 +44,8 @@ export function compareReportText(runs: EvalRun[]) {
   const ordered = [...runs].sort((a, b) => a.started - b.started)
   const lines = ordered.map(run => {
     const q=qualitySummary(run.results)
-    const rate=q.count ? `${Math.round(q.passed/q.count*100)}%` : '—'
-    return `${run.code || run.id}：质量均分 ${q.mean ?? "—"}（已评分 ${q.count}/${run.results.length}）；质量通过 ${q.passed}，未通过 ${q.count-q.passed}，未评分 ${run.results.length-q.count}；通过率 ${rate}（分母为已评分 ${q.count} 条；未评分不代表通过）。`
+    const c=conclusionCounts(run)
+    return `${run.code || run.id}：${runPhaseLabels[runPhase(run)]}；平均分 ${q.mean ?? "—"}（基于 ${q.count} 条有评分的用例）；通过 ${c.pass}，未通过 ${c.fail}，执行失败 ${c.error}，未执行 ${c.skipped}，共 ${run.results.length} 条。`
   })
   if (ordered.length > 1) {
     const first = ordered[0], last = ordered[ordered.length - 1]

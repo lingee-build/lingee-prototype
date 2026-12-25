@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router"
-import { loadSalesEvaluationDemo, useEvaluation, isActiveRun } from "@/services/evaluation"
-import { averageQuality, passRate } from "@/vendor/build-evaluation/outcome"
+import { loadSalesEvaluationDemo, useEvaluation, runPhase, runPhaseLabels, conclusionCounts, continueRun } from "@/services/evaluation"
+import { resolveRerunModels } from "@/services/evaluation-models"
+import { useSync } from "@/stores/sync"
+import { averageQuality } from "@/vendor/build-evaluation/outcome"
 import { Button } from "@/ui"
 import { buildReportData } from "./report-document"
 import "./evaluation.css"
@@ -23,9 +25,15 @@ export function ObjectEvaluationReport({ objectId, open }: { objectId: string; o
   const [kind, id] = objectId.split(":")
   const base = `/dev/${kind}/${encodeURIComponent(id)}/evaluation`
   const report = run && buildReportData(run)
-  const rate = report ? passRate(report.cases) : null
-  const status = run?.awaitingContinueAt ? "待继续" : run?.status === "stop_unconfirmed" ? "运行状态待确认" :
-    run?.status === "judging" ? "评分中" : run?.status === "stopping" ? "停止处理中" : run && isActiveRun(run) ? "运行中" : "已结束"
+  const counts = run ? conclusionCounts(run) : undefined
+  const reportUrl = run ? `${base}?tab=reports&run=${encodeURIComponent(run.id)}&view=report` : base
+  /** 已中止时在概览里直接继续；模型不可用时打开报告，由报告页给出提示。 */
+  function resume() {
+    if (!run) return
+    if (resolveRerunModels(run.models, useSync.getState().models)) continueRun(objectId, run.id)
+    ;(open || navigate)(reportUrl)
+  }
+  const status = run ? runPhaseLabels[runPhase(run)] : "已结束"
   return <section className="eval-overview" aria-label="评测" aria-busy={loading}>
     <div className="eval-overview-summary">
       <div className="eval-overview-heading">
@@ -36,11 +44,12 @@ export function ObjectEvaluationReport({ objectId, open }: { objectId: string; o
       <div className="eval-overview-meta">{run ? run.code : loading ? "—" : "暂无评测报告"}</div>
       {report && <dl className="eval-overview-metrics">
         <div><dt>平均分</dt><dd>{averageQuality(report.cases).score ?? "—"}</dd></div>
-        <div><dt>通过率</dt><dd>{rate === null ? "—" : `${(rate * 100).toFixed(0)}%`}</dd></div>
+        <div><dt>通过</dt><dd>{counts ? `${counts.pass}/${run!.results.length}` : "—"}</dd></div>
       </dl>}
     </div>
     <div className="eval-overview-actions">
-      {run && <Button variant="text" size="large" onClick={() => (open || navigate)(`${base}?tab=reports&run=${encodeURIComponent(run.id)}&view=report`)}>查看报告</Button>}
+      {run && runPhase(run) === "aborted" && <Button variant="secondary" size="large" onClick={resume}>继续评测</Button>}
+      {run && <Button variant="text" size="large" onClick={() => (open || navigate)(reportUrl)}>查看报告</Button>}
       <Button variant="primary" size="large" onClick={() => (open || navigate)(base)}>进入评测</Button>
     </div>
   </section>

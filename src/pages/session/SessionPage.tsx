@@ -5,7 +5,7 @@ import { sessionService } from "@/services/session"
 import { SessionPromptDock } from "./composer/SessionPromptDock"
 import { useEvaluation } from "@/services/evaluation"
 import { evaluationRepairTarget, useEvaluationRepairs } from "@/services/evaluation-repair"
-import { useNavigate } from "react-router"
+import { useLocation, useNavigate } from "react-router"
 import { RenderCard, Button, Icon, showToast } from "@/ui"
 import { EvaluationSession } from "@/features/evaluation/EvaluationSession"
 import { saveEvaluationConversation, useEvaluationConversations } from "@/services/evaluation-conversations"
@@ -87,6 +87,13 @@ export function Component() {
     return()=>{active=false}
   },[ready,reportObject,reportRunId,sessionId])
   const sourceReport=executionRun&&sessionId&&reportObject&&buildReportData(executionRun).cases.some(item=>item.sessionId===sessionId)&&sessions.some(s=>s.id===sessionId) ? `/dev/${reportKind}/${encodeURIComponent(reportTarget!)}/evaluation?${new URLSearchParams({tab:"runs",run:executionRun.id,view:"report",focusSession:sessionId,...Object.fromEntries(["conversation","retestReturn"].flatMap(key=>search.get(key)?[[key,search.get(key)!]]:[])),...(search.get("focusCase")?{focusCase:search.get("focusCase")!}:{})})}` : undefined
+  const location = useLocation()
+  /** 回到打开用例前的报告并定位到这条用例：从报告进来的直接后退，否则替换当前页，都不新增历史记录。 */
+  function returnToReport() {
+    if (!sourceReport) return
+    if ((location.state as { fromEvaluationReport?: boolean } | null)?.fromEvaluationReport) navigate(-1)
+    else navigate(sourceReport, { replace: true })
+  }
   const setDraft = usePrompt((s) => s.setDraft)
   const actions = useSidebarActions()
   const controller = useSessionController(projectId, sessionId)
@@ -149,8 +156,10 @@ export function Component() {
     setEvaluationOpening(true)
     let createdId: string | undefined
     try {
-      const existing = Object.values(useEvaluationConversations.getState().items).find(value =>
-        value.objectId === objectId && value.testSources?.some(source => source.sessionId === session.id))
+      // 一个对象只对应一个评测会话：优先复用已关联本测试会话的，其次复用该对象最近使用的评测会话，并追加测试来源。
+      const records = Object.values(useEvaluationConversations.getState().items).filter(value => value.objectId === objectId)
+      const existing = records.find(value => value.testSources?.some(source => source.sessionId === session.id))
+        ?? records.sort((a, b) => (b.lastVisited || b.session.time.updated) - (a.lastVisited || a.session.time.updated))[0]
       const evaluation = existing?.session ?? await sessionService.create(projectId, `评测 ${object}`)
       if (!existing) createdId = evaluation.id
       const messages = loaded?.map(message => ({
@@ -244,7 +253,7 @@ export function Component() {
                   preserveLineBreaks={!!sourceReport}
                   evaluationBusy={evaluationOpening} onEvaluate={session.localTest ? id => void openEvaluationFromTest(id) : undefined}
                   titleActions={repairTarget ? <div className={previewOpen ? "" : "pr-28"}><Button variant="ghost" className="eval-session-action" icon="arrow-left" onClick={() => returnUrl && navigate(returnUrl)}>返回评测</Button></div> : undefined}
-                  titleDescription={sourceReport ? <button type="button" className="eval-execution-report-back" onClick={()=>navigate(sourceReport)}><Icon name="arrow-left" size="xs"/>返回评测报告</button> : repairTarget ? <div className="eval-repair-reference">
+                  titleDescription={sourceReport ? <button type="button" className="eval-execution-report-back" onClick={returnToReport}><Icon name="arrow-left" size="xs"/>返回评测报告</button> : repairTarget ? <div className="eval-repair-reference">
                     <span>本次修复依据：{repairRun ? <button type="button" className="text-text-brand hover:underline cursor-pointer" onClick={openRepairReport} aria-label={`查看报告 ${repairRun.code}`}>{repairRun.code}</button> : "报告不可用"}</span>
                     {(repairItems[sessionId!]?.runIds || []).filter(id => id !== repairTarget.runId).length > 0 && <span>此前依据：{(repairItems[sessionId!]?.runIds || []).filter(id => id !== repairTarget.runId).map(id => useEvaluation.getState().runs[`${repairTarget.objectType}:${repairTarget.objectId}`]?.find(r => r.id === id)?.code || "报告不可用").join("、")}</span>}
                   </div> : boundAgent ? <div className="eval-repair-reference" data-testid="session-dev-agent">

@@ -1,6 +1,6 @@
 import { exportText } from "./export-text"
 import { evidenceFields, unexpectedClarificationText } from "./evidence-fields"
-import { averageQuality, outcomeCounts, passRate, qualityGrade, scoringFailureReason, scoringLabels, scoringStatus } from "./outcome"
+import { averageQuality, caseOutcome, outcomeCounts, passRate, qualityGrade, scoringFailureReason, scoringLabels, scoringStatus } from "./outcome"
 import { evaluationCaseCode, evaluationDuration } from "./presentation"
 import { renderFoundationQualityScale } from "./foundation-quality-scale"
 import { evaluationRoundTitle } from "./report-text"
@@ -90,7 +90,7 @@ const reportMetrics = [
   { label: "执行点数", definition: metricDefinitions[8] },
 ]
 
-export function qualitySections(items:{code:string;state?:string;content?:{externalCaseId?:string};executionElapsedMs?:number;executionCredits?:number;quality?:Quality;evidence:{id:string;turn:number;reply?:string|null;records:{id:string;kind?:string;value?:unknown}[];artifacts?:{id?:string;path:string;text?:string}[];observation?:Pick<Observation,"start"|"end">}[]}[], t:(text:string)=>string, escape:(text:unknown)=>string, translate:(text:string)=>string = text => text, locale = "zh-CN") {
+export function qualitySections(items:{code:string;state?:string;conclusion?:{kind:string;label:string;reason?:string;hint?:string};content?:{externalCaseId?:string};executionElapsedMs?:number;executionCredits?:number;quality?:Quality;evidence:{id:string;turn:number;reply?:string|null;records:{id:string;kind?:string;value?:unknown}[];artifacts?:{id?:string;path:string;text?:string}[];observation?:Pick<Observation,"start"|"end">}[]}[], t:(text:string)=>string, escape:(text:unknown)=>string, translate:(text:string)=>string = text => text, locale = "zh-CN") {
   const scored = items.flatMap(item=>item.quality?.status==="complete"?[item.quality]:[])
   const mean = (values:number[])=>values.length?(values.reduce((a,b)=>a+b,0)/values.length).toFixed(1):"—"
   const elapsed = items.map(reportExecutionElapsed)
@@ -169,16 +169,16 @@ export function qualitySections(items:{code:string;state?:string;content?:{exter
   }
   const blockedCases = scoredCases.filter(({quality}) => quality.blocked)
   if (blockedCases.length) {
-    addFinding("environment", "high", `${blockedCases.length} ${translate("个用例因环境阻塞全维度计 0 分")}`, translate("环境阻塞"),
+    addFinding("environment", "high", `${blockedCases.length} ${translate("条用例因评测环境异常按 0 分计入，不代表技能有问题")}`, translate("环境问题"),
       blockedCases.map(entry => entry.index), blockedCases.map(({index,quality}) =>
         `${link(index, quality.dimensions[0]?.deductions[0]?.evidenceRefs[0] ?? "")} · ${t(quality.dimensions[0]?.reason ?? "")}`),
-      translate("评测环境或被测服务运行异常"), translate("修复环境后重新运行受影响用例"))
+      translate("评测环境或被测服务运行异常"), translate("修复环境后点「继续评测」"))
   }
   const failedCases = abilityCases.filter(({quality}) => quality.score < 60)
   if (failedCases.length) {
     addFinding("failed", "high", `${failedCases.length} ${translate("个用例总分未达 60 分")}`, translate("综合得分"),
       failedCases.map(entry => entry.index), failedCases.map(({index,quality}) => `${link(index, "")} · ${quality.score}/100`),
-      translate("用例质量得分未达到及格线"), translate("查看逐例薄弱维度并修复后复测"))
+      translate("用例质量得分未达到及格线"), translate("查看逐例扣分项，修改后重跑"))
   }
   const abilityDimensions = rubric.flatMap(([id, label, max]) => {
     const cases = abilityCases.flatMap(entry => {
@@ -200,29 +200,30 @@ export function qualitySections(items:{code:string;state?:string;content?:{exter
   }
   const detail=(i:number)=>{
     const item=items[i]
-    const values = metricValues(i)
-    const perf = `<h4>② ${t("用例耗时与点数消耗")}</h4><table class="perf-record-table"><tbody>${reportMetrics.map((metric,index)=>`<tr><th scope="row">${t(metric.label)}</th><td class="val">${values[index]}</td></tr>`).join("")}</tbody></table>`
-    const qualityHeading = `<h4>③ ${t("场景业务质量评分明细（8维度 / 100分 / 单次LLM Judge）")}</h4>`
     const q=item.quality
+    const label = (id:string) => `${escape(id)} ${t(rubric.find(([key])=>key===id)?.[1] ?? "")}`
     if(q?.status!=="complete") {
+      // 没有分数的用例：只写原因、证据位置和下一步操作，不显示空的维度区块。
       const status = scoringStatus(item) ?? "not_scored"
-      if (status !== "scoring_failed" || q?.status !== "incomplete")
-        return `${perf}${qualityHeading}<p>${t(scoringLabels[status])}${q?.status === "incomplete" ? " · " + t(q.reason) : ""}</p>`
-      const reason = scoringFailureReason(q.reason, translate)
-      return `${perf}${qualityHeading}<div class="quality-warning" role="status"><strong>${t(scoringLabels.scoring_failed)}</strong>${reason ? `<p>${escape(reason)}</p>` : ""}</div>`
+      const reason = status === "scoring_failed" && q?.status === "incomplete" ? scoringFailureReason(q.reason, translate) : ""
+      const hint = item.conclusion?.hint ? escape(item.conclusion.hint) : status === "scoring_failed" ? t("执行结果已保留。点「继续评测」重新评分。") : t("原因和证据见上方对话记录。")
+      const title = item.conclusion ? `${escape(item.conclusion.label)}${item.conclusion.reason ? " · " + escape(item.conclusion.reason) : ""}` : t(scoringLabels[status])
+      return `<h4>② ${t("评分结果")}</h4><div class="quality-warning" role="status"><strong>${title}</strong>${reason ? `<p>${escape(reason)}</p>` : ""}<p>${hint}</p></div>`
     }
+    if (q.blocked) return `<h4>② ${t("评分结果")}</h4><p>${t("按 Foundation M2R1 规则，环境问题用例各维度计 0 分，不代表技能有问题。修复环境后点「继续评测」，用真实得分替换 0 分。")}</p>`
     const rows = q.dimensions.map(dim => {
       const descriptor = rubric.find(([id])=>id===dim.id)
       const max = descriptor?.[2] ?? 0
       const pct = max ? dim.score/max*100 : 0
       return `<tr><td style="text-align:left;font-weight:600">${escape(dim.id)} ${t(descriptor?.[1] ?? "")}</td><td>${max}</td><td>${dim.score}</td><td>${pct.toFixed(1)}%</td><td><span class="grade grade-${grade(pct)}">${grade(pct)}</span></td><td class="explanation">${t(dim.reason)}</td></tr>`
     }).join("")
-    const deductions = q.dimensions.map(dim => `<div class="deduction-block"><div class="deduction-head"><span>${escape(dim.id)} ${t(rubric.find(([id])=>id===dim.id)?.[1] ?? "")}</span><span class="score-chip">${dim.score}/${rubric.find(([id])=>id===dim.id)?.[2] ?? "—"}</span>${dim.deductions.length ? `<span style="font-size:11px;color:var(--danger);font-weight:600">${t("扣分点")} × ${dim.deductions.length}</span>` : `<span style="font-size:11px;color:var(--success);font-weight:600">${t("无扣分")}</span>`}</div><div class="deduction-body"><div class="deduction-explain"><b>${t("得分说明")}：</b>${t(dim.reason)}</div>${dim.deductions.length ? dim.deductions.map(loss=>`<div class="deduction-item"><span class="deduct-badge">${t("扣 {points} 分").replace("{points}", loss.points.toFixed(1))}</span><span class="deduct-point">${t("扣分点")}：${t(loss.problem)}</span><div class="deduct-evidence"><b>${t("扣分证据")}：</b>${loss.evidenceRefs.map(ref=>link(i,ref)).join("、")}</div></div>`).join("") : `<div class="deduction-item none">${t("无扣分点（该维度表现符合标尺要求）。")}</div>`}</div></div>`).join("")
-    const issues = q.dimensions.flatMap(dim=>dim.deductions.map(loss=>({dim,loss}))).map(({dim,loss})=>{
+    // 扣分项：只列有扣分的维度；同一扣分只出现一次。
+    const losses = q.dimensions.flatMap(dim=>dim.deductions.map(loss=>({dim,loss}))).map(({dim,loss})=>{
       const priority = ({high:"P0",medium:"P1",low:"P2"} as Record<string,string>)[loss.severity] ?? escape(loss.severity)
-      return `<div class="case-issue ${priority.toLowerCase()}"><div class="case-issue-title"><span class="priority-badge priority-${priority}">${priority}</span> ${t(loss.problem)}</div><div class="case-issue-meta">${t("关联维度")}：${escape(dim.id)} ${t(rubric.find(([id])=>id===dim.id)?.[1] ?? "")}</div><div><b>${t("证据")}：</b>${loss.evidenceRefs.map(ref=>link(i,ref)).join("、") || "—"}</div><div><b>${t("根因分析")}：</b>${t(loss.cause)}</div><div><b>${t("修改建议")}：</b>${t(loss.suggestion)}</div></div>`}).join("")
-    return `${perf}${qualityHeading}<div class="table-wrap"><table class="dim-detail-table"><thead><tr>${["评测维度","满分","得分","得分率","等级","得分说明"].map(text=>`<th>${t(text)}</th>`).join("")}</tr></thead><tbody>${rows}${totalRow(q.score.toFixed(1),q.grade)}</tbody></table></div><h4>④ ${t("逐维度扣分点与扣分证据")}</h4>${deductions}${issues ? `<h4>⑤ ${t("该用例问题清单")}</h4>`+issues : ""}`
-
+      return `<div class="case-issue ${priority.toLowerCase()}"><div class="case-issue-title"><span class="priority-badge priority-${priority}">${priority}</span> ${label(dim.id)} · <span class="deduct-badge">${t("扣 {points} 分").replace("{points}", loss.points.toFixed(1))}</span> ${t(loss.problem)}</div><div><b>${t("证据")}：</b>${loss.evidenceRefs.map(ref=>link(i,ref)).join("、") || "—"}</div><div><b>${t("根因分析")}：</b>${t(loss.cause)}</div><div><b>${t("修改建议")}：</b>${t(loss.suggestion)}</div></div>`}).join("")
+    const clean = q.dimensions.filter(dim=>!dim.deductions.length)
+    const cleanLine = clean.length ? `<p class="muted">${t("没有扣分的维度")}：${clean.map(dim=>escape(dim.id)).join("、")}</p>` : ""
+    return `<h4>② ${t("场景业务质量评分明细（8维度 / 100分）")}</h4><div class="table-wrap"><table class="dim-detail-table"><thead><tr>${["评测维度","满分","得分","得分率","等级","得分说明"].map(text=>`<th>${t(text)}</th>`).join("")}</tr></thead><tbody>${rows}${totalRow(q.score.toFixed(1),q.grade)}</tbody></table></div><h4>③ ${t("扣分项")}</h4>${losses || `<p class="muted">${t("没有扣分项")}</p>`}${cleanLine}`
   }
   const averages = rubric.map(([id, label, max]) => {
     const scores = scored.flatMap(q => q.dimensions.filter(d => d.id === id).map(d => d.score))
@@ -268,18 +269,15 @@ export function qualitySections(items:{code:string;state?:string;content?:{exter
     label:translate("质量总分"),data:items.map(item=>item.quality?.status==="complete"?item.quality.score:null),
     backgroundColor:items.map(item=>item.quality?.status==="complete"?colors[item.quality.grade]:"#999"),borderRadius:4
   }]},options:{indexAxis:"y",maintainAspectRatio:false,scales:{x:{beginAtZero:true,max:100}},plugins:{legend:{display:false}}}})
-  const qualityOverview = `<div class="card" id="dimensions"><h3 style="margin-top:0">2.1 ${t("场景业务质量各维度得分（100分制）")}</h3><div class="table-wrap"><table>
+  const qualityOverview = `<div class="card" id="dimensions"><h3 style="margin-top:0">1.3 ${t("各维度得分（100分制）")}</h3><div class="table-wrap"><table>
     <thead><tr><th style="text-align:left">${t("评测维度")}</th><th>${t("均分")}</th><th>${t("满分")}</th><th>${t("得分率")}</th><th>${t("等级")}</th><th style="text-align:left">${t("概要说明")}</th></tr></thead><tbody>
     <tr style="background:var(--bg)"><td colspan="6" style="text-align:left;font-weight:600;color:var(--text-secondary)">${t("场景业务质量 (100分) · LLM Judge 单次评分")}</td></tr>
     ${averages.map(d=>`<tr><td style="text-align:left;padding-left:20px">${d.id} ${t(d.label)}</td><td>${d.value}</td><td>${d.max}</td><td>${d.pct?.toFixed(1) ?? "—"}${d.pct===null?"":"%"}</td><td>${d.pct===null?"—":`<span class="grade grade-${grade(d.pct)}">${grade(d.pct)}</span>`}</td><td style="text-align:left;font-size:12px;color:var(--text-secondary)">${d.count?`${d.strong}/${d.count} ${t("个用例的本维度得分达到满分的 90% 或以上")}`:"—"}</td></tr>`).join("")}
     ${totalRow(average,rank)}</tbody></table></div>
-    <p class="summary-note">${t("各维度仅统计已有完整质量评分且有该维度分数的用例。环境阻塞用例按 0 分计入。")}</p></div>
-    <h3 id="radar">${t("2.2 质量雷达与逐用例得分")}</h3>
-    <div class="grid-2"><div class="card"><h4 style="margin-top:0">${t("场景业务质量雷达（8维度得分率）")}</h4>${scored.length ? `<div class="chart-container-centered">${radar}</div>` : emptyChart}</div>
-    <div class="card"><h4 style="margin-top:0">${t("逐用例质量总分")}</h4>${scored.length ? `<div class="chart-container" style="height:${Math.min(420, Math.max(120, items.length * 24 + 36))}px">${bars}</div>${partialNotice}` : emptyChart}</div></div>`
+    <p class="summary-note">${t("各维度仅统计已有完整质量评分且有该维度分数的用例。环境问题用例按 0 分计入。")}</p></div>`
   const blocked = scored.filter(q=>q.blocked).length
   const unblocked = scored.filter(q => !q.blocked)
-  const adjusted = blocked ? `<p>${t("环境阻塞")} ${blocked} ${t("条用例")} · ${t("剔除阻塞后均分")} ${unblocked.length ? mean(unblocked.map(q=>q.score)) : t("无可统计用例")}</p>` : ""
+  const adjusted = blocked ? `<p>${t("剔除阻塞后均分")} ${unblocked.length ? mean(unblocked.map(q=>q.score)) : t("无可统计用例")} · ${t("含")} ${blocked} ${t("条环境问题用例，按 0 分计入")}</p>` : ""
   const counts = outcomeCounts(items)
   const rate = passRate(items)
   const rateText = rate === null ? "—" : `${(rate * 100).toFixed(1)}%`
@@ -293,7 +291,7 @@ export function qualitySections(items:{code:string;state?:string;content?:{exter
     cases: d.cases.filter(entry => entry.score >= d.max * 0.9).map(entry => ({...entry, item: items[entry.index]})),
   }))
   const strengthLink = (entry: {item:typeof items[number]; index:number}) => `<a href="#case-${entry.index}">${escape(evaluationCaseCode(entry.item))}</a>`
-  const strengthNote = blocked ? ` · ${t("亮点统计已剔除环境阻塞用例")} ${blocked}` : ""
+  const strengthNote = blocked ? ` · ${t("亮点统计已剔除环境问题用例")} ${blocked}` : ""
   const strengthCards = strengthDimensions.map(d => `<div class="strength-card">
     <div class="strength-card-title">${escape(d.id)} ${t(d.label)}：${t("平均分")} ${d.value}/${d.max}，${t("得分率")} ${d.pct.toFixed(1)}%，${t("表现稳定优秀")}</div>
     <div class="strength-card-evidence">${d.cases.length}/${d.count} ${t("个用例的本维度得分达到满分的 90% 或以上")}${strengthNote}${d.count < strengthCases.length ? ` · ${t("有效维度评分")} ${d.count}/${strengthCases.length}` : ""}
@@ -312,19 +310,23 @@ export function qualitySections(items:{code:string;state?:string;content?:{exter
     if (!groups.length) return []
     return [`<li><b>${{high:"P0",medium:"P1",low:"P2"}[severity]} · ${t("问题数")} ${groups.length}</b>：${t([...groups[0].causes][0] ?? "")}${groups[0].suggestions.size ? `；${t("改进建议")}：${t([...groups[0].suggestions][0])}` : ""}</li>`]
   }).join("")
+  const kinds = items.map(item => item.conclusion?.kind ?? ({pass:"pass",fail:"fail",blocked:"error",unscored:item.quality ? "error" : "skipped"} as Record<string,string>)[caseOutcome(item.quality)])
+  const four = {pass:kinds.filter(k=>k==="pass").length, fail:kinds.filter(k=>k==="fail").length, error:kinds.filter(k=>k==="error").length, skipped:kinds.filter(k=>k==="skipped").length}
+  const decided = four.pass + four.fail
+  const unfinished = decided < items.length
+  const strengthLine = strengthDimensions.length ? `<p>${t("表现稳定的维度")}：${strengthDimensions.map(d => `${escape(d.id)} ${t(d.label)}`).join("、")}${benchmarks.length ? ` · ${t("S级用例")} ${benchmarks.length} ${t("条")}` : ""}${strengthNote}</p>` : ""
   const summary = `<div class="executive-summary"><div class="summary-heading"><span class="grade grade-lg ${gradeClass(rank)}">${rank}</span><div class="summary-content">
-    <div style="font-size:20px;font-weight:700">${t("综合得分")} ${average} <span style="font-size:13px;font-weight:400;color:var(--text-secondary)">/ 100（${t("场景业务质量")}）</span></div>
-    <div class="summary-metrics"><span>${t("通过")} <b class="summary-pass">${counts.pass}/${scored.length}</b></span><span>${t("质量均分")} <b>${scored.length ? average + "/100" : "—"}</b></span><span>${t("通过率")} <b>${rateText}</b></span><span class="summary-performance">${t("单用例平均执行耗时")} <b>${escape(evaluationDuration(averageElapsed, locale))}</b>${validElapsed.length < items.length ? ` · ${t("有效记录")} ${validElapsed.length}/${items.length}` : ""}</span></div></div></div>
-    <p class="summary-status${counts.unscored ? " summary-pending" : ""}"${counts.unscored ? ' role="status"' : ""}>${t("已评分")} ${scored.length}/${items.length} · ${t("未通过")} ${counts.fail} · ${t("环境阻塞")} ${counts.blocked}${counts.unscored ? `${scoringSummary ? " · " + scoringSummary : ""} · ${t("当前结论仅基于已评分用例。")}` : ""}</p>${adjusted}
-    <p>${scored.length ? `${t("本次评测结论")}：${t("场景业务质量")} ${rank} · ${t("质量均分")} ${average}/100；${t("已评分")} ${scored.length}/${items.length}，${t("通过")} ${counts.pass}/${scored.length}，${t("通过率")} ${rateText}（${t("通过标准：质量总分≥60，且非环境阻塞。")}）` : t("暂无已完成的质量评分，暂不生成评测结论。")}</p>
+    <div style="font-size:20px;font-weight:700">${t("综合得分")} ${average} <span style="font-size:13px;font-weight:400;color:var(--text-secondary)">/ 100 · ${t("等级")} ${rank}</span></div>
+    <div class="summary-metrics"><span>${t("通过")} <b class="summary-pass">${four.pass}/${items.length}</b></span><span>${t("未通过")} <b>${four.fail}</b></span><span>${t("执行失败")} <b>${four.error}</b></span><span>${t("未执行")} <b>${four.skipped}</b></span></div></div></div>
+    ${unfinished ? `<p class="summary-status summary-pending" role="status">${t("评测未完成：已有结论")} ${decided}/${items.length} ${t("条。以下结论只基于已有结论的用例。")}</p>` : ""}${adjusted}
+    <p>${scored.length ? `${t("本次评测结论")}：${t("等级")} ${rank}，${t("综合得分")} ${average}/100，${t("通过")} ${four.pass}/${items.length}（${t("通过标准：质量总分≥60")}）。` : t("暂无已完成的质量评分，暂不生成评测结论。")}</p>
     ${scored.length === 1 && scored[0].analysis ? `<p>${t(scored[0].analysis.conclusion)}</p>` : ""}
     ${summaryFindings ? `<ul class="summary-findings">${summaryFindings}</ul>` : ""}
-    ${highlights.length ? `<p>${t("优势维度")}：${highlights.map(d => `${escape(d.id)} ${t(d.label)} ${d.value.toFixed(1)}/${d.max}`).join("；")}</p>` : ""}
-    <p class="summary-note">${t("综合得分与等级由场景业务质量八维评分判定。通用执行性能指标只作实际数据记录。")}</p>
-    <p class="summary-note">${t("质量统计基于已评分用例，环境阻塞按 0 分计入。平均耗时基于有效记录。")}</p></div>`
-  const performanceTitle = `2.3 ${t("用例耗时与点数消耗")}`
+    ${strengthLine}
+    <p class="summary-note">${t("综合得分与等级按 Foundation M2R1 八维评分判定；环境问题用例按 0 分计入，没有分数的用例不计入。耗时与点数只作记录，见附录。")}</p></div>`
+  const performanceTitle = `${t("附录 A 耗时与点数")}`
   const performance = `<div class="card" id="metrics" style="scroll-margin-top:16px;">
-<h3 class="metrics-heading">${performanceTitle}</h3>
+<p class="summary-note">${t("每条用例可点击编号跳回逐例结果。")}</p>
 <div class="table-wrap">
 <table class="raw-data-table">
 <thead><tr><th>${t("用例ID")}</th><th>${t("等级")}</th>${reportMetrics.map(metric => `<th>${t(metric.label)}</th>`).join("")}</tr></thead>
@@ -348,5 +350,5 @@ export function qualitySections(items:{code:string;state?:string;content?:{exter
   return {detail,qualityOverview,performance,performanceTitle,summary,
     issues: issueCards ? `<div class="issue-stats"><button type="button" class="issue-stat-chip" data-issue-filter="all" aria-pressed="true">${t("全部问题")} × ${findings.size}</button>${issueStats}</div>${issueCards}` : "",
     strengths,
-    rules:renderFoundationQualityScale(locale)+`<details class="rule-section"><summary id="performance-rules">${t("4.3 耗时与点数统计口径")}</summary><div class="card"><table><thead><tr><th>${t("指标")}</th><th>${t("统计口径")}</th></tr></thead><tbody>${reportMetrics.map(metric=>`<tr><td>${t(metric.label)}</td><td>${t(metric.definition)}</td></tr>`).join("")}</tbody></table></div></details>`}
+    rules:renderFoundationQualityScale(locale)+`<details class="rule-section"><summary id="performance-rules">${t("耗时与点数统计口径")}</summary><div class="card"><table><thead><tr><th>${t("指标")}</th><th>${t("统计口径")}</th></tr></thead><tbody>${reportMetrics.map(metric=>`<tr><td>${t(metric.label)}</td><td>${t(metric.definition)}</td></tr>`).join("")}</tbody></table></div></details>`}
 }

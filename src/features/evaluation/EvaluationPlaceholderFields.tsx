@@ -9,7 +9,7 @@ export function EvaluationPlaceholderFields({cases,data}:{cases:EvalCase[];data?
   const [hovered,setHovered]=useState<string>(),[opened,setOpened]=useState<string>()
   const fields=new Map<string,Occurrence[]>()
   for(const item of cases)turnsOf(item).forEach((turn,index)=>{
-    const sources=[{source:'用户输入',text:turn.input},{source:'标准答案',text:checksOf(turn).map(check=>check.text).join('\n')},...Object.entries(turn.sourceFields??{}).filter(([key])=>/^(session|turn):/.test(key)).map(([source,text])=>({source,text}))]
+    const sources=[{source:'用户输入',text:turn.input},{source:'预期结果',text:checksOf(turn).map(check=>check.text).join('\n')},...Object.entries(turn.sourceFields??{}).filter(([key])=>/^(session|turn):/.test(key)).map(([source,text])=>({source,text}))]
     for(const source of sources){const refs=customPlaceholderReferences(source.text);for(const field of new Set(refs.map(ref=>ref.field)))fields.set(field,[...fields.get(field)??[],{code:item.code??item.id,name:item.name,round:index+1,...source,references:refs.filter(ref=>ref.field===field)}])}
   })
   if(!fields.size)return null

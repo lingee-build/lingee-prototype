@@ -6,8 +6,9 @@ export const pointsScopeNote = "仅统计本次评测运行的消耗；生成用
 export function liveCasePoints(result: EvalResult): PointsAmount {
   const rounds = result.roundResults || []
   return {
-    execution: rounds.reduce((n, t) => n + (t.points?.execution ?? 0), 0),
-    judging: (result.overallJudgingPoints ?? 0) + rounds.reduce((n, t) => n + (t.points?.judging ?? 0), 0),
+    // 被中断后重新执行的用例，上一次执行花掉的点数也计入。
+    execution: (result.carriedPoints?.execution ?? 0) + rounds.reduce((n, t) => n + (t.points?.execution ?? 0), 0),
+    judging: (result.carriedPoints?.judging ?? 0) + (result.overallJudgingPoints ?? 0) + rounds.reduce((n, t) => n + (t.points?.judging ?? 0), 0),
     missing: !rounds.length || rounds.some(t => !t.points) || result.overallJudgingPoints === undefined,
     recorded: result.overallJudgingPoints !== undefined || rounds.some(t => !!t.points),
   }

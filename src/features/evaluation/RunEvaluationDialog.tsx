@@ -90,7 +90,7 @@ export function RunEvaluationDialog({ objectId, qualityOnly, cases, sourceRun, n
   return <Radix.Root open modal onOpenChange={open => { if (!open) close() }}>
     <Radix.Portal>
       <Radix.Overlay data-component="dialog-overlay" className="eval-run-overlay" />
-      <Dialog fit title={"确认开始评测"} width={`min(${placeholders.affected.length ? 720 : 560}px, calc(100vw - 32px))`} className="eval-run-dialog" onClose={close} onEscapeKeyDown={event => {
+      <Dialog fit title={"运行评测"} width={`min(${placeholders.affected.length ? 720 : 560}px, calc(100vw - 32px))`} className="eval-run-dialog" onClose={close} onEscapeKeyDown={event => {
         const syntax = document.querySelector<HTMLDialogElement>('.eval-syntax-drawer[open]')
         if (syntax) { event.preventDefault(); syntax.close(); return }
         if (document.querySelector('.eval-run-dialog .eval-placeholder-field [aria-expanded="true"]')) {
@@ -114,7 +114,7 @@ export function RunEvaluationDialog({ objectId, qualityOnly, cases, sourceRun, n
           {rerun ? (["execution", "judging"] as const).map(role => <div className="eval-model-field" key={role}>
             <span>{t(`proto.eval.models.${role}`)}</span><span className="eval-run-locked-value">{evaluationModelText(originalModels?.[role])}</span>
           </div>) : (["execution", "judging"] as const).map(role => <EvaluationModelSelect key={role}
-            label={role==="execution"?"执行模型":"判定模型"}
+            label={role==="execution"?"执行模型":"评分模型"}
             multiple={role==="execution" ? [selection.execution,...additional].filter(Boolean) : undefined}
             onMultipleChange={ids=>{modelSelectionEdited.current=true;setSelection(current=>({...current,execution:ids[0]||""}));setAdditional(ids.slice(1))}}
             value={selection[role]} models={models} disabled={starting || !ready}
@@ -124,7 +124,7 @@ export function RunEvaluationDialog({ objectId, qualityOnly, cases, sourceRun, n
           <div className="eval-model-field eval-concurrency-field"><label htmlFor="eval-concurrency">并发数</label><div className="eval-concurrency-stepper"><button type="button" aria-label="减少并发数" disabled={starting||concurrency<=1} onClick={()=>setConcurrency(n=>n-1)}>−</button><input id="eval-concurrency" aria-label="并发数" inputMode="numeric" value={concurrency} disabled={starting} onChange={e=>setConcurrency(Math.max(1,Math.min(5,Math.trunc(Number(e.target.value))||1)))}/><button type="button" aria-label="增加并发数" disabled={starting||concurrency>=5} onClick={()=>setConcurrency(n=>n+1)}>+</button></div></div>
 
           </div>
-          {(rerun || additional.length > 0 || selection.judging === selection.execution) && <div className="eval-run-model-notice"><Icon name="info-fill" size="small" /><div>{additional.length > 0 && <p>已选 {additional.length + 1} 个执行模型，将分别运行并生成 {additional.length + 1} 份报告。各模型共享本次评测的并发上限。</p>}{selection.judging === selection.execution && <p id="evaluation-model-judge-hint">执行与判定使用同一模型，可能有相似的判断偏差。建议换用其他模型判定。</p>}{rerun && <p>沿用来源报告的执行模型和判定模型，本次不可修改。</p>}</div></div>}
+          {(rerun || additional.length > 0 || selection.judging === selection.execution) && <div className="eval-run-model-notice"><Icon name="info-fill" size="small" /><div>{additional.length > 0 && <p>已选 {additional.length + 1} 个执行模型，将分别运行并生成 {additional.length + 1} 份报告。各模型共享本次评测的并发上限。</p>}{selection.judging === selection.execution && <p id="evaluation-model-judge-hint">执行与判定使用同一模型，可能有相似的判断偏差。建议换用其他模型判定。</p>}{rerun && <p>沿用来源报告的执行模型和评分模型，本次不可修改。</p>}</div></div>}
           {!qualityOnly && <div className="eval-model-field eval-mcp-source-field">
             <label id="eval-mcp-source-label" htmlFor="eval-mcp-source">SaaS 连接器</label>
             {sourceRun ? <div className="eval-run-locked-value eval-mcp-source-name" role="group" aria-labelledby="eval-mcp-source-label">{mcpSource || "未记录"}</div> : <DropdownMenu placement="bottom-start" gutter={6}>

@@ -18,7 +18,7 @@ import { useSidebarActions } from "@/features/sidebar/use-sidebar-actions"
 import { MessageTimeline } from "@/pages/session/timeline/MessageTimeline"
 import { Composer } from "@/pages/session/composer/Composer"
 import { saveEvaluationConversation, useEvaluationConversations, type EvaluationConversation } from "@/services/evaluation-conversations"
-import { useEvaluation, requestCancelRun, failedRunResults, verdictLabel, isActiveRun, type EvalRun } from "@/services/evaluation"
+import { useEvaluation, requestCancelRun, failedRunResults, verdictLabel, isActiveRun, runPhase, runPhaseLabels, abortReason, occupiesSlot, caseConclusion, type EvalRun } from "@/services/evaluation"
 import { saveAttachment } from "@/services/evaluation-attachments"
 import type { Session, SyncEvent } from "@/mock/types"
 import { respondToEvaluation } from "./conversation-response"
@@ -73,7 +73,7 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
       const caseRequest = /(?:生成|新增|修改|改名|补充|设计|添加|删除).*(?:用例|标准|输入|轮次)|(?:用例|标准|输入|轮次).*(?:改为|改成|修改|补充)/.test(text) && intent === "cases"
       const wantsNewRun = intent === "run" && activeContext.operation === "cases" && !/ER-\d+|报告/.test(text)
       const reportIntent = !caseRequest && !wantsNewRun && (activeContext.operation === "runs" || intent === "report" || /ER-\d+|报告|对比|比较/.test(text))
-      const needsReport = reportIntent || ['rerun', 'stop', 'repair', 'confirmRepair', 'repairStatus'].includes(intent)
+      const needsReport = reportIntent || ['rerun', 'stop', 'repair', 'confirmRepair', 'repairStatus', 'continue'].includes(intent)
       const reportRuns = needsReport ? context.runs : []
       const reportRun = reportRuns.length === 1 ? reportRuns[0] : undefined
       const reportError = needsReport ? context.error : undefined
@@ -89,12 +89,20 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
       const ordinal = text.match(/第\s*([一二三四五六七八九十]|\d+)\s*条/)
       const index = ordinal ? (/^\d+$/.test(ordinal[1]) ? Number(ordinal[1]) : '一二三四五六七八九十'.indexOf(ordinal[1]) + 1) - 1 : -1
       const located = codes.length ? referenced[0] : reportRun?.results[index]
-      if (reportError) response = reply(reportError)
+      // 继续评测会消耗点数，由用户在界面上亲自点击；AI 只说明按钮在哪里。
+      if (intent === 'continue') {
+        const target = reportRun ?? (useEvaluation.getState().runs[objectId] || []).find(run => runPhase(run) === 'aborted')
+        response = reply(!target ? '当前没有已中止的评测，不需要继续。'
+          : runPhase(target) !== 'aborted' ? `报告 ${target.code || target.id} ${runPhaseLabels[runPhase(target)]}，不需要继续。`
+          : `报告 ${target.code || target.id} 已中止：${abortReason(target).title}。请点击右侧报告顶部的「继续评测」按钮（报告列表的卡片上也有）。继续时只处理没有结论的用例，已有结论的用例不变，会消耗点数，所以由你亲自点击。`)
+        if (target && runPhase(target) === 'aborted') action = () => onViewRun(target)
+      }
+      else if (reportError) response = reply(reportError)
       else if (actionAmbiguous) response = reply('当前涉及多份报告，请指定要操作的一份报告（ER 编码）及范围，本次未执行操作。')
       else if (activeContext.readOnly && caseRequest) response = reply('历史用例快照不可修改，请返回评测用例页修改当前用例。')
       else if (reportRuns.length > 1 && reportIntent && !runIntent && intent !== 'help') response = reply(compareReportText(reportRuns))
       else if (referenceError) response = reply(referenceError)
-      else if (intent === 'help') response = reply('本次未执行操作。可以查询进度、打开报告、停止运行、修复问题或重新运行；请明确要执行的操作。')
+      else if (intent === 'help') response = reply('本次未执行操作。可以查询进度、打开报告、停止评测、修复问题或重跑；继续评测请点击报告上的「继续评测」按钮。请明确要执行的操作。')
       else if (intent === 'repairStatus') response = reply(next.repair?.runId === reportRun?.id ? next.repair!.summary : '本次尚未发起修复，可以说“修复这次评测发现的问题”。')
       else if (intent === 'repair' || intent === 'confirmRepair' || (next.repair?.stage === 'planned' && intent === 'cases')) {
         const reason = reportRun ? repairDisabledReason(objectId, reportRun, !!evaluationRepairObject(objectId)) : '请先选择要修复的来源报告。'
@@ -108,27 +116,27 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
           response = reply(reportConversationText(useEvaluation.getState().runs[objectId]?.find(run => run.id === reportRun.id)))
         }
       } else if (runIntent) {
-        const busy = useEvaluation.getState().runs[objectId]?.find(isActiveRun)
+        const busy = useEvaluation.getState().runs[objectId]?.find(occupiesSlot)
         const failedOnly = /未通过|不通过|失败|无法判定/.test(text)
         const ids = failedOnly && reportRun ? reportRerunIds(reportRun, text) : codes.length ? referenced.map(item => item.id) : undefined
         if (busy) response = reply('当前有评测正在运行，请等待结束或先停止本次运行。')
-        else if ((intent === 'rerun' || failedOnly) && !reportRun) response = reply('请先选择要重新运行的来源报告。')
+        else if ((intent === 'rerun' || failedOnly) && !reportRun) response = reply('请先选择要重跑的来源报告。')
         else if (!reportRun && !ids && /选中|勾选|这些|这几条/.test(text)) response = reply('右侧勾选仅用于页面操作。请点击右侧“运行选中”，或在对话中指定用例编号。')
         else if (ids && !ids.length) response = reply('所选范围没有可运行的用例，本次未新建运行。')
         else if (reportRun) { response = reply('请确认重跑范围、用例版本及来源报告模型；确认后使用最新对象内容运行，原报告保留。'); action = () => onRerun(reportRun, ids, active.id) }
         else if (!next.drafts.length) response = reply('当前没有用例，请先生成或导入。')
-        else { response = reply('请在运行设置中选择执行模型和判定模型，确认后启动评测。'); action = () => onRun(/全部/.test(text), ids, active.id) }
+        else { response = reply('请在运行设置中选择执行模型和评分模型，确认后启动评测。'); action = () => onRun(/全部/.test(text), ids, active.id) }
       } else if (reportIntent) {
         if ((ordinal || codes.length) && !located) response = reply('本次报告中没有找到指定用例，请确认序号或编码。')
         else if (located && reportRun) {
-          response = reply(`${located.code} ${located.name}：${verdictLabel(located as EvalRun['results'][number])}。已在右侧定位结果。`)
+          response = reply(`${located.code} ${located.name}：${(c => c.label + (c.reason ? ' · ' + c.reason : ''))(caseConclusion(located as EvalRun['results'][number]))}。已在右侧定位结果。`)
           action = () => onLocate(reportRun, located.id)
         } else {
           response = reply(reportConversationText(reportRun))
           if (reportRun && /异常|为什么.*久/.test(text)) response.text += '\n\n' + (reportRun.stopReason || reportRun.results.filter(item => item.evidence).map(item => `${item.code}：${item.evidence}`).join('\n') || '当前尚无记录可解释原因，不能仅凭等待时间判断异常。')
           if (reportRun && /没通过|未通过|不通过|失败/.test(text)) {
             const failures = failedRunResults(reportRun)
-            response.text += '\n\n' + (failures.map(item => `${item.code} ${item.name}：${item.evidence || "请查看逐项判定依据"}`).join('\n') || '当前尚无已判定不通过的用例。')
+            response.text += '\n\n' + (failures.map(item => `${item.code} ${item.name}：${item.evidence || "请查看逐项判定依据"}`).join('\n') || '当前没有未通过的用例。')
             action = () => failures.length ? onLocate(reportRun, failures[0].id) : onViewRun(reportRun)
           } else if (reportRun && /打开|查看|看看/.test(text)) action = () => onViewRun(reportRun)
           else if (!reportRun) action = onReports

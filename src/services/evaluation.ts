@@ -79,6 +79,14 @@ export interface EvalTurnResult extends EvalTurn {
   clarificationFallbackReason?: ClarificationFallbackReason
 }
 export interface EvalResult extends EvalCase {
+  /** 继续评测时保留原结论的用例，模拟器不再推进。 */
+  frozen?: boolean
+  /** 继续评测时只重新评分的用例，到点后完成评分。 */
+  rescoreAt?: number
+  rescored?: boolean
+  /** 被中断后重新执行的次数；上一次执行的点数计入 carriedPoints。 */
+  interruptedRetries?: number
+  carriedPoints?: { execution: number; judging: number }
   quality?: import("./evaluation-quality").Quality
   /** 仅新运行记录计时；历史缺失不按轮次数反推。 */
   timing?: { started?: number; ended?: number }
@@ -110,6 +118,8 @@ export interface EvalRun {
   recovery?: boolean
   awaitingContinueAt?: number
   pausedDuration?: number
+  /** 继续评测时已经执行的时长，用于计算继续后的完成时间。 */
+  resumedElapsed?: number
   code?: string
   conversationId?: string
   caseSnapshot?: CaseSnapshot
@@ -193,6 +203,74 @@ export function unpackCaseVersions(runs: Record<string, EvalRun[]>, snapshots: R
 }
 let storageWriteSucceeded = true
 export const isActiveRun = (run: EvalRun) => ["running", "judging", "stopping", "stop_unconfirmed"].includes(run.status)
+
+/** 面向用户的评测状态：进行中 / 已完成 / 已中止。由用例结论推导，不照搬后端运行状态。 */
+export type RunPhase = "active" | "completed" | "aborted"
+export const runPhaseLabels: Record<RunPhase, string> = { active: "进行中", completed: "已完成", aborted: "已中止" }
+export type ConclusionKind = "pass" | "fail" | "error" | "skipped" | "active"
+export const conclusionLabels: Record<Exclude<ConclusionKind, "active">, string> = { pass: "通过", fail: "未通过", error: "执行失败", skipped: "未执行" }
+export interface CaseConclusion { kind: ConclusionKind; label: string; reason?: string; hint?: string }
+const envIssues: ExecutionIssue[] = ["tool_unavailable", "connection_failed"]
+/** 用例结论只有四个：通过 / 未通过 / 执行失败 / 未执行；小字写原因，提示写"源头 + 操作"。 */
+export function caseConclusion(result: EvalResult): CaseConclusion {
+  if (result.judging) return { kind: "active", label: "评分中" }
+  if (result.status === "pending") return { kind: "active", label: "排队中" }
+  if (result.status === "running") return { kind: "active", label: "执行中" }
+  const rounds = result.roundResults || []
+  const placeholder = rounds.find(turn => turn.placeholderError)
+  if (result.status === "skipped") return placeholder && rounds.every(turn => turn.placeholderError)
+    ? { kind: "error", label: "执行失败", reason: "运行参数缺失", hint: `${placeholder.placeholderError} 补充运行参数后点「继续评测」。` }
+    : { kind: "skipped", label: "未执行", hint: "中止时这条用例仍在排队。点「继续评测」执行。" }
+  if (result.status === "cancelled") return { kind: "error", label: "执行失败", reason: "执行中断", hint: "中止时这条用例正在执行。点「继续评测」重新执行。" }
+  const issue = rounds.find(turn => turn.issue)?.issue ?? (result.status === "blocked" ? result.demoFailure ?? "tool_unavailable" : undefined)
+  const quality = qualityOf(result)
+  if ((issue && envIssues.includes(issue)) || quality.state === "环境阻塞")
+    return { kind: "error", label: "执行失败", reason: "环境问题", hint: `${executionIssues[issue && envIssues.includes(issue) ? issue : "tool_unavailable"].reason}，本条暂按 0 分计入。修复后点「继续评测」。` }
+  if (issue === "timeout") return { kind: "fail", label: "未通过", reason: "执行超时", hint: "执行超过等待时间，未取得完整回复。检查技能是否陷入了循环。" }
+  if (issue === "clarification_unmatched") return { kind: "fail", label: "未通过", reason: "追问未匹配", hint: "技能的追问与用例配置的自动回复不一致。检查技能的追问，或补充自动回复后重跑。" }
+  if (quality.total !== undefined) return quality.total >= 60 ? { kind: "pass", label: "通过" }
+    : { kind: "fail", label: "未通过", reason: "得分不足", hint: `得分 ${quality.total}，未达 60 分。按扣分项修改技能后重跑。` }
+  if (result.demoQualityFailure || result.demoJudgingFailure) return { kind: "error", label: "执行失败", reason: "评分失败", hint: "评分服务超时，执行结果已保留。点「继续评测」重新评分。" }
+  const verdict = verdictLabel(result)
+  if (verdict === "通过") return { kind: "pass", label: "通过" }
+  if (verdict === "不通过") return { kind: "fail", label: "未通过", reason: "未满足预期结果", hint: resultIssueSummary(result) || "按预期结果修改技能后重跑。" }
+  return { kind: "error", label: "执行失败", reason: "结果无法确认", hint: "缺少可核验的执行证据，无法给出结论。点「继续评测」重新执行。" }
+}
+export function conclusionCounts(run: EvalRun) {
+  const counts: Record<ConclusionKind, number> = { pass: 0, fail: 0, error: 0, skipped: 0, active: 0 }
+  for (const result of run.results) counts[caseConclusion(result).kind]++
+  return counts
+}
+export function runPhase(run: EvalRun): RunPhase {
+  if (run.awaitingContinueAt || run.status === "stop_unconfirmed") return "aborted"
+  if (["running", "judging", "stopping"].includes(run.status)) return "active"
+  return run.results.every(result => ["pass", "fail"].includes(caseConclusion(result).kind)) ? "completed" : "aborted"
+}
+/** 已中止的评测不占名额。 */
+export const occupiesSlot = (run: EvalRun) => runPhase(run) === "active"
+/** 中止原因：小字子状态 + 界面提示（源头 + 操作）。 */
+export function abortReason(run: EvalRun): { title: string; message: string } {
+  if (run.awaitingContinueAt) return { title: "评测被中断", message: "应用关闭导致评测中断。点「继续评测」。" }
+  if (run.status === "stop_unconfirmed") return { title: "执行状态未确认", message: "无法确认用例是否已停止执行。点「继续评测」重新确认。" }
+  if (run.status === "error") return { title: "模型服务不可用", message: "模型服务连续 5 分钟不可用，已中止。稍后点「继续评测」。" }
+  if (run.stopRequestedAt) return { title: "手动停止", message: "已手动停止。点「继续评测」执行剩余用例。" }
+  const counts = conclusionCounts(run)
+  const parts = [counts.error ? `${counts.error} 条用例执行失败` : "", counts.skipped ? `${counts.skipped} 条用例未执行` : ""].filter(Boolean)
+  return { title: parts.join("，") || "评测未完成", message: `${parts.join("，") || "评测未完成"}。点「继续评测」${counts.error ? "重新执行" : "执行"}。` }
+}
+/** 进行中的子状态：执行中 x/N、评分中。正在停止等瞬时状态不展示。 */
+export function runSubState(run: EvalRun) {
+  const phase = runPhase(run)
+  if (phase === "aborted") return abortReason(run).title
+  if (phase !== "active") return ""
+  const executed = run.results.every(result => !["pending", "running"].includes(result.status))
+  return executed ? "评分中" : `执行中 ${finishedCaseCount(run)}/${run.results.length}`
+}
+/** 总耗时只统计实际执行的时间，不含中止和等待。 */
+export function runActiveDuration(run: EvalRun, now = Date.now()) {
+  const end = run.awaitingContinueAt ?? run.ended ?? (runPhase(run) === "active" ? now : undefined)
+  return end === undefined ? undefined : Math.max(0, end - run.started - (run.pausedDuration || 0))
+}
 export const finishedCaseCount = (run: EvalRun) => run.results.filter(c => !c.judging && !["pending", "running"].includes(c.status)).length
 
 /** 查询中的请求不跨页面存活；旧版无点数值快照的查询时间也不能冒充可信快照。 */
@@ -330,7 +408,7 @@ export function failedRunResults(run: EvalRun) {
 }
 /** 重跑未通过的终态用例；修复仍使用 failedRunResults。 */
 export function unsuccessfulRunResults(run: EvalRun) {
-  return run.results.filter(c => { if (["pending","running"].includes(c.status) || c.judging) return false; const q = qualityOf(c); return q.total == null || q.total < 60 || q.state === "环境阻塞" })
+  return run.results.filter(c => ["fail", "error", "skipped"].includes(caseConclusion(c).kind))
 }
 /** 历史结果保留了输入字段；旧记录可查看，但不虚构版本编号。 */
 export function runCases(run: EvalRun): EvalCase[] {
@@ -352,7 +430,7 @@ export function latestConversationRun(runs: EvalRun[], conversationId?: string) 
   return conversationId ? runs.find(run => run.conversationId === conversationId) : undefined
 }
 export function startRun(key: string, name: string, cases: EvalCase[], environment: EvalEnvironment = currentEvaluationEnvironment, models?: EvalRunModels, sourceRunId?: string, conversationId?: string, scheduling?: { batchId: string; concurrency: number; offsets: number[]; parameters?: EvaluationParameters }) {
-  if (evaluationObjectUnavailable(key) || environment !== "sandbox" || !cases.length || useEvaluation.getState().runs[key]?.some(r => isActiveRun(r) && (!scheduling || r.batchId !== scheduling.batchId))) return undefined
+  if (evaluationObjectUnavailable(key) || environment !== "sandbox" || !cases.length || useEvaluation.getState().runs[key]?.some(r => occupiesSlot(r) && (!scheduling || r.batchId !== scheduling.batchId))) return undefined
   if (models && [models.execution, models.judging].some(model => !model?.id?.trim() || !model.name?.trim() || !model.provider?.trim())) return undefined
   const registry = { ...useEvaluation.getState().caseCodes?.[key] }
   cases = assignCaseCodes(cases, registry)
@@ -405,7 +483,7 @@ export function startRun(key: string, name: string, cases: EvalCase[], environme
 }
 /** 多模型分别成报告，批次共享 1–5 个执行槽位；原型按示例时长排队。 */
 export function startRunBatch(key: string, name: string, cases: EvalCase[], environment: EvalEnvironment, models: EvalRunModels[], concurrency = 1, sourceRunId?: string, conversationId?: string, parameters?: EvaluationParameters) {
-  if (!models.length || !Number.isInteger(concurrency) || concurrency < 1 || concurrency > 5 || useEvaluation.getState().runs[key]?.some(isActiveRun)) return undefined
+  if (!models.length || !Number.isInteger(concurrency) || concurrency < 1 || concurrency > 5 || useEvaluation.getState().runs[key]?.some(occupiesSlot)) return undefined
   const before = useEvaluation.getState()
   const batchId = crypto.randomUUID()
   const lanes = Array<number>(concurrency).fill(0)
@@ -447,8 +525,66 @@ export function recoverReviewQuality(key:string, id:string) {
 export function simulateAwaitingContinue(key: string, id: string) {
   useEvaluation.setState(s=>({runs:{...s.runs,[key]:(s.runs[key] || []).map(r=>r.id===id && ["running","judging"].includes(r.status) && !r.awaitingContinueAt ? {...r,awaitingContinueAt:Date.now()} : r)}}))
 }
-export function continueRun(key: string, id: string) {
-  useEvaluation.setState(s=>({runs:{...s.runs,[key]:(s.runs[key] || []).map(r=>r.id===id && r.awaitingContinueAt && !r.stopRequestedAt ? {...r,pausedDuration:(r.pausedDuration || 0)+Date.now()-r.awaitingContinueAt,awaitingContinueAt:undefined} : r)}}))
+function resetForContinue(result: EvalResult): EvalResult {
+  const previous = liveResultPoints(result)
+  const interrupted = result.status === "cancelled"
+  return {
+    ...result, status: "pending", judging: false, frozen: false, quality: undefined, verdict: undefined, execution: undefined,
+    checkResults: undefined, response: "", evidence: "", tool: "", responseRecorded: false, timing: result.timing ? {} : undefined,
+    pointsSnapshot: undefined, pointsStatus: undefined, pointsValueComplete: undefined, overallJudgingPoints: undefined,
+    interruptedRetries: (result.interruptedRetries || 0) + (interrupted ? 1 : 0),
+    carriedPoints: { execution: (result.carriedPoints?.execution || 0) + previous.execution, judging: (result.carriedPoints?.judging || 0) + previous.judging },
+    roundResults: result.roundResults?.map(turn => ({ ...turn, status: "pending", checkResults: undefined, response: "", evidence: "", clarification: "",
+      tool: undefined, toolResult: undefined, issue: undefined, responseRecorded: false, points: undefined, pointsSnapshot: undefined, pointsStatus: undefined })),
+  }
+}
+function liveResultPoints(result: EvalResult) {
+  const rounds = result.roundResults || []
+  return { execution: rounds.reduce((n, t) => n + (t.points?.execution ?? 0), 0), judging: (result.overallJudgingPoints ?? 0) + rounds.reduce((n, t) => n + (t.points?.judging ?? 0), 0) }
+}
+/** 只重新评分：沿用已有执行证据，重新判定并评分，不重新执行。 */
+function rescoreResult(result: EvalResult, run: EvalRun): EvalResult {
+  const fixed: EvalResult = { ...result, demoQualityFailure: false, demoJudgingFailure: undefined }
+  const rounds = fixed.roundResults?.map((turn, index) => turn.checkResults ? { ...turn, checkResults: evaluateChecks(checksOf(turn, index && turn.inherit ? fixed.roundResults?.[0].expected : undefined), fixed, Date.now(), fixed.demoEvidence?.turns[index], false, !!run.hardRuleStop) } : turn)
+  const last = Math.max(0, (rounds?.length || 1) - 1)
+  const checkResults = fixed.checks?.length ? evaluateChecks(fixed.checks, fixed, Date.now(), fixed.demoEvidence?.turns[last], true, !!run.hardRuleStop) : fixed.checkResults
+  const next: EvalResult = { ...fixed, roundResults: rounds, checkResults, verdict: aggregateChecks([...(checkResults || []), ...(rounds || []).flatMap(t => t.checkResults || [])]),
+    judging: false, rescoreAt: undefined, rescored: true, quality: undefined }
+  return { ...next, quality: qualityOf(next) }
+}
+/**
+ * 继续评测：在原报告内补完没有结论的用例。
+ * 通过、未通过不变；评分失败只重新评分；执行中断、环境问题、未执行从第 1 轮重新执行。
+ * 执行状态未确认时先核实（原型直接确认已停止），再按上述规则继续。
+ */
+export function continueRun(key: string, id: string): string | undefined {
+  const before = (useEvaluation.getState().runs[key] || []).find(r => r.id === id)
+  if (!before || runPhase(before) !== "aborted") return "评测不处于已中止状态，无法继续。"
+  if ((useEvaluation.getState().runs[key] || []).some(r => r.id !== id && occupiesSlot(r))) return "当前有评测正在进行，结束后才能继续。"
+  if (isActiveRun(before)) {
+    const interruptedAt = before.awaitingContinueAt
+    cancelRun(key, id)
+    if (interruptedAt) useEvaluation.setState(s => ({ runs: { ...s.runs, [key]: s.runs[key].map(r => r.id === id ? { ...r, ended: interruptedAt, awaitingContinueAt: undefined } : r) } }))
+  }
+  const run = useEvaluation.getState().runs[key].find(r => r.id === id)!
+  const now = Date.now()
+  const pausedDuration = (run.pausedDuration || 0) + Math.max(0, now - (run.ended ?? now))
+  const elapsed = now - run.started - pausedDuration
+  let cursor = elapsed
+  const offsets = [...(run.caseStartOffsets ?? [])]
+  const results = run.results.map((result, index): EvalResult => {
+    const conclusion = caseConclusion(result)
+    if (conclusion.kind === "pass" || conclusion.kind === "fail") return { ...result, frozen: true }
+    if (conclusion.reason === "评分失败") return { ...result, frozen: true, judging: true, rescoreAt: now + 1500 }
+    offsets[index] = cursor
+    cursor += turnsOf(result).length * 2400 + 200
+    return resetForContinue(result)
+  })
+  useEvaluation.setState(s => ({ runs: { ...s.runs, [key]: s.runs[key].map(r => r.id === id ? {
+    ...r, status: "running", ended: undefined, pausedDuration, resumedElapsed: elapsed, caseStartOffsets: offsets, results,
+    stopRequestedAt: undefined, stopReason: undefined, demoStopUnconfirmed: undefined, pointsQuery: undefined,
+  } : r) } }))
+  return undefined
 }
 /** 请求停止与执行器确认分开；本地模拟器在下一次推进时确认。 */
 export function requestCancelRun(key: string, id: string, demoStopUnconfirmed = false) {
@@ -506,8 +642,12 @@ export function advanceRuns() {
         if (run.awaitingContinueAt || run.status !== "running" && run.status !== "judging") return run
         const elapsed = Date.now() - run.started - (run.pausedDuration || 0)
         let offset = 0
-        let completedAt = run.started
+        let completedAt = run.started + (run.resumedElapsed || 0)
         const results = run.results.map((item, itemIndex): EvalResult => {
+          if (item.frozen) {
+            if (item.rescoreAt && Date.now() >= item.rescoreAt) { changed = true; return rescoreResult(item, run) }
+            return item
+          }
           const rounds = item.roundResults
           const count = rounds?.length || 1
           const beginning = run.caseStartOffsets?.[itemIndex] ?? offset
@@ -608,7 +748,7 @@ export function advanceRuns() {
           ...run,
           results,
           status: nextStatus,
-          ended: done ? completedAt : undefined,
+          ended: done ? completedAt + (run.pausedDuration || 0) : undefined,
         }
       }),
     ]),
