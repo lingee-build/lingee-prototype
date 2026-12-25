@@ -334,7 +334,10 @@ export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType; 
         showToast({
           variant: "success",
           title: t("proto.releaseBackup.download.success"),
-          description: t("proto.releaseBackup.download.completed", { name, count: associationCount, directory: directory.name }),
+          // 没有关联产物时不说「0 个关联产物」，只报主产物与目录
+          description: associationCount > 0
+            ? t("proto.releaseBackup.download.completed", { name, count: associationCount, directory: directory.name })
+            : t("proto.releaseBackup.download.completedAlone", { name, directory: directory.name }),
         })
       }, 250)
       timeouts.current.add(timeout)

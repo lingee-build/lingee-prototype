@@ -14,8 +14,6 @@ import { agentService, mcpAppService, sessionService, skillService } from "@/ser
 import { resolveBundle, useBundles } from "@/features/agent-bundle-submit/bundle"
 import { useSync } from "@/stores/sync"
 import { useEditSession } from "@/features/dev-page/use-edit-session"
-import { AgentSubmitPathDialog } from "@/features/agent-install/AgentSubmitPathDialog"
-import { InstallAgentToWorkDialog } from "@/features/agent-install/InstallAgentToWorkDialog"
 
 export type AgentBusy = "localTest" | "test" | "submit" | "withdraw"
 
@@ -93,10 +91,13 @@ export function useAgentActions(onChanged: () => void) {
       ))
     },
 
-    /** 提交：先选路径（参考技能提交）。企业分发走原 Console 审核流程；个人自用检测通过后直接进个人 Work */
+    /**
+     * 提交：线上「提交上架审核」确认框（下个版本要发布的形态）。
+     * 确认后仍走企业分发的整单提交，把引用的技能 / 业务组件一并交给 Console 审核。
+     */
     submit(agent: Agent) {
       if (useBundles.getState().submitting.includes(agent.id)) return void showToast({ variant: "default", title: `「${agent.name}」正在后台提交`, description: "完成后可刷新列表查看状态" })
-      // 智能体自身没改，但下级（技能 / 业务组件）有更新时，也允许提交企业分发
+      // 智能体自身没改，但下级（技能 / 业务组件）有更新时，也允许提交
       void Promise.all([skillService.list(), mcpAppService.list()]).then(([skills, apps]) => {
         const depsChanged = resolveBundle(agent, skills, apps).some((x) => x.kind !== "agent" && x.role === "submit" && x.changed)
         // 整单审核中：原提交人可以再次整单提交，覆盖原审核单；其他人不能
@@ -104,19 +105,21 @@ export function useAgentActions(onChanged: () => void) {
         const reason = agent.backendStatus === "submitted"
           ? pending?.submitter === currentDisplayName() ? undefined : t("proto.agentActions.blockReviewing")
           : canSubmit(agent) || depsChanged ? undefined : t("proto.agentActions.blockNoChanges")
+        if (reason) return void showToast({ variant: "error", title: reason })
         dialog.show(() => (
-          <AgentSubmitPathDialog
-            agent={agent}
-            enterpriseDisabledReason={reason}
-          precheck={async (route) => {
-            if (route !== "enterprise") return true
-            // 下级已随其他智能体提交、仍在审核中：直接报错，不打开向导
-            const [skills, apps] = await Promise.all([skillService.list(), mcpAppService.list()])
-            const taken = resolveBundle(agent, skills, apps).find((x) => x.owner)
-            if (taken) showToast({ variant: "error", title: taken.note })
-            return !taken
-          }}
-            onConfirm={(route) => (route === "personal" ? dialog.show(() => <InstallAgentToWorkDialog agent={agent} />, undefined, { closeOnOverlayClick: false }) : actions.submitEnterprise(agent))}
+          <ConfirmDialog
+            variant="primary"
+            title={t("kcode.agentDev.submit.confirmTitle")}
+            description={`${t("kcode.agentDev.submit.confirmContent")}\n${t("proto.releaseBackup.hint.agentReview")}`}
+            cancelText={t("kcode.agentDev.delete.cancel")}
+            confirmText={t("kcode.agentDev.submit.confirmBtn")}
+            onConfirm={async () => {
+              // 下级已随其他智能体提交、仍在审核中：直接报错，不打开向导
+              const [skills, apps] = await Promise.all([skillService.list(), mcpAppService.list()])
+              const taken = resolveBundle(agent, skills, apps).find((x) => x.owner)
+              if (taken) return void showToast({ variant: "error", title: taken.note })
+              actions.submitEnterprise(agent)
+            }}
           />
         ))
       })

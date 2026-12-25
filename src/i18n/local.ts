@@ -687,6 +687,8 @@ export const localZh: Record<string, string> = {
   "proto.releaseBackup.hint.devTeam": "发布成功后，系统将备份此开发智能体团队，可在工具栏的“备份恢复”中查看并下载。",
   "proto.releaseBackup.hint.devTeam.published": "此开发智能体团队已备份，可在工具栏的“备份恢复”中查看并下载。",
   "proto.releaseBackup.hint.mcpApp": "审核通过后将自动备份，可在“备份恢复”中找回。",
+  // 业务智能体「提交上架审核」确认框里的备份说明，接在原确认文案之后
+  "proto.releaseBackup.hint.agentReview": "审核通过后将备份到“备份恢复”。",
   "proto.releaseBackup.type.skill": "技能",
   "proto.releaseBackup.type.agent": "智能体",
   "proto.releaseBackup.type.mcpApp": "业务组件",
@@ -719,6 +721,7 @@ export const localZh: Record<string, string> = {
   "proto.releaseBackup.download.ing": "下载中…",
   "proto.releaseBackup.download.success": "下载完成",
   "proto.releaseBackup.download.completed": "已将「{{name}}」及 {{count}} 个关联产物下载至目录“{{directory}}”。",
+  "proto.releaseBackup.download.completedAlone": "已将「{{name}}」下载至目录“{{directory}}”。",
   "proto.releaseBackup.download.unsupported": "当前浏览器无法打开系统文件弹窗，请使用 Chrome 或 Edge",
   "proto.releaseBackup.download.failed": "系统文件弹窗未能完成，请重试",
   // —— 会话方式发起技能 / 业务组件动作（PRD US-2026-094680）：选目录、同名覆盖、旧产物提醒、上传前校验 ——
@@ -1494,6 +1497,7 @@ export const localEn: Record<string, string> = {
   "proto.releaseBackup.hint.devTeam": "After publication, this development agent team will be backed up. View and download it via Backup & restore in the toolbar.",
   "proto.releaseBackup.hint.devTeam.published": "This development agent team has been backed up. View and download it via Backup & restore in the toolbar.",
   "proto.releaseBackup.hint.mcpApp": "Once approved, this business component will be backed up to Backup & restore.",
+  "proto.releaseBackup.hint.agentReview": "Once approved, it will be backed up to Backup & restore.",
   "proto.releaseBackup.type.skill": "Skill",
   "proto.releaseBackup.type.agent": "Agent",
   "proto.releaseBackup.type.mcpApp": "Business component",
@@ -1526,6 +1530,7 @@ export const localEn: Record<string, string> = {
   "proto.releaseBackup.download.ing": "Downloading…",
   "proto.releaseBackup.download.success": "Download complete",
   "proto.releaseBackup.download.completed": "Downloaded {{name}} and {{count}} associated artifacts to directory {{directory}}.",
+  "proto.releaseBackup.download.completedAlone": "Downloaded {{name}} to directory {{directory}}.",
   "proto.releaseBackup.download.unsupported": "This browser cannot open the system file dialog. Use Chrome or Edge",
   "proto.releaseBackup.download.failed": "The system file dialog could not be completed. Try again",
   "kcode.mcpApp.action.submitSuccess": "Uploaded successfully. Once approved, it will be backed up to Backup & restore.",
