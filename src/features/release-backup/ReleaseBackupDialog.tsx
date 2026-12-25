@@ -102,10 +102,8 @@ function BackupArtifactAvatar(props: { type: ReleaseArtifactType; name: string; 
 function AssociationStatusBadge(props: { association: BackupAssociation; agentPurpose: ReleaseAgentPurpose }) {
   const t = useT()
   const downloadable = isAssociationDownloadable(props.association, props.agentPurpose)
-  const business = props.agentPurpose === "business"
-  const hint = business
-    ? t(downloadable ? "proto.releaseBackup.association.localHint" : "proto.releaseBackup.association.remoteHint")
-    : t(downloadable ? "proto.releaseBackup.association.backedHint" : "proto.releaseBackup.association.unbackedHint")
+  // 提示与徽标同口径（已备份 / 未备份），三类产物共用一套，不再按业务 / 开发分叉
+  const hint = t(downloadable ? "proto.releaseBackup.association.backedHint" : "proto.releaseBackup.association.unbackedHint")
   const label = t(downloadable ? "proto.releaseBackup.status.backed" : "proto.releaseBackup.status.unbacked")
   return (
     <Tooltip value={hint} placement="top" gutter={4} contentStyle={{ zIndex: 1200 }}>
