@@ -24,8 +24,9 @@ export const useDialogStore = create<DialogState>((set, get) => ({
   show: (render, onClose, options) =>
     set({ active: { id: Math.random().toString(36).slice(2), render, onClose, ...options } }),
   close: () => {
-    get().active?.onClose?.()
+    const onClose = get().active?.onClose
     set({ active: undefined })
+    onClose?.()
   },
 }))
 

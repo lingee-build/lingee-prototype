@@ -1,5 +1,6 @@
 import { UpgradeCard } from "@/features/artifact-upgrade/UpgradeGate"
 import { BrandButton, CapsuleTag, Empty, Tile, useDialog } from "@/ui"
+import { StandardTag } from "@/features/agent-extension/standard"
 import { useT } from "@/i18n"
 import type { McpApp } from "@/mock/fixtures/dev"
 import { mcpAppService } from "@/services"
@@ -89,6 +90,7 @@ export function McpAppDevPage() {
               subname={
                 <>
                   <CapsuleTag>{runModeLabel(app, t)}</CapsuleTag>
+                  <StandardTag origin={app.origin} />
                   {sameName.has(app.appCode) && <span className="truncate text-[12px] leading-[16px] text-text-weak">{app.appCode}</span>}
                 </>
               }

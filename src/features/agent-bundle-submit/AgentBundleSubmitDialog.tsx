@@ -112,6 +112,7 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
       members: toSubmit.filter((x) => x.kind !== "agent").map(({ key, kind, id, name, version }) => ({ key, kind, id, name, version })),
       pendingRefs: [],
       status: "pending",
+      origin: agent.origin,
       history: [{ at: new Date().toISOString(), text: t("proto.agentBundle.historySubmitted", { who: currentDisplayName(), count: toSubmit.length - 1 }) }],
     })
     useBundles.getState().setSubmitting(agent.id, false)
@@ -175,6 +176,8 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
         <Icon name="cube" size="small" className="size-4" />
       </span>
     )
+  /** 随标品下载的技能：发布范围固定为仅智能体可见 */
+  const fromStandard = (item: BundleItem) => !!data.data?.skills.find((x) => x.id === item.id)?.origin
   const kindTag = (item: BundleItem) => (
     <span className="shrink-0 rounded-[4px] border border-[#E4E6EC] px-1 text-[10px] leading-4 text-[#80848F]">{t(KIND_LABEL[item.kind])}</span>
   )
@@ -264,6 +267,7 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
         <span className="flex min-w-0 items-center gap-1.5">
           <span className={cx("truncate text-text-strong", depth === 0 ? "text-[14px] font-medium" : "text-[13px]")}>{item.name}</span>
           {kindTag(item)}
+          {item.kind === "skill" && fromStandard(item) && <span className="shrink-0 rounded-[4px] bg-[rgba(73,93,255,0.08)] px-1 text-[10px] leading-4 text-[#495DFF]" data-testid="scope-agent-only">{t("proto.agentExtension.submit.scope")}</span>}
           {children.length > 0 && (
             <button type="button" aria-label={open ? t("proto.agentBundle.collapse") : t("proto.agentBundle.expand")} onClick={() => setCollapsed((c) => ({ ...c, [item.key]: open }))} className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded border-none bg-transparent p-0 hover:bg-[var(--surface-base)]">
               <Icon name="chevron-down" size="small" className="size-3 text-[#A0A4AE] transition-transform" style={{ transform: open ? "rotate(180deg)" : "none" }} />
@@ -317,11 +321,13 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
 
           {phase === "confirm" && data.data && (
             <div className="flex flex-col gap-3">
+              {agent.origin && <div className="rounded-[10px] bg-[rgba(73,93,255,0.06)] px-3 py-2 text-[12px] leading-[18px] text-text-base" data-testid="standard-bundle-notice">{t("proto.agentExtension.submit.notice")}</div>}
               {blocked.length > 0 && <span className="text-[12px] text-[#D93036]">{t("proto.agentBundle.blockedCount", { count: blocked.length })}</span>}
               <div className="max-h-[360px] overflow-y-auto rounded-[12px] border border-[var(--border-weak-base)] p-2">
                 {root && renderNode(root, [], true)}
               </div>
               <span className="text-[12px] text-text-weak">{t("proto.agentBundle.confirmNoteNew")}</span>
+              {agent.origin && <span className="text-[12px] text-text-weak">{t("proto.agentExtension.submit.scopeNote")}</span>}
             </div>
           )}
 

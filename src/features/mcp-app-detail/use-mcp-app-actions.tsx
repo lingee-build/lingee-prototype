@@ -6,6 +6,7 @@ import { showToast } from "@/ui"
 import { useT } from "@/i18n"
 import type { McpApp } from "@/mock/fixtures/dev"
 import { mcpAppService } from "@/services"
+import { useStandardGuard } from "@/features/agent-extension/standard"
 import { useEditSession } from "@/features/dev-page/use-edit-session"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { devStore } from "@/mock/dev-store"
@@ -22,6 +23,7 @@ export function useMcpAppActions(onChanged: () => void) {
   const startSession = useStartSession()
   const editSession = useEditSession()
   const [busy, setBusy] = useState<McpAppBusy>()
+  const standardGuard = useStandardGuard()
 
   const run = async (kind: McpAppBusy, task: () => Promise<unknown>) => {
     if (busy) return
@@ -103,6 +105,7 @@ export function useMcpAppActions(onChanged: () => void) {
     test: (app: McpApp) => { if (!guardArtifactConfig("mcpapp", app.appCode)) return actions.test(app) },
     localTest: actions.localTest,
     sandboxTest: (app: McpApp) => { if (!guardArtifactConfig("mcpapp", app.appCode)) return actions.test(app) },
-    submit: (app: McpApp) => { if (!guardArtifactConfig("mcpapp", app.appCode)) return actions.submit(app) },
+    // 随标品下载的业务组件只能随所属智能体整包提交
+    submit: (app: McpApp) => { if (app.origin) return void standardGuard.item({ origin: app.origin, name: app.appName }, "submit"); if (!guardArtifactConfig("mcpapp", app.appCode)) return actions.submit(app) },
   }
 }

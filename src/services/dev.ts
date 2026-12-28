@@ -5,6 +5,9 @@ import type { Agent, AgentChangeRecord, McpApp, Skill } from "@/mock/fixtures/de
 import { knowledgeDocs, knowledgeTree } from "@/mock/fixtures/knowledge"
 import { latency } from "@/mock/latency"
 import { useDevAgents } from "@/stores/dev-agents"
+import { tSync } from "@/i18n"
+import { STANDARD_AGENT_SOURCES, renamedComponentCode, renamedSkillCode, suffixOf } from "@/mock/fixtures/agent-extension"
+import { mcpAppInfo } from "@/mock/fixtures/dev"
 
 /** 三个开发页的数据服务（mock）。增删改都落在内存里，刷新页面恢复初始数据 */
 export const skillService = {
@@ -29,6 +32,9 @@ export const agentService = {
     const { deleteObjectEvaluations } = await import("./evaluation-deletion")
     await deleteObjectEvaluations([`agent:${id}`])
     store.agents = store.agents.filter((x) => x.id !== id)
+    // 标品下载的智能体：随包下载的技能与业务组件只属于它，一并删除
+    store.skills = store.skills.filter((x) => x.origin?.agentId !== id)
+    store.mcpApps = store.mcpApps.filter((x) => x.origin?.agentId !== id)
     return latency(true)
   },
   patch(id: string, patch: Partial<Agent>) {
@@ -52,6 +58,78 @@ export const agentService = {
     const id = `agent-${crypto.randomUUID()}`
     const summary = `基于已添加的智能体（编码：${sourceId}）进行个性化定制，转为自主维护的开发智能体（编码：${id}）。`
     return this.create({ ...structuredClone(input), id, changelog: { pending: [{ createdAt: new Date().toISOString(), operator: currentDisplayName(), summary }], versions: [] } })
+  },
+  /**
+   * 下载标品智能体到本机：智能体、技能、业务组件都写成普通本机资产（各自列表里能看到），
+   * 编码按用户填写的智能体编码统一改名，成为租户自己的新资源；每项都记下标品血缘。
+   */
+  downloadStandard(input: { sourceId: string; projectId: string; code: string; name: string }) {
+    const source = STANDARD_AGENT_SOURCES.find((item) => item.id === input.sourceId)
+    if (!source) return latency(undefined, 200)
+    const now = new Date().toISOString()
+    const suffix = suffixOf(source.id, input.code)
+    const origin = (sourceCode: string) => ({ standardId: source.id, standardName: source.name, version: source.version, sourceCode, agentId: input.code })
+    const apps: McpApp[] = source.components.map((c) => {
+      const appCode = renamedComponentCode(c.code, suffix)
+      return {
+        appCode,
+        appName: c.name,
+        appDescription: c.desc,
+        projectId: input.projectId,
+        mcpStatus: "",
+        buildStatus: "success",
+        tested: true,
+        packageKind: "source",
+        version: "1.0.0",
+        artifacts: [{ version: "1.0.0", createdAt: now, changeDesc: tSync("proto.agentExtension.record.component", { name: source.name, version: source.version }) }],
+        info: mcpAppInfo(appCode, c.name, c.desc, { domain: "fin" }),
+        origin: origin(c.code),
+      }
+    })
+    const skills: Skill[] = source.skills.map((x) => ({
+      id: `sk_${renamedSkillCode(x.code, suffix)}`,
+      name: renamedSkillCode(x.code, suffix),
+      displayName: x.name,
+      desc: x.desc,
+      category: x.category,
+      projectId: input.projectId,
+      personalInstalled: false,
+      enterpriseStatus: "saved",
+      inspect: "pass",
+      location: `skills/${renamedSkillCode(x.code, suffix)}`,
+      ...(x.componentRef ? { componentRef: renamedComponentCode(x.componentRef, suffix) } : {}),
+      origin: origin(x.code),
+    }))
+    store.mcpApps = [...apps, ...store.mcpApps]
+    store.skills = [...skills, ...store.skills]
+    const agent: Agent = {
+      id: input.code,
+      projectId: input.projectId,
+      name: input.name,
+      desc: source.description,
+      avatar: source.avatar,
+      status: "saved",
+      domain: source.domain,
+      createdAt: now,
+      role: source.role,
+      allowModelSwitch: source.allowModelSwitch,
+      defaultModelLevel: source.defaultModelLevel,
+      skills: [
+        ...skills.map((x) => ({ id: x.name, name: x.displayName, skillName: x.name, desc: x.desc, source: "local" as const, publishStatus: "unpublished" as const })),
+        ...source.builtinSkills.map((x) => ({ id: x.code, name: x.name, skillName: x.code, desc: x.desc, builtin: true })),
+      ],
+      knowledge: [],
+      changelog: { pending: [{ createdAt: now, operator: currentDisplayName(), summary: tSync("proto.agentExtension.record.agent", { name: source.name, version: source.version }) }], versions: [] },
+      purpose: "business",
+      origin: origin(source.id),
+      connectorType: source.connectorType,
+    }
+    store.agents = [agent, ...store.agents]
+    return latency(agent, 300)
+  },
+  /** 与智能体一起从标品下载的技能和业务组件（删除智能体时一并删除） */
+  packageOf(agentId: string) {
+    return { skills: store.skills.filter((x) => x.origin?.agentId === agentId), apps: store.mcpApps.filter((x) => x.origin?.agentId === agentId) }
   },
   /** 保存配置面板的改动：本地标成「已编辑未提交」，并把改动摘要记进待发布列表 */
   save(id: string, patch: Partial<Agent>, changes: string[]) {

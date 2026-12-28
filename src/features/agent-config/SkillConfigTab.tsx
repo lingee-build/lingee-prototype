@@ -48,7 +48,7 @@ export function SkillTags(props: { source?: AgentSkill["source"]; status?: Agent
 /** 技能数量超过该值时提示合并同类技能 */
 const SKILL_WARN_LIMIT = 15
 /** 「技能」页签：已挂的技能列表，悬停出现移除按钮；「添加」打开技能选择弹窗 */
-export function SkillConfigTab(props: TabProps & { projectId: string }) {
+export function SkillConfigTab(props: TabProps & { projectId: string; agentId?: string }) {
   const t = useT()
   const dialog = useDialog()
   const { form, set, readonly } = props
@@ -80,7 +80,7 @@ export function SkillConfigTab(props: TabProps & { projectId: string }) {
             size="normal"
             icon="plus-16"
             iconSize="small"
-            onClick={() => dialog.show(() => <AddSkillDialog projectId={props.projectId} selected={form.skills} onConfirm={(skills) => set({ skills })} />)}
+            onClick={() => dialog.show(() => <AddSkillDialog projectId={props.projectId} agentId={props.agentId} selected={form.skills} onConfirm={(skills) => set({ skills })} />)}
           >
             {t("kcode.agentConfig.skills.addBtn")}
           </BrandButton>

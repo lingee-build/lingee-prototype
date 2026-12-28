@@ -1,5 +1,5 @@
 import { create } from "zustand"
-import type { Agent, McpApp, Skill } from "@/mock/fixtures/dev"
+import type { Agent, McpApp, Skill, StandardOrigin } from "@/mock/fixtures/dev"
 import { skillReadiness } from "@/features/skill-publish-scope/SkillPublishScopeDialog"
 import { tSync } from "@/i18n"
 
@@ -121,6 +121,8 @@ export interface BundleRecord {
   /** 审核时引用的、仍在审核中的下级（审核主体时一并校验） */
   pendingRefs: Array<Pick<BundleItem, "kind" | "id" | "name">>
   status: "pending" | "approved" | "rejected" | "withdrawn"
+  /** 标品二开：来源标品血缘，随整包带给 Console（寻源统计、整包审核用） */
+  origin?: StandardOrigin
   remark?: string
   history: Array<{ at: string; text: string }>
 }

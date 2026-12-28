@@ -17,12 +17,13 @@ const DESC: Record<AgentSubmitRoute, string> = {
  * 提交智能体第 1 步：选择路径（企业分发 / 个人自用）。卡片结构与样式照抄技能的 SkillSubmitPathDialog。
  * 企业分发不可用时（审核中 / 已发布且无修改）置灰并说明原因，个人自用始终可选。
  */
-export function AgentSubmitPathDialog(props: { agent: Agent; enterpriseDisabledReason?: string; onConfirm: (route: AgentSubmitRoute) => void; /** 确认前的校验（耗时）：返回 false 则不继续 */ precheck?: (route: AgentSubmitRoute) => Promise<boolean> }) {
+export function AgentSubmitPathDialog(props: { agent: Agent; enterpriseDisabledReason?: string; /** 个人自用不可用的原因（标品二开的智能体） */ personalDisabledReason?: string; onConfirm: (route: AgentSubmitRoute) => void; /** 确认前的校验（耗时）：返回 false 则不继续 */ precheck?: (route: AgentSubmitRoute) => Promise<boolean> }) {
   const t = useT()
   const dialog = useDialog()
   const disabledEnt = !!props.enterpriseDisabledReason
+  const disabledPer = !!props.personalDisabledReason
   const [checking, setChecking] = useState(false)
-  const [route, setRoute] = useState<AgentSubmitRoute>(disabledEnt ? "personal" : "enterprise")
+  const [route, setRoute] = useState<AgentSubmitRoute>(disabledEnt && !disabledPer ? "personal" : "enterprise")
   const option = (value: AgentSubmitRoute, icon: "building" | "user", iconClass: string, disabled?: boolean) => (
     <button
       type="button"
@@ -39,20 +40,20 @@ export function AgentSubmitPathDialog(props: { agent: Agent; enterpriseDisabledR
         </span>
         <span className="text-[16px] font-medium text-text-strong">{t(LABEL[value])}</span>
       </div>
-      <div className="mt-2 text-[13px] leading-[20px] text-text-weak">{disabled ? props.enterpriseDisabledReason : t(DESC[value])}</div>
+      <div className="mt-2 text-[13px] leading-[20px] text-text-weak">{disabled ? (value === "enterprise" ? props.enterpriseDisabledReason : props.personalDisabledReason) : t(DESC[value])}</div>
     </button>
   )
   return (
     <Dialog title={t("proto.agentInstall.route.title")} fit className="w-[520px] !rounded-[24px] overflow-hidden">
       <div className="space-y-3 px-5 pb-5">
         {option("enterprise", "building", "bg-[rgba(73,93,255,0.08)] text-[#495DFF]", disabledEnt)}
-        {option("personal", "user", "bg-[var(--orange-50)] text-[var(--orange-600)]")}
+        {option("personal", "user", "bg-[var(--orange-50)] text-[var(--orange-600)]", disabledPer)}
         <div className="flex justify-end gap-3 pt-6">
           <BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>{t("kcode.skillSubmit.pathSelect.cancel")}</BrandButton>
           <BrandButton
             variant="primary"
             size="normal"
-            disabled={checking}
+            disabled={checking || (route === "enterprise" ? disabledEnt : disabledPer)}
             onClick={async () => {
               if (props.precheck) {
                 setChecking(true)

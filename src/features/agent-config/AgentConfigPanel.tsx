@@ -150,13 +150,13 @@ export const AgentConfigPanel = forwardRef<AgentConfigHandle, Props>(function Ag
       )}
       {tab === "basic" && (
         <div ref={sections} className="agent-config-sections flex-1 min-h-0 overflow-y-auto pb-5">
-          <BasicInfoTab isDev={isDev} agentId={props.agent.id} form={form} set={set} readonly={readonly} displayAttempt={displayAttempt}
+          <BasicInfoTab isDev={isDev} agentId={props.agent.id} origin={props.agent.origin} connectorType={props.agent.connectorType} form={form} set={set} readonly={readonly} displayAttempt={displayAttempt}
             history={<ChangelogSection changelog={props.agent.changelog} />} />
         </div>
       )}
       {tab === "skills" && (
         <div className="flex-1 min-h-0">
-          <SkillConfigTab form={form} set={set} readonly={readonly} projectId={props.agent.projectId} />
+          <SkillConfigTab form={form} set={set} readonly={readonly} projectId={props.agent.projectId} agentId={props.agent.id} />
         </div>
       )}
       {tab === "knowledge" && (

@@ -20,6 +20,7 @@ export interface DialogProps {
   transition?: boolean
   verticalAlign?: "center" | "top"
   width?: string
+  closeLabel?: string
   onClose?: () => void
   onEscapeKeyDown?: (event: KeyboardEvent) => void
   children?: ReactNode
@@ -76,7 +77,7 @@ export function Dialog(props: DialogProps) {
                   data-slot="dialog-close-button"
                   icon="remove-dialog"
                   variant="ghost"
-                  aria-label="Close"
+                  aria-label={props.closeLabel ?? "Close"}
                   onClick={() => (props.onClose ? props.onClose() : close())}
                 />
               )}

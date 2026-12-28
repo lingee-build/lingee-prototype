@@ -21,7 +21,7 @@ const toRef = (skill: Skill, source: AgentSkill["source"]): AgentSkill => ({
   publishStatus: skill.enterpriseStatus === "submitted" ? "reviewing" : skill.everPublished ? "published" : "unpublished",
 })
 
-export function AddSkillDialog(props: { projectId: string; selected: AgentSkill[]; onConfirm: (skills: AgentSkill[]) => void }) {
+export function AddSkillDialog(props: { projectId: string; agentId?: string; selected: AgentSkill[]; onConfirm: (skills: AgentSkill[]) => void }) {
   const t = useT()
   const dialog = useDialog()
   const [source, setSource] = useState<SkillSourceTab>("local")
@@ -32,7 +32,8 @@ export function AddSkillDialog(props: { projectId: string; selected: AgentSkill[
   const inMall = (skill: Skill) => !!mall.data?.includes(skill.name) && !!skill.everPublished
   const isCandidate = (skill: Skill) => skill.projectId === props.projectId || inMall(skill)
   const available = useMemo<AgentSkill[]>(() => {
-    if (source === "local") return (all.data ?? []).filter((skill) => skill.projectId === props.projectId && !inMall(skill)).map((skill) => toRef(skill, "local"))
+    // 随标品下载的技能只属于它的智能体，不出现在其他智能体的候选里
+    if (source === "local") return (all.data ?? []).filter((skill) => skill.projectId === props.projectId && !inMall(skill) && (!skill.origin || skill.origin.agentId === props.agentId)).map((skill) => toRef(skill, "local"))
     return (all.data ?? []).filter((skill) => inMall(skill)).map((skill) => toRef(skill, "marketplace"))
   }, [all.data, mall.data, props.projectId, source])
   const keyword = query.trim().toLowerCase()

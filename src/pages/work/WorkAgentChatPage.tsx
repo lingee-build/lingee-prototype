@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router"
 import { Empty, Icon, Markdown } from "@/ui"
 import { publicUrl } from "@/lib/public-url"
 import { useAuth } from "@/stores/auth"
-import { ADDED_AGENTS, useWorkAgents, visibleDeveloped } from "@/stores/work-agents"
+import { ADDED_AGENTS, useEnterpriseWork, useWorkAgents, visibleDeveloped } from "@/stores/work-agents"
 import { useT } from "@/i18n"
 
 interface Message {
@@ -39,7 +39,8 @@ export function Component() {
   const id = params.get("id") ?? ""
   const account = useAuth((s) => s.account)
   const developed = useWorkAgents((s) => visibleDeveloped(s.developed, account).find((x) => x.key === id))
-  const added = ADDED_AGENTS.find((x) => x.id === id)
+  const enterprise = useEnterpriseWork((s) => s.items)
+  const added = [...enterprise, ...ADDED_AGENTS].find((x) => x.id === id)
   const agent = developed
     ? { name: developed.name, desc: developed.desc, avatar: developed.avatar, skills: developed.skills.map((s) => s.displayName) }
     : added

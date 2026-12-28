@@ -98,3 +98,11 @@ export const useWorkAgents = create<WorkAgentState>()(
 /** 当前账号可见的「我开发的」 */
 export const visibleDeveloped = (items: DevelopedAgent[], account?: string) =>
   items.filter((x) => x.tenantId === DEMO_TENANT.id && (x.account === "*" || x.account === account))
+/**
+ * 企业后台审核通过并实例化后下发到 Work 的智能体（原型：标品二开整包审核通过时写入）。
+ * 不持久化：Build 侧 mock 数据刷新即重置，这里跟着重置。
+ */
+export const useEnterpriseWork = create<{ items: AddedAgent[]; add: (item: AddedAgent) => void }>((set) => ({
+  items: [],
+  add: (item) => set((s) => ({ items: [item, ...s.items.filter((x) => x.id !== item.id)] })),
+}))

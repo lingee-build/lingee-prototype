@@ -10,6 +10,7 @@ import { AgentChangedAlert, AgentStatusTag } from "./AgentStatusTag"
 import { pickAvatar } from "./form"
 import { CodeTags, DevStatusTag } from "@/features/dev-agent/parts"
 import { useDevAgentActions } from "@/features/dev-agent/actions"
+import { StandardTag } from "@/features/agent-extension/standard"
 
 /**
  * 智能体详情弹窗（只读）。
@@ -55,6 +56,7 @@ export function AgentDetailDialog(props: { agent: Agent; onChanged?: () => void;
                         {agent.name}
                       </span>
                       {isDev ? <DevStatusTag id={agent.id} withVersion /> : <AgentStatusTag agent={agent} />}
+                      <StandardTag origin={agent.origin} />
                     </div>
                     <CodeTags code={agent.id} tags={agent.tags} />
                   </div>

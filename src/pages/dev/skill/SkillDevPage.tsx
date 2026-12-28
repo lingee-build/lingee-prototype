@@ -17,6 +17,7 @@ import { useDuplicatedCodes } from "@/features/dev-page/duplicated-codes"
 import { useEditSession } from "@/features/dev-page/use-edit-session"
 import { useStartFixSessions } from "@/features/dev-page/use-fix-sessions"
 import { fixItemOf } from "@/features/skill-batch/fix-prompt"
+import { useStandardGuard } from "@/features/agent-extension/standard"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { BatchActionBar } from "./BatchActionBar"
 import { SkillCard } from "./SkillCard"
@@ -44,6 +45,7 @@ export function SkillDevPage() {
   const editSession = useEditSession()
   const startFixSessions = useStartFixSessions()
   const [batchMode, setBatchMode] = useState(false)
+  const standardGuard = useStandardGuard()
   const [selected, setSelected] = useState<string[]>([])
   const data = useDevList<Skill>({
     queryKey: "skills",
@@ -89,6 +91,9 @@ export function SkillDevPage() {
       { closeOnOverlayClick: false },
     )
   const openBatch = (config: Pick<BatchDialogProps, "mode" | "route" | "skills" | "skipSelect">) => {
+    // 随标品下载的技能只能随所属智能体整包提交
+    if (config.mode === "submit" && config.skills.length === 1 && config.skills[0].origin) return void standardGuard.item({ origin: config.skills[0].origin, name: config.skills[0].displayName }, config.route === "personal" ? "install" : "submit")
+    if (config.mode === "submit" && standardGuard.batch(config.skills.map((x) => ({ origin: x.origin, name: x.displayName })))) return
     if (config.mode === "submit" && config.skills.some(skill => guardArtifactConfig("skill", skill.id))) return
     const run = () => showBatch(config)
     if (!guardUpgrade(config.skills.map((skill) => skill.id), run)) run()
@@ -104,7 +109,7 @@ export function SkillDevPage() {
     // 导出：与会话发起同一条链（缺失文件检查 → 选目录 → 同名覆盖确认 → 写文件）
     onExport: (skill) => openSkillConfirm(skill, "export"),
     // 安装：与设置页「+ 个人安装」共用弹窗，只是来源已定（关闭行为与线上一致，不做拦截）
-    onInstallPersonal: (skill) => dialog.show(() => <InstallPersonalSkillDialog source={{ kind: "project", skill }} />),
+    onInstallPersonal: (skill) => skill.origin ? void standardGuard.item({ origin: skill.origin, name: skill.displayName }, "install") : dialog.show(() => <InstallPersonalSkillDialog source={{ kind: "project", skill }} />),
     onEdit: (skill) => {
       // 已提交 / 已发布的技能，编辑前需要二次确认
       if (skill.enterpriseStatus === "saved" || skill.enterpriseStatus === "rejected" || skill.enterpriseStatus === "withdrawn") return edit(skill)
@@ -122,6 +127,7 @@ export function SkillDevPage() {
     onCloudTest: (skill) => showToast({ variant: "success", title: `${skill.displayName}：${t("kcode.skillPreview.action.test")}` }),
     onCheck: (skill) => openBatch({ mode: "check", skills: [skill], skipSelect: true }),
     onSubmit: (skill) => {
+      if (skill.origin) return void standardGuard.item({ origin: skill.origin, name: skill.displayName }, "submit")
       // 随智能体审核中：原提交人可以单独再次提交，覆盖审核中的这一项；其他人不能
       const bundle = pendingBundleOf(`skill:${skill.name}`)
       if (bundle && bundle.submitter !== currentDisplayName()) return void showToast({ variant: "error", title: t("proto.settingsUi.skillDev.errorInBundleSubmit", { name: skill.displayName, agent: bundle.agentName }) })

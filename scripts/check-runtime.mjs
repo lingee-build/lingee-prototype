@@ -7,9 +7,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const assetLoaders = { '.svg': 'dataurl', '.png': 'dataurl' }
+globalThis.__runtimeViteGlob = () => ({})
+const viteDefine = { 'import.meta.env.DEV': 'false', 'import.meta.env.PROD': 'true', 'import.meta.env.BASE_URL': '"/"', 'import.meta.glob': 'globalThis.__runtimeViteGlob' }
 const temporary = await mkdtemp(path.join(tmpdir(), 'build-runtime-check-'))
 // 评测模块依赖浏览器存储和轮询；为 Node 回归提供独立存储，并在结束后清理轮询。
 const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+const previousLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
+Object.defineProperty(globalThis, 'location', { configurable: true, value: { search: '' } })
 const storage = new Map()
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   getItem: key => storage.get(key) ?? null,
@@ -24,7 +29,7 @@ globalThis.setInterval = (...args) => {
   return timer
 }
 try {
-  await build({ entryPoints: [path.join(root,'src/pages/session/timeline/process-groups.ts'),path.join(root,'src/mock/scenarios/procurement-create.ts'),path.join(root,'src/mock/latency.ts'),path.join(root,'src/services/procurement.ts')], bundle:true, platform:'node', format:'esm', outdir:temporary, entryNames:'[name]', outExtension:{'.js':'.mjs'}, alias:{'@':path.join(root,'src')}, logLevel:'silent' })
+  await build({ entryPoints: [path.join(root,'src/pages/session/timeline/process-groups.ts'),path.join(root,'src/mock/scenarios/procurement-create.ts'),path.join(root,'src/mock/latency.ts'),path.join(root,'src/services/procurement.ts')], bundle:true, platform:'node', format:'esm', outdir:temporary, entryNames:'[name]', outExtension:{'.js':'.mjs'}, alias:{'@':path.join(root,'src')}, loader:assetLoaders, define:viteDefine, logLevel:'silent' })
   const {stageParts,contextRuns,splitFinalParts} = await import(pathToFileURL(path.join(temporary,'process-groups.mjs')))
   const text=id=>({id,type:'text',text:id})
   const tool=(id,kind='read')=>({id,type:'tool',tool:kind,title:id,state:'completed'})
@@ -120,7 +125,7 @@ try {
     assert.match(procurementTestScenario(card.config.id).steps.at(-1).text,new RegExp(count+' 项异常价格'))
   }
   // Exercise the real stream with accelerated timers; the emitted content still uses production pacing values.
-  await build({stdin:{contents:'export {runAssistantStream,resumeStream,abortStream} from "./src/mock/stream-engine"; export {db} from "./src/mock/db"; export {procurementArtifacts} from "./src/mock/procurement-artifacts"',resolveDir:root},bundle:true,platform:'node',format:'esm',outfile:path.join(temporary,'stream.mjs'),alias:{'@':path.join(root,'src')},logLevel:'silent'})
+  await build({stdin:{contents:'export {runAssistantStream,resumeStream,abortStream} from "./src/mock/stream-engine"; export {db} from "./src/mock/db"; export {procurementArtifacts} from "./src/mock/procurement-artifacts"',resolveDir:root},bundle:true,platform:'node',format:'esm',outfile:path.join(temporary,'stream.mjs'),alias:{'@':path.join(root,'src')},loader:assetLoaders, define:viteDefine,logLevel:'silent'})
   const engine = await import(pathToFileURL(path.join(temporary,'stream.mjs')))
   const realTimer = globalThis.setTimeout
   const realClear = globalThis.clearTimeout
@@ -185,5 +190,7 @@ try {
   globalThis.setInterval = realInterval
   if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage)
   else delete globalThis.localStorage
+  if (previousLocation) Object.defineProperty(globalThis, 'location', previousLocation)
+  else delete globalThis.location
   await rm(temporary,{recursive:true,force:true})
 }

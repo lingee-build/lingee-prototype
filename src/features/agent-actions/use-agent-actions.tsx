@@ -108,6 +108,7 @@ export function useAgentActions(onChanged: () => void) {
           <AgentSubmitPathDialog
             agent={agent}
             enterpriseDisabledReason={reason}
+            personalDisabledReason={agent.origin ? t("proto.agentExtension.submit.personalDisabled") : undefined}
           precheck={async (route) => {
             if (route !== "enterprise") return true
             // 下级已随其他智能体提交、仍在审核中：直接报错，不打开向导
@@ -155,11 +156,13 @@ export function useAgentActions(onChanged: () => void) {
       // 本地改过但云端还有记录时，删除提示前先说明云端状态
       const tip = agent.isChanged && agent.backendStatus ? t(`kcode.agentDev.changedTip.${agent.backendStatus}`) : ""
       const reason = tip && agent.backendStatus === "rejected" && agent.rejectionRemark ? t("ui.tile.rejectionReason", { reason: agent.rejectionRemark }) : ""
+      const pkg = agentService.packageOf(agent.id)
+      const packageNote = agent.origin && (pkg.skills.length || pkg.apps.length) ? `${t("proto.agentExtension.delete.package", { skills: pkg.skills.length, components: pkg.apps.length })}\n` : ""
       dialog.show(() => (
         <ConfirmDialog
           variant="danger"
           title={t("kcode.agentDev.delete.title")}
-          description={`${tip}${reason}${t("kcode.agentDev.delete.content")}\n${evaluationDeletionNotice}`}
+          description={`${tip}${reason}${packageNote}${t("kcode.agentDev.delete.content")}\n${evaluationDeletionNotice}`}
           cancelText={t("kcode.agentDev.delete.cancel")}
           confirmText={t("kcode.agentDev.delete.confirm")}
           onConfirm={() => {

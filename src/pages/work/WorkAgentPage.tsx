@@ -8,7 +8,7 @@ import { agentService } from "@/services"
 import { DEV_GRID, DOT_BUTTON, DevPageLayout } from "@/features/dev-page/DevPageLayout"
 import { useEditSession } from "@/features/dev-page/use-edit-session"
 import { useAuth } from "@/stores/auth"
-import { ADDED_AGENTS, useWorkAgents, visibleDeveloped, type DevelopedAgent } from "@/stores/work-agents"
+import { ADDED_AGENTS, useEnterpriseWork, useWorkAgents, visibleDeveloped, type DevelopedAgent } from "@/stores/work-agents"
 import { useT } from "@/i18n"
 
 type WorkTab = "added" | "developed"
@@ -47,6 +47,7 @@ export function Component() {
   const account = useAuth((s) => s.account)
   const developed = useWorkAgents((s) => s.developed)
   const uninstall = useWorkAgents((s) => s.uninstall)
+  const enterprise = useEnterpriseWork((s) => s.items)
   // Build 源智能体是否还在：决定「前往 Build 编辑」是否可用
   const buildAgents = useQuery({ queryKey: ["agents"], queryFn: agentService.list, staleTime: 0 })
   const sourceExists = (id: string) => (buildAgents.data ?? []).some((x) => x.id === id)
@@ -54,7 +55,7 @@ export function Component() {
   const cards: CardModel[] = useMemo(() => {
     const list: CardModel[] =
       tab === "added"
-        ? ADDED_AGENTS.map((x) => ({ id: x.id, name: x.name, desc: x.desc, avatar: x.avatar, footer: t("proto.settingsUi.workAgent.footer.from", { source: x.source }), source: x.source, skills: x.skills, refs: [] }))
+        ? [...enterprise, ...ADDED_AGENTS].map((x) => ({ id: x.id, name: x.name, desc: x.desc, avatar: x.avatar, footer: t("proto.settingsUi.workAgent.footer.from", { source: x.source }), source: x.source, skills: x.skills, refs: [] }))
         : visibleDeveloped(developed, account).map((x) => ({
             id: x.key,
             name: x.name,
@@ -67,7 +68,7 @@ export function Component() {
           }))
     const keyword = query.trim().toLowerCase()
     return keyword ? list.filter((x) => `${x.name} ${x.desc}`.toLowerCase().includes(keyword)) : list
-  }, [tab, developed, account, query, t])
+  }, [tab, developed, enterprise, account, query, t])
 
   const use = (card: CardModel) => navigate(`/work/agent/chat?id=${encodeURIComponent(card.id)}`)
   const goEdit = (item: DevelopedAgent) =>

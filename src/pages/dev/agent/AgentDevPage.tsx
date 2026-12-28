@@ -1,10 +1,10 @@
 import { guardUpgrade, UpgradeCard } from "@/features/artifact-upgrade/UpgradeGate"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { TeamAvatar } from "@/features/dev-agent/AgentPicker"
 type Purpose = "business" | "dev" | "devTeam"
 const isDevLike = (a: Agent) => a.purpose === "dev" || a.purpose === "devTeam"
 import { useLocation } from "react-router"
-import { CapsuleTag, Empty, Tile, useDialog } from "@/ui"
+import { CapsuleTag, Empty, Tile, showToast, useDialog } from "@/ui"
 import { useDevAgents } from "@/stores/dev-agents"
 import { FilterSelect } from "@/features/dev-agent/FilterSelect"
 import { DEV_LIFECYCLE_LABEL, devLifecycle, useStartDevSession } from "@/features/dev-agent/use-dev-agent"
@@ -28,6 +28,9 @@ import { useStartSession } from "@/features/dev-page/use-start-session"
 import { AgentCardActions } from "./AgentCardActions"
 import { AgentMigrationImportDialog } from "@/features/agent-migration/MigrationDialog"
 import { ReleaseBackupEntry } from "@/features/release-backup/ReleaseBackupDialog"
+import { StandardAgentSourcesDialog } from "@/features/agent-extension/StandardAgentSourcesDialog"
+import { StandardTag, syncStandardReviews } from "@/features/agent-extension/standard"
+import { useAgentActions } from "@/features/agent-actions/use-agent-actions"
 
 /** 导入按钮图标尺寸与技能页一致（14px） */
 const IMPORT_ICON = "[&_[data-component=icon]]:!w-[14px] [&_[data-component=icon]]:!h-[14px]"
@@ -112,6 +115,20 @@ export function AgentDevPage() {
   const data = useDevList<Agent>({ queryKey: "agents", fetch: agentService.list, matchTab, searchText: (agent) => `${agent.name} ${agent.desc}` })
 
   // Build 中的智能体统一按创建时间倒序排列
+  const actions = useAgentActions(() => void data.refresh())
+  // 从技能 / 业务组件「去提交智能体」跳过来：直接打开该智能体的提交
+  const submitTarget = (location.state as { submitAgent?: string } | null)?.submitAgent
+  useEffect(() => {
+    if (!submitTarget) return
+    window.history.replaceState({}, "")
+    void agentService.get(submitTarget).then((agent) => agent && actions.submit(agent))
+  }, [submitTarget])
+  // 刷新：拉取 Console 审核结果（原型里标品二开的整包审核单在这里模拟通过）
+  const refresh = async () => {
+    for (const agent of await syncStandardReviews()) showToast({ variant: "success", title: t("proto.agentExtension.sync.published", { name: agent.name }), description: t("proto.agentExtension.sync.publishedDesc") })
+    await data.refresh()
+  }
+  const openDetail = (agent: Agent) => dialog.show(() => <AgentDetailDialog agent={agent} onChanged={() => void data.refresh()} />)
   const list = [...data.list].filter((a) => (a.purpose ?? "business") === purpose && (data.tab === "all" || a.purpose === "business" || !a.purpose || devMatch(a.id, data.tab))).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 
   return (
@@ -125,10 +142,12 @@ export function AgentDevPage() {
       onTabChange={(v) => { setPurpose(v as Purpose); data.setTab("all") }}
       searchValue={data.query}
       onSearchChange={data.setQuery}
-      onRefresh={data.refresh}
+      onRefresh={refresh}
       searchPlaceholder={t("kcode.agentDev.search")}
       toolIcons={<ReleaseBackupEntry type="agent" agentPurpose={purpose} />}
       addBeforeAction={<>
+        {purpose === "business" && <BrandButton variant="secondary" size="normal" icon="artifact-stack" iconSize="xs" className={IMPORT_ICON} data-testid="standard-agent-entry"
+          onClick={() => dialog.show(() => <StandardAgentSourcesDialog onDownloaded={() => { data.setTab("all"); data.setQuery(""); void data.refresh() }} onOpenAgent={openDetail} />, undefined, { closeOnOverlayClick: false })}>{t("proto.agentExtension.entry")}</BrandButton>}
         {purpose === "business" ? <BrandButton variant="secondary" size="normal" icon="import-24" iconSize="xs" className={IMPORT_ICON} onClick={() => dialog.show(() => <AgentMigrationImportDialog onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton> : <BrandButton variant="secondary" size="normal" icon="import-24" iconSize="xs" className={IMPORT_ICON} onClick={() => dialog.show(() => <DevImportDialog kind={purpose} onDone={() => void data.refresh()} />, undefined, { closeOnOverlayClick: false })}>导入</BrandButton>}
         {/* 新建：下拉选择要创建的智能体类型，默认选中当前页签 */}
         <AgentCreateMenu
@@ -165,7 +184,8 @@ export function AgentDevPage() {
               status={isDevLike(agent) ? LIFE_TILE[devLifecycle(records, agent.id)] : agent.status}
               statusLabel={isDevLike(agent) ? t(DEV_LIFECYCLE_LABEL[devLifecycle(records, agent.id)]) : undefined}
               isChanged={isDevLike(agent) ? false : agent.isChanged}
-              footer={agent.tags?.length ? <span className="flex w-full items-center gap-1">
+              footer={agent.tags?.length || agent.origin ? <span className="flex w-full items-center gap-1">
+                <StandardTag origin={agent.origin} />
                 <span className={isDevLike(agent) ? "flex min-w-0 flex-nowrap gap-1 overflow-hidden" : "flex min-w-0 flex-wrap gap-1"}>{(agent.tags ?? []).slice(0, isDevLike(agent) ? 2 : 3).map((t) => <CapsuleTag key={t} className={isDevLike(agent) ? "shrink truncate whitespace-nowrap min-w-0" : undefined}>{t}</CapsuleTag>)}{!isDevLike(agent) && (agent.tags?.length ?? 0) > 3 && <CapsuleTag>+{agent.tags!.length - 3}</CapsuleTag>}</span>
               </span> : undefined}
               nameExtra={isDevLike(agent) ? <Tooltip value={t("proto.devAgentUi.startChat")} placement="top"><button type="button" aria-label={t("proto.devAgentUi.startChat")} data-testid="tile-chat"

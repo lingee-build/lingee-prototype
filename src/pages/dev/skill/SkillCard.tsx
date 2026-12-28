@@ -1,6 +1,7 @@
 import { UpgradeCard } from "@/features/artifact-upgrade/UpgradeGate"
 import type { ReactNode } from "react"
 import { CapsuleTag, Icon, Tile, Tooltip, type IconName } from "@/ui"
+import { StandardTag } from "@/features/agent-extension/standard"
 import { cx } from "@/lib/cx"
 import { useT } from "@/i18n"
 import type { Skill } from "@/mock/fixtures/dev"
@@ -64,6 +65,7 @@ export function SkillCard(props: {
         subname={
           <>
             <CapsuleTag>{skill.category}</CapsuleTag>
+            <StandardTag origin={skill.origin} />
             {props.showCode && <span className="truncate text-[12px] leading-[16px] text-text-weak">{skill.name}</span>}
           </>
         }

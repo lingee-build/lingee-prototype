@@ -37,6 +37,8 @@ export interface Skill {
   componentRef?: string
   /** 技能所在目录的相对路径（如 skills/my-skill 或 .claude/skills/code-reviewer），用于详情和删除确认展示 */
   location?: string
+  /** 随标品智能体下载的技能：记录来源标品与所属的本机智能体（只能随该智能体整包提交） */
+  origin?: StandardOrigin
 }
 
 export type ModelLevel = "auto" | "fast" | "expert" | "ultra"
@@ -137,6 +139,21 @@ export interface Agent {
   exampleQuestions?: string[]
   /** 开发智能体团队配置（purpose 为 devTeam 时） */
   team?: DevTeamConfig
+  /** 从标品智能体下载而来：来源标品、版本与原编码（血缘，随提交带给 Console） */
+  origin?: StandardOrigin
+  /** 连接器类型：标品下载的智能体随包带来，只读 */
+  connectorType?: string
+}
+
+/** 标品血缘：从哪个标品、哪个版本下载，原编码是什么，属于哪个本机智能体 */
+export interface StandardOrigin {
+  standardId: string
+  standardName: string
+  version: string
+  /** 资源在标品中的原编码 */
+  sourceCode: string
+  /** 所属的本机智能体编码（智能体自己也填自己） */
+  agentId: string
 }
 export type AgentPurpose = "business" | "dev" | "devTeam"
 /** 开发智能体团队：按流水线顺序执行，队长为其中一名成员 */
@@ -196,6 +213,8 @@ export interface McpApp {
   /** 驳回 / 下架的处理人与时间 */
   reviewer?: string
   reviewedAt?: string
+  /** 随标品智能体下载的业务组件：记录来源标品与所属的本机智能体 */
+  origin?: StandardOrigin
 }
 
 /**
@@ -498,7 +517,7 @@ const displayMocks: Record<string, AgentDisplayInfo> = {
 }
 export const agents: Agent[] = baseAgents.map(a => (a.purpose === "dev" || a.displayInfo || !displayMocks[a.id] ? a : { ...a, displayInfo: displayMocks[a.id] }))
 
-const info = (appCode: string, appName: string, description: string, extra: Record<string, unknown> = {}) => ({
+export const mcpAppInfo = (appCode: string, appName: string, description: string, extra: Record<string, unknown> = {}) => ({
   cloud: "kdcloud",
   domain: "scm",
   appCode,
@@ -520,7 +539,7 @@ export const mcpApps: McpApp[] = [
       { version: "1.1.0", createdAt: "2026-08-11T06:30:00Z", changeDesc: "支持补充票据附件" },
       { version: "1.2.0", createdAt: "2026-09-20T02:10:00Z", changeDesc: "金额修改后自动重算合计" },
     ],
-    info: info("kdcloud_fin_expense_claim_card", "费用报销卡片", "展示报销单摘要并支持提交", {
+    info: mcpAppInfo("kdcloud_fin_expense_claim_card", "费用报销卡片", "展示报销单摘要并支持提交", {
       domain: "fin", version: "1.2.0",
       capabilityDescription: { support: "查看报销摘要、修改金额、补充票据、提交", notSupport: "批量报销、删除已提交单据" },
       // 规范 v4.3：lingeemcp 项 type + code，不再写 mcpInstanceId
@@ -538,7 +557,7 @@ export const mcpApps: McpApp[] = [
       { version: "1.0.0", createdAt: "2026-09-01T03:00:00Z", changeDesc: "首次构建" },
       { version: "1.0.1", createdAt: "2026-09-26T08:45:00Z", changeDesc: "用户手动打包" },
     ],
-    info: info("kdcloud_scm_stock_table", "库存明细表格", "即时库存表格", {
+    info: mcpAppInfo("kdcloud_scm_stock_table", "库存明细表格", "即时库存表格", {
       version: "1.0.1",
       runMode: "sidebar",
       capabilityDescription: { support: "按仓库分组折叠、排序、筛选、查看即时库存明细", notSupport: "修改库存、调拨、盘点" },
@@ -559,7 +578,7 @@ export const mcpApps: McpApp[] = [
       { version: "1.0.0", createdAt: "2026-10-14T03:00:00Z", changeDesc: "首次发布" },
       { version: "1.1.0", createdAt: "2026-12-01T09:30:00Z", changeDesc: "新增履约清单导出" },
     ],
-    info: info("kdcloud_ctm_contract_progress_card", "合同履约进度卡", "合同履约进度", {
+    info: mcpAppInfo("kdcloud_ctm_contract_progress_card", "合同履约进度卡", "合同履约进度", {
       domain: "ctm",
       mcpConnector: [{ type: "mcphub", code: "ctm_contract_mcp", relateTools: [{ name: "ctm_contract_progress", writeArtifact: false }] }],
       capabilityDescription: { support: "展示合同履约节点、回款进度、导出履约清单", notSupport: "修改合同条款、发起收款" },
@@ -575,7 +594,7 @@ export const mcpApps: McpApp[] = [
       { version: "1.0.0", createdAt: "2026-08-06T03:00:00Z", changeDesc: "首次发布" },
       { version: "1.0.3", createdAt: "2026-10-22T07:40:00Z", changeDesc: "新增行业标签" },
     ],
-    info: info("kdcloud_crm_customer_profile_card", "客户画像标签卡", "客户画像标签", {
+    info: mcpAppInfo("kdcloud_crm_customer_profile_card", "客户画像标签卡", "客户画像标签", {
       domain: "crm",
       mcpConnector: [{ type: "lingeemcp", code: "kd_platform_lingeemcp", relateTools: [{ name: "crm_customer_profile", writeArtifact: false }] }],
       capabilityDescription: { support: "展示客户分级、行业与信用标签", notSupport: "修改客户资料、调整信用额度" },
@@ -584,7 +603,7 @@ export const mcpApps: McpApp[] = [
   {
     appCode: "kdcloud_hr_leave_form", appName: "请假申请表单", appDescription: "带日期范围选择与剩余假期提示的请假表单，提交前做完整性校验。", projectId: "hr-assistant",
     mcpStatus: "", buildStatus: null, tested: false, packageKind: "source", version: "1.0.0", artifacts: [],
-    info: info("kdcloud_hr_leave_form", "请假申请表单", "请假表单", {
+    info: mcpAppInfo("kdcloud_hr_leave_form", "请假申请表单", "请假表单", {
       domain: "hr",
       capabilityDescription: { support: "选择请假日期范围、查看剩余假期、提交请假申请", notSupport: "撤销已提交申请、加班调休换算" },
     }),
@@ -595,7 +614,7 @@ export const mcpApps: McpApp[] = [
     reviewer: "李敏", reviewedAt: "2026-09-16T03:10:00Z",
     connectors: [{ type: "lingeemcp", code: "kd_platform_lingeemcp", connectorName: "灵基MCP（平台）", relateTools: [{ name: "bpm_approval_getflow", writeArtifact: "false" }] }],
     artifacts: [{ version: "1.0.0", createdAt: "2026-09-15T05:00:00Z", changeDesc: "" }],
-    info: info("kdcloud_bpm_approval_flow", "审批流程图", "审批进度时间线", {
+    info: mcpAppInfo("kdcloud_bpm_approval_flow", "审批流程图", "审批进度时间线", {
       domain: "bpm", runMode: "sidebar",
       mcpConnector: [{ type: "lingeemcp", code: "kd_platform_lingeemcp", relateTools: [{ name: "bpm_approval_getflow", writeArtifact: false }] }],
       capabilityDescription: { support: "按时间线展示单据审批进度、高亮当前节点与处理人", notSupport: "审批、转交、加签等流程操作" },
@@ -605,7 +624,7 @@ export const mcpApps: McpApp[] = [
     appCode: "kdcloud_sal_order_summary_card", appName: "订单摘要卡片", appDescription: "展示销售订单关键信息与交付进度，可一键跳转到单据详情。", projectId: "workspace",
     mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0", developer: "邹茂桃",
     artifacts: [{ version: "1.0.0", createdAt: "2026-10-02T05:00:00Z", changeDesc: "首次构建" }],
-    info: info("kdcloud_sal_order_summary_card", "订单摘要卡片", "销售订单摘要", {
+    info: mcpAppInfo("kdcloud_sal_order_summary_card", "订单摘要卡片", "销售订单摘要", {
       cloud: "xk", domain: "sal",
       // ERP 类型项：只填 type（连接器类型字典编码），不能填 code；XK = 云星空
       mcpConnector: [{ type: "XK", relateTools: [{ name: "sal_order_query", writeArtifact: false }] }],
@@ -618,7 +637,7 @@ export const mcpApps: McpApp[] = [
     appCode: "kdcloud_hr_trip_form", appName: "出差申请表单", appDescription: "填写出差行程与预算的表单组件，提交前校验预算上限。", projectId: "workspace",
     mcpStatus: "", buildStatus: "success", tested: true, packageKind: "source", version: "1.0.0",
     artifacts: [{ version: "1.0.0", createdAt: "2026-12-08T05:00:00Z", changeDesc: "首次构建" }],
-    info: info("kdcloud_hr_trip_form", "出差申请表单", "出差申请表单", { domain: "hr", capabilityDescription: { support: "填写行程、预算并提交出差申请", notSupport: "改签、退票" } }),
+    info: mcpAppInfo("kdcloud_hr_trip_form", "出差申请表单", "出差申请表单", { domain: "hr", capabilityDescription: { support: "填写行程、预算并提交出差申请", notSupport: "改签、退票" } }),
   },
   // —— 本地测试错误态演示组件 ——
   {
@@ -629,7 +648,7 @@ export const mcpApps: McpApp[] = [
       { version: "1.0.0", createdAt: "2026-11-01T03:00:00Z", changeDesc: "首次发布" },
       { version: "1.0.2", createdAt: "2026-11-20T03:00:00Z", changeDesc: "门店卡片样式调整" },
     ],
-    info: info("kdcloud_remote_demo", "周边门店搜索组件", "门店搜索结果组件（远端已发布）", {
+    info: mcpAppInfo("kdcloud_remote_demo", "周边门店搜索组件", "门店搜索结果组件（远端已发布）", {
       domain: "demo", runMode: "sidebar",
       mcpConnector: [{ type: "mcphub", code: "map_store_mcp", relateTools: [{ name: "nearby_store_search", writeArtifact: false }] }],
       capabilityDescription: { support: "按当前位置搜索周边门店、查看门店地址与营业时间、发起导航", notSupport: "下单、预约、支付" },
@@ -639,7 +658,7 @@ export const mcpApps: McpApp[] = [
     appCode: "kdcloud_err_sandbox", appName: "沙箱异常演示", appDescription: "触发服务启动失败错误态的演示组件。", projectId: "workspace",
     mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0",
     artifacts: [{ version: "1.0.0", createdAt: "2026-11-20T03:00:00Z", changeDesc: "首次构建" }],
-    info: info("kdcloud_err_sandbox", "沙箱异常演示", "触发 sandboxUnavailable 错误态", {
+    info: mcpAppInfo("kdcloud_err_sandbox", "沙箱异常演示", "触发 sandboxUnavailable 错误态", {
       domain: "demo",
       capabilityDescription: { support: "演示沙箱服务不可用时的错误态", notSupport: "任何业务功能" },
     }),
@@ -648,7 +667,7 @@ export const mcpApps: McpApp[] = [
     appCode: "kdcloud_err_capacity", appName: "容量上限演示", appDescription: "触发同时活跃组件数达上限错误态的演示组件。", projectId: "workspace",
     mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0",
     artifacts: [{ version: "1.0.0", createdAt: "2026-11-20T03:00:00Z", changeDesc: "首次构建" }],
-    info: info("kdcloud_err_capacity", "容量上限演示", "触发 capacityFull 错误态", {
+    info: mcpAppInfo("kdcloud_err_capacity", "容量上限演示", "触发 capacityFull 错误态", {
       domain: "demo",
       capabilityDescription: { support: "演示同时活跃组件数达上限时的错误态", notSupport: "任何业务功能" },
     }),
@@ -657,7 +676,7 @@ export const mcpApps: McpApp[] = [
     appCode: "kdcloud_err_stale", appName: "内容更新演示", appDescription: "触发组件内容已更新错误态的演示组件。", projectId: "workspace",
     mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0",
     artifacts: [{ version: "1.0.0", createdAt: "2026-11-20T03:00:00Z", changeDesc: "首次构建" }],
-    info: info("kdcloud_err_stale", "内容更新演示", "触发 contentUpdated 错误态", {
+    info: mcpAppInfo("kdcloud_err_stale", "内容更新演示", "触发 contentUpdated 错误态", {
       domain: "demo",
       // 待提交：没有 tmanage 快照，描述行回退显示 type · code
       mcpConnector: [{ type: "mcphub", code: "demo_content_mcp", relateTools: [{ name: "demo_content_get", writeArtifact: false }] }],
@@ -674,7 +693,7 @@ export const mcpApps: McpApp[] = [
       { version: "1.0.0", createdAt: "2026-11-18T03:00:00Z", changeDesc: "首次构建" },
       { version: "1.0.1", createdAt: "2026-12-06T06:20:00Z", changeDesc: "新增优先级拖拽" },
     ],
-    info: info("kdcloud_wms_inbound_task_board", "入库任务看板", "入库任务看板", {
+    info: mcpAppInfo("kdcloud_wms_inbound_task_board", "入库任务看板", "入库任务看板", {
       domain: "wms",
       mcpConnector: [{ type: "lingeemcp", code: "kd_platform_lingeemcp", relateTools: [{ name: "wms_inbound_task_query", writeArtifact: false }] }],
       capabilityDescription: { support: "展示待收货、待上架任务，拖拽调整优先级", notSupport: "创建入库单、修改收货数量" },
@@ -689,7 +708,7 @@ export const mcpApps: McpApp[] = [
       { version: "1.0.0", createdAt: "2026-10-20T03:00:00Z", changeDesc: "首次构建" },
       { version: "1.0.2", createdAt: "2026-11-12T07:40:00Z", changeDesc: "增加当班产量" },
     ],
-    info: info("kdcloud_mes_workstation_status", "工位状态卡", "工位状态卡", {
+    info: mcpAppInfo("kdcloud_mes_workstation_status", "工位状态卡", "工位状态卡", {
       domain: "mes",
       mcpConnector: [{ type: "lingeemcp", code: "kd_platform_lingeemcp", relateTools: [{ name: "mes_workstation_status_query", writeArtifact: false }] }],
       capabilityDescription: { support: "展示工位运行状态与当班产量", notSupport: "下发工单、停机操作" },
@@ -723,12 +742,12 @@ export const mcpApps: McpApp[] = [
     appCode: "kdcloud_ctm_contract_progress_mini", appName: "合同进度卡", appDescription: "展示合同履约节点与回款进度。", projectId: "workspace",
     mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0",
     connectors: [], artifacts: [{ version: "1.0.0", createdAt: "2026-12-08T03:00:00Z", changeDesc: "首次构建" }],
-    info: info("kdcloud_ctm_contract_progress_mini", "合同进度卡", "合同履约进度", { domain: "ctm", capabilityDescription: { support: "查看履约节点", notSupport: "修改合同" } }),
+    info: mcpAppInfo("kdcloud_ctm_contract_progress_mini", "合同进度卡", "合同履约进度", { domain: "ctm", capabilityDescription: { support: "查看履约节点", notSupport: "修改合同" } }),
   },
   {
     appCode: "kdcloud_pur_contract_progress_card", appName: "合同进度卡", appDescription: "展示采购合同的到货与付款进度。", projectId: "workspace",
     mcpStatus: "", buildStatus: "success", tested: false, packageKind: "source", version: "1.0.0",
     connectors: [], artifacts: [{ version: "1.0.0", createdAt: "2026-12-09T03:00:00Z", changeDesc: "首次构建" }],
-    info: info("kdcloud_pur_contract_progress_card", "合同进度卡", "采购合同进度", { domain: "pur", capabilityDescription: { support: "查看到货与付款节点", notSupport: "修改合同" } }),
+    info: mcpAppInfo("kdcloud_pur_contract_progress_card", "合同进度卡", "采购合同进度", { domain: "pur", capabilityDescription: { support: "查看到货与付款节点", notSupport: "修改合同" } }),
   },
 ]
