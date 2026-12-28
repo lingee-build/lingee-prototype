@@ -288,8 +288,16 @@ const baseAgents: Agent[] = [
     id: "contract-review", projectId: "workspace", name: "合同审查助手", desc: "按合同模板与法务条款库逐条审查合同风险，输出修改建议。", avatar: "/preset-agent-avatar-2.png",
     status: "published", backendStatus: "published", domain: "finance", createdAt: "2026-11-20T02:00:00Z", purpose: "business", tags: ["法务", "合同"],
     role: role("合同审查助手", "帮助业务人员在签署前审查合同风险。", ["先识别合同类型与关键主体", "逐条对照法务条款库标注风险等级", "给出可直接替换的修改建议"]),
-    skills: [], knowledge: [],
+    skills: [{ id: "sk_expense", name: "费用报销提交", skillName: "expense-claim-submit", desc: "分步收集费用类型、金额、发生日期和票据附件，超限额时提醒走额外审批。", source: "local" }], knowledge: [],
     changelog: { pending: [], versions: [{ version: "1.0.0", releasedAt: "2026-11-20T08:00:00Z", operator: "梁平贤", lines: ["首次发布至 Work"] }] },
+  },
+  {
+    id: "pur-reconcile", projectId: "workspace", name: "采购对账助手", desc: "按采购订单与入库单自动对账，差异逐条列出原因并给出处理建议。", avatar: "/avatar-agent-1.png",
+    status: "saved", domain: "procurement", createdAt: "2026-12-18T02:00:00Z", purpose: "business",
+    role: role("采购对账助手", "帮助采购员快速完成对账。", ["先拉取当期的采购订单与入库单", "按供应商与物料逐条比对", "差异给出原因与处理建议"]),
+    skills: [{ id: "sk_expense", name: "费用报销提交", skillName: "expense-claim-submit", desc: "分步收集费用类型、金额、发生日期和票据附件，超限额时提醒走额外审批。", source: "local" }], knowledge: [],
+    changelog: { pending: [], versions: [] },
+    tags: ["采购", "对账"],
   },
   {
     id: "pur-delivery-team", projectId: "workspace", name: "采购需求交付团队", desc: "需求设计 → 技能开发 → 自动化测试，按流水线把采购需求交付为可用技能。", avatar: "/avatar-agent-2.png",
@@ -341,16 +349,16 @@ const baseAgents: Agent[] = [
     changelog: { pending: [], versions: [{ version: "1.0.0", releasedAt: "2026-11-23T08:00:00Z", operator: "梁平贤", lines: ["首次提交团队共享"] }] },
   },
   {
-    id: "sales-weekly-expert", projectId: "workspace", name: "销售周报专家", desc: "自动汇总本周销售订单与业绩数据，生成可直接发送的销售周报。", avatar: "/preset-agent-avatar-1.png",
+    id: "sales-weekly-expert", projectId: "workspace", name: "销售周报专家", desc: "自动汇总本周销售订单与业绩数据，生成可直接发送的销售周报。", avatar: "/preset-agent-avatar-1.png", purpose: "business",
     status: "saved", domain: "sales", createdAt: "2026-11-16T02:00:00Z", defaultModelLevel: "auto",
     role: role("销售周报专家", "帮助销售经理按周汇总订单与业绩，生成销售周报。", ["先确认统计周期与组织范围", "数据结论附上对比口径（环比 / 同比）", "周报按「业绩概览 / 重点客户 / 风险与下周计划」组织"]),
     skills: [skillRef("sk_sales_order_query"), skillRef("sk_sales_stats"), skillRef("sk_weekly_report")],
     knowledge: [catalog("kc_sales_policy", "销售管理制度", "销售制度/销售管理制度")],
     changelog: { pending: [{ createdAt: "2026-11-16T02:00:00Z", operator: "梁平贤", summary: "创建智能体" }], versions: [] },
   },
-  { id: "inventory-review", projectId: "scm-skills", name: "库存核对助手", desc: "查询可用库存并导出明细，供仓库人员逐项核对。", avatar: "/avatar-agent-1.png", status: "saved", domain: "supply-chain", createdAt: "2026-11-11T02:00:00Z", role: "按物料和仓库查询库存，并生成可核对的明细。", skills: [skillRef("sk_stock")], knowledge: [], changelog: { pending: [], versions: [] } },
+  { id: "inventory-review", projectId: "scm-skills", name: "库存核对助手", desc: "查询可用库存并导出明细，供仓库人员逐项核对。", avatar: "/avatar-agent-1.png", status: "saved", domain: "supply-chain", createdAt: "2026-11-11T02:00:00Z", role: "按物料和仓库查询库存，并生成可核对的明细。", skills: [skillRef("sk_stock")], knowledge: [], changelog: { pending: [], versions: [] }, purpose: "business" },
   {
-    id: "scm-collab-assistant", projectId: "scm-skills", name: "供应链协同助手", desc: "覆盖采购、库存、发货全链路的问答与单据处理，能够跨单据追溯上下游关系。", avatar: "/preset-agent-avatar-1.png",
+    id: "scm-collab-assistant", projectId: "scm-skills", name: "供应链协同助手", desc: "覆盖采购、库存、发货全链路的问答与单据处理，能够跨单据追溯上下游关系。", avatar: "/preset-agent-avatar-1.png", purpose: "business",
     status: "published", backendStatus: "published", domain: "supply-chain", createdAt: "2026-03-02T02:00:00Z", defaultModelLevel: "expert",
     role: role("供应链协同助手", "负责解答采购、库存、发货相关问题，并协助处理单据。", ["先确认用户关心的单据类型与组织范围", "查询结果用表格呈现，超过 20 行时先给汇总", "发现上下游数量不一致时主动提示"]),
     skills: [skillRef("sk_delivery"), skillRef("sk_stock")], knowledge: [catalog("kc_scm", "供应链制度", "供应链制度")],
@@ -365,7 +373,7 @@ const baseAgents: Agent[] = [
     },
   },
   {
-    id: "hr-assistant", projectId: "hr-assistant", name: "HR 智能助手", desc: "解答假期、薪资、入转调离等员工高频问题，并可代为发起请假与证明开具。", avatar: "/preset-agent-avatar-2.png",
+    id: "hr-assistant", projectId: "hr-assistant", name: "HR 智能助手", desc: "解答假期、薪资、入转调离等员工高频问题，并可代为发起请假与证明开具。", avatar: "/preset-agent-avatar-2.png", purpose: "business",
     status: "submitted", backendStatus: "submitted", domain: "hr", createdAt: "2026-08-21T03:20:00Z", allowModelSwitch: true, defaultModelLevel: "auto",
     role: role("HR 智能助手", "面向全体员工解答人事制度问题，并代办请假、开具证明等事务。", ["回答制度问题时引用知识库原文并给出条款出处", "办理请假前校验剩余假期天数", "薪资类问题只回答本人数据"]),
     skills: [skillRef("sk_leave"), skillRef("sk_salary")],
@@ -383,7 +391,7 @@ const baseAgents: Agent[] = [
     },
   },
   {
-    id: "expense-advisor", projectId: "workspace", name: "财务报销顾问", desc: "指导员工按制度填写报销单，自动识别票据并校验费用标准。", avatar: "/preset-agent-avatar-3.png",
+    id: "expense-advisor", projectId: "workspace", name: "财务报销顾问", desc: "指导员工按制度填写报销单，自动识别票据并校验费用标准。", avatar: "/preset-agent-avatar-3.png", purpose: "business",
     status: "saved", domain: "finance", createdAt: "2026-09-30T08:00:00Z",
     displayInfo: {
       targetAudience: ["报销申请人", "财务审核员"],
@@ -402,14 +410,14 @@ const baseAgents: Agent[] = [
     changelog: { pending: [{ createdAt: "2026-09-30T08:00:00Z", operator: "梁平先", summary: "创建智能体" }], versions: [] },
   },
   {
-    id: "supplier-access-review", projectId: "scm-skills", name: "供应商准入评估", desc: "结合资质文件与历史绩效给出准入评分，输出结构化评估报告。", avatar: "/avatar-agent-1.png",
+    id: "supplier-access-review", projectId: "scm-skills", name: "供应商准入评估", desc: "结合资质文件与历史绩效给出准入评分，输出结构化评估报告。", avatar: "/avatar-agent-1.png", purpose: "business",
     status: "rejected", backendStatus: "rejected", rejectionRemark: "知识库引用的评分标准已过期，请更新后重新提交。", domain: "supply-chain", createdAt: "2026-09-05T02:40:00Z",
     role: role("供应商准入评估", "根据资质与历史绩效评估供应商是否可以准入。", ["逐项核对资质文件有效期", "历史交付与质量数据不足时在报告里注明", "输出评分与风险点清单"]),
     skills: [skillRef("sk_supplier")], knowledge: [catalog("kc_scm_supplier", "供应商管理", "供应链制度/供应商管理")],
     changelog: { pending: [], versions: [{ version: "1.0.0", releasedAt: "2026-09-06T03:00:00Z", operator: "梁平先", lines: [] }] },
   },
   {
-    id: "onboarding-guide", projectId: "hr-assistant", name: "新员工入职指引", desc: "按岗位生成入职待办清单，逐项引导完成账号开通、制度学习与设备领用。", avatar: "/avatar-agent-2.png",
+    id: "onboarding-guide", projectId: "hr-assistant", name: "新员工入职指引", desc: "按岗位生成入职待办清单，逐项引导完成账号开通、制度学习与设备领用。", avatar: "/avatar-agent-2.png", purpose: "business",
     status: "saved", backendStatus: "published", isChanged: true, domain: "hr", createdAt: "2026-07-14T05:00:00Z",
     role: role("新员工入职指引", "陪伴新员工完成入职第一周的各项事务。", ["按岗位给出待办清单并跟进完成情况", "制度学习类内容给出原文链接", "遇到账号或设备问题引导联系 IT 服务台"]),
     skills: [skillRef("sk_salary")], knowledge: [catalog("kc_hr_onboard", "入职与转正", "人事制度/入职与转正")],
@@ -422,7 +430,7 @@ const baseAgents: Agent[] = [
     },
   },
   {
-    id: "sales-order-tracker", projectId: "workspace", name: "销售订单跟单员", desc: "跟踪订单从下单到回款的各节点，主动提醒延期风险并给出处理建议。", avatar: "/avatar-agent-3.png",
+    id: "sales-order-tracker", projectId: "workspace", name: "销售订单跟单员", desc: "跟踪订单从下单到回款的各节点，主动提醒延期风险并给出处理建议。", avatar: "/avatar-agent-3.png", purpose: "business",
     status: "saved", backendStatus: "published", isChanged: true, domain: "sales", createdAt: "2026-06-02T01:00:00Z", allowModelSwitch: false, defaultModelLevel: "fast",
     role: role("销售订单跟单员", "跟踪销售订单的交付与回款进度。", ["每次回答先给当前节点与下一步", "发现延期风险时给出可选处理方案", "金额类数据保留两位小数"]),
     skills: [skillRef("sk_ar"), skillRef("sk_credit")], knowledge: [],
@@ -438,10 +446,10 @@ const baseAgents: Agent[] = [
     },
   },
   // ── 一并提交演示 ──
-  { id: "travel-expense-assistant", projectId: "workspace", name: "差旅报销助手", desc: "帮员工发起出差申请、查询审批进度，并评估客户信用与采购价格。", avatar: "/avatar-agent-2.png", status: "saved", domain: "finance", createdAt: "2026-12-08T02:00:00Z", role: "协助员工完成出差申请与报销相关查询。", skills: [skillRef("sk_trip_apply"), skillRef("sk_approval_track"), skillRef("sk_credit"), skillRef("sk_price"), skillRef("sk_stock"), { id: "mk_weather", name: "出行天气查询", skillName: "trip-weather-query", desc: "查询出差目的地天气。", source: "marketplace", publishStatus: "published" }], knowledge: [], changelog: { pending: [{ createdAt: "2026-12-08T02:00:00Z", operator: "刘顺", summary: "创建智能体" }], versions: [] } },
-  { id: "leave-attendance-assistant", projectId: "workspace", name: "考勤请假助手", desc: "办理请假申请，并识别报销发票。", avatar: "/avatar-agent-3.png", status: "saved", domain: "hr", createdAt: "2026-12-09T02:00:00Z", role: "协助员工办理请假与发票识别。", skills: [skillRef("sk_leave"), skillRef("sk_invoice")], knowledge: [], changelog: { pending: [{ createdAt: "2026-12-09T02:00:00Z", operator: "刘顺", summary: "创建智能体" }], versions: [] } },
+  { id: "travel-expense-assistant", projectId: "workspace", name: "差旅报销助手", desc: "帮员工发起出差申请、查询审批进度，并评估客户信用与采购价格。", avatar: "/avatar-agent-2.png", status: "saved", domain: "finance", createdAt: "2026-12-08T02:00:00Z", role: "协助员工完成出差申请与报销相关查询。", skills: [skillRef("sk_trip_apply"), skillRef("sk_approval_track"), skillRef("sk_credit"), skillRef("sk_price"), skillRef("sk_stock"), { id: "mk_weather", name: "出行天气查询", skillName: "trip-weather-query", desc: "查询出差目的地天气。", source: "marketplace", publishStatus: "published" }], knowledge: [], changelog: { pending: [{ createdAt: "2026-12-08T02:00:00Z", operator: "刘顺", summary: "创建智能体" }], versions: [] }, purpose: "business" },
+  { id: "leave-attendance-assistant", projectId: "workspace", name: "考勤请假助手", desc: "办理请假申请，并识别报销发票。", avatar: "/avatar-agent-3.png", status: "saved", domain: "hr", createdAt: "2026-12-09T02:00:00Z", role: "协助员工办理请假与发票识别。", skills: [skillRef("sk_leave"), skillRef("sk_invoice")], knowledge: [], changelog: { pending: [{ createdAt: "2026-12-09T02:00:00Z", operator: "刘顺", summary: "创建智能体" }], versions: [] }, purpose: "business" },
   // ── 技能数量超限提醒演示：挂载 17 个技能 ──
-  { id: "all-in-one-assistant", projectId: "workspace", name: "企业全能助手", desc: "演示数据：挂载了 17 个技能，用于查看技能页签的数量超限提醒。", avatar: "/avatar-agent-1.png", status: "saved", domain: "finance", createdAt: "2026-09-01T02:00:00Z", role: "协助员工处理财务、人事、供应链和销售相关事务。", skills: [skillRef("sk_approval_track"), skillRef("sk_ar"), skillRef("sk_contract"), skillRef("sk_credit"), skillRef("sk_delivery"), skillRef("sk_expense"), skillRef("sk_invoice"), skillRef("sk_leave"), skillRef("sk_price"), skillRef("sk_purchase"), skillRef("sk_salary"), skillRef("sk_sales_order_query"), skillRef("sk_sales_stats"), skillRef("sk_stock"), skillRef("sk_supplier"), skillRef("sk_trip_apply"), skillRef("sk_weekly_report")], knowledge: [], changelog: { pending: [{ createdAt: "2026-09-01T02:00:00Z", operator: "刘顺", summary: "创建智能体" }], versions: [] } },
+  { id: "all-in-one-assistant", projectId: "workspace", name: "企业全能助手", desc: "演示数据：挂载了 17 个技能，用于查看技能页签的数量超限提醒。", avatar: "/avatar-agent-1.png", status: "saved", domain: "finance", createdAt: "2026-09-01T02:00:00Z", role: "协助员工处理财务、人事、供应链和销售相关事务。", skills: [skillRef("sk_approval_track"), skillRef("sk_ar"), skillRef("sk_contract"), skillRef("sk_credit"), skillRef("sk_delivery"), skillRef("sk_expense"), skillRef("sk_invoice"), skillRef("sk_leave"), skillRef("sk_price"), skillRef("sk_purchase"), skillRef("sk_salary"), skillRef("sk_sales_order_query"), skillRef("sk_sales_stats"), skillRef("sk_stock"), skillRef("sk_supplier"), skillRef("sk_trip_apply"), skillRef("sk_weekly_report")], knowledge: [], changelog: { pending: [{ createdAt: "2026-09-01T02:00:00Z", operator: "刘顺", summary: "创建智能体" }], versions: [] }, purpose: "business" },
 ]
 
 /** 业务智能体的展示信息 mock：适用人群、示例问法、业务场景 */

@@ -116,7 +116,130 @@ function ExecutingBody(props: { part: DevActionCardPart }) {
 function PendingBody(props: { part: DevActionCardPart }) {
   // 检查与云端测试没有确认卡（直接执行、结果落卡），pending 态按理不会出现；业务组件卡按 kind 走自己的形态，提交卡按步骤走
   if (props.part.kind === "mcpapp") return <AppConfirmBody part={props.part} />
+  if (props.part.kind === "agent") return <AgentConfirmBody part={props.part} />
   return <ConfirmBody part={props.part} data={props.part.data} />
+}
+
+/* ───────────────────────── 智能体确认卡：提交（选路径 → 确认内容）、撤回、导出、删除 ───────────────────────── */
+
+/** 一并提交 / 一并撤回的下级成员清单（智能体与技能 / 组件同名动作的差异所在） */
+function MembersList(props: { members: NonNullable<DevActionCardData["members"]>; titleKey?: string }) {
+  const t = useT()
+  return (
+    <div className="flex flex-col gap-1 rounded-[10px] border border-[var(--border-weak-base)] bg-[var(--surface-base)] p-2.5">
+      <span className="text-[12px] font-medium leading-[18px] text-text-strong">{t(props.titleKey ?? "proto.devCard.agent.submit.membersDesc")}</span>
+      {props.members.map((m) => (
+        <span key={`${m.kind}:${m.id}`} className="text-[13px] leading-[20px] text-text-base">
+          · {t(m.kind === "skill" ? "proto.devCard.agent.member.skill" : "proto.devCard.agent.member.component")} {m.name}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+/** 路径选项（企业分发 / 个人自用）：企业不可用时置灰并显示原因 */
+function RouteOption(props: { title: string; desc: string; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      disabled={props.disabled}
+      onClick={props.onClick}
+      className="flex flex-col items-start gap-0.5 rounded-[10px] border border-[var(--border-weak-base)] px-3 py-2 text-left hover:border-[var(--primary-500)] disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      <span className="text-[13px] font-medium leading-[20px] text-text-strong">{props.title}</span>
+      <span className="text-[12px] leading-[18px] text-text-weak">{props.desc}</span>
+    </button>
+  )
+}
+
+/** 提交（会话卡两步）：先选路径，再确认内容（含一并提交的下级） */
+function AgentSubmitConfirm(props: { part: DevActionCardPart }) {
+  const t = useT()
+  const d = props.part.data
+  const send = (kind: string, arg?: unknown) => devCardAction(props.part.id, kind, arg)
+  if (d.step !== "confirm") {
+    return (
+      <>
+        <p className="text-[13px] leading-[20px] text-text-base">{t("proto.devCard.agent.submit.routeDesc")}</p>
+        <div className="flex flex-col gap-2">
+          <RouteOption
+            title={t("proto.devCard.agent.submit.enterpriseBtn")}
+            desc={d.enterpriseDisabled ?? t("proto.devCard.agent.submit.enterpriseDesc")}
+            disabled={!!d.enterpriseDisabled}
+            onClick={() => send("chooseRoute", "enterprise")}
+          />
+          <RouteOption
+            title={t("proto.devCard.agent.submit.personalBtn")}
+            desc={t("proto.devCard.agent.submit.personalDesc")}
+            onClick={() => send("chooseRoute", "personal")}
+          />
+        </div>
+        <div className="flex justify-end gap-3">
+          <BrandButton variant="auxiliary" size="normal" onClick={() => send("cancel")}>{t("kcode.skillDev.action.cancel")}</BrandButton>
+        </div>
+      </>
+    )
+  }
+  return (
+    <>
+      {(d.members?.length ?? 0) > 0 ? <MembersList members={d.members ?? []} /> : (
+        <p className="text-[13px] leading-[20px] text-text-weak">{t("proto.devCard.agent.submit.noMembers")}</p>
+      )}
+      <div className="flex justify-end gap-3">
+        <BrandButton variant="auxiliary" size="normal" onClick={() => send("cancel")}>{t("kcode.skillDev.action.cancel")}</BrandButton>
+        <BrandButton variant="primary" size="normal" onClick={() => send("confirm")}>
+          {t(d.route === "personal" ? "proto.devCard.agent.submit.personalBtn" : "proto.devCard.agent.submit.enterpriseBtn")}
+        </BrandButton>
+      </div>
+    </>
+  )
+}
+
+function AgentConfirmBody(props: { part: DevActionCardPart }) {
+  const t = useT()
+  const d = props.part.data
+  const send = (kind: string, arg?: unknown) => devCardAction(props.part.id, kind, arg)
+  if (props.part.action === "submit") return <AgentSubmitConfirm part={props.part} />
+  if (props.part.action === "withdraw") {
+    return (
+      <>
+        <p className="text-[13px] leading-[20px] text-text-base">{t("proto.devCard.agent.withdraw.desc")}</p>
+        {(d.members?.length ?? 0) > 0 && <MembersList members={d.members ?? []} titleKey="proto.devCard.agent.withdraw.membersDesc" />}
+        <div className="flex justify-end gap-3">
+          <BrandButton variant="auxiliary" size="normal" onClick={() => send("cancel")}>{t("kcode.skillDev.action.cancel")}</BrandButton>
+          <BrandButton variant="primary" size="normal" onClick={() => send("confirm")}>{t("kcode.agentConfig.withdraw.confirmBtn")}</BrandButton>
+        </div>
+      </>
+    )
+  }
+  if (props.part.action === "export") {
+    return (
+      <>
+        <p className="text-[13px] leading-[20px] text-text-base">{t("proto.devCard.agent.export.desc")}</p>
+        <div className="flex items-center gap-2">
+          <span className="shrink-0 text-[12px] leading-[18px] text-text-weak">{t("proto.devCard.export.dir")}</span>
+          <span className="min-w-0 flex-1 truncate rounded-[8px] border border-[var(--border-weak-base)] bg-[var(--input-base)] px-2.5 py-1.5 text-[13px] leading-[20px] text-text-base">
+            {d.dir || t("proto.devCard.export.dirPlaceholder")}
+          </span>
+          <BrandButton variant="auxiliary" size="normal" onClick={() => send("pickDir")}>{t("proto.devCard.export.pickDir")}</BrandButton>
+        </div>
+        <div className="flex justify-end gap-3">
+          <BrandButton variant="auxiliary" size="normal" onClick={() => send("cancel")}>{t("kcode.skillDev.action.cancel")}</BrandButton>
+          <BrandButton variant="primary" size="normal" disabled={!d.dir?.trim()} onClick={() => send("confirm")}>{t("proto.devCard.export.btn")}</BrandButton>
+        </div>
+      </>
+    )
+  }
+  return (
+    <>
+      <Warn text={t("kcode.agentDev.delete.content")} />
+      <ConfirmCheck checked={!!d.confirmed} label={t("proto.devCard.agent.delete.confirm")} onChange={(checked) => send("toggleConfirm", checked)} />
+      <div className="flex justify-end gap-3">
+        <BrandButton variant="auxiliary" size="normal" onClick={() => send("cancel")}>{t("kcode.skillDev.action.cancel")}</BrandButton>
+        <BrandButton variant="primary" size="normal" disabled={!d.confirmed} onClick={() => send("confirm")}>{t("kcode.agentDev.delete.confirm")}</BrandButton>
+      </div>
+    </>
+  )
 }
 
 /* ───────────────────────── 业务组件确认卡：提交 / 导出 / 删除（文案与开发页确认框同一组线上 key） ───────────────────────── */

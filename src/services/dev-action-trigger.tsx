@@ -20,13 +20,14 @@ import { usePersonalSkills } from "@/stores/personal-skills"
 import { usePrompt } from "@/stores/prompt"
 import { useSync } from "@/stores/sync"
 import { sessionService } from "@/services/session"
-import { mcpAppService, skillService } from "@/services/dev"
+import { agentService, mcpAppService, skillService } from "@/services/dev"
+import { resolveBundle } from "@/features/agent-bundle-submit/bundle"
 import { sleep } from "@/mock/latency"
 import { patchDevActionCard, pushDevActionCard } from "@/mock/stream-engine"
 import type { DevActionCardData, DevActionCardPart, DevCardAction, DevCardState } from "@/mock/types"
 import { verdictOf } from "@/mock/fixtures/inspection-report"
 import { useLocaleStore } from "@/i18n"
-import type { McpApp, Skill, SkillScope } from "@/mock/fixtures/dev"
+import type { Agent, McpApp, Skill, SkillScope } from "@/mock/fixtures/dev"
 import type { DevActionResult } from "@/mock/dev-action"
 import { CONFIRM_ACTIONS } from "@/mock/dev-action"
 
@@ -89,7 +90,7 @@ interface Chain {
   id: number
   options: TriggerOptions
   /** 本次动作的目标与动作名：登记「进行中」用（互斥规则与卡片菜单一致，跨入口共享） */
-  target?: { kind: "skill" | "mcpapp"; id: string; action: string }
+  target?: { kind: "skill" | "mcpapp" | "agent"; id: string; action: string }
   /** 正在换层：此时关掉的旧层不算取消 */
   switching: boolean
   /** 用户已确认、程序正在执行 */
@@ -224,7 +225,7 @@ export function devConfirmPending(): boolean {
  * 该对象此刻是否有动作正在进行中；有则返回原因（给会话的前置检测用）。
  * 进行中的动作自己不算（如云端测试 → 提交的多步请求里，上一步已结算，不会自挡）。
  */
-export function devObjectBusyReason(kind: "skill" | "mcpapp", id: string): string | undefined {
+export function devObjectBusyReason(kind: "skill" | "mcpapp" | "agent", id: string): string | undefined {
   const action = busyMap.get(`${kind}:${id}`)
   if (!action) return undefined
   const label = BUSY_LABEL[action] ? t(BUSY_LABEL[action]) : action
@@ -295,14 +296,16 @@ export function navigateFromDevAction(to: string) {
  * 打开本地测试会话：只新建一个「测试 · 名称」会话，不改任何对象状态。
  * 返回 ok=false 时 reason 是没打开的原因。
  */
-export async function openLocalTest(kind: "skill" | "mcpapp", id: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+export async function openLocalTest(kind: "skill" | "mcpapp" | "agent", id: string): Promise<{ ok: true } | { ok: false; reason: string }> {
   if (!useSync.getState().ready) await useSync.getState().bootstrap()
   const object =
     kind === "skill"
       ? devStore.skills.find((x) => x.id === id)
-      : devStore.mcpApps.find((x) => x.appCode === id)
-  const name = object ? (kind === "skill" ? (object as Skill).displayName : (object as McpApp).appName) : ""
-  if (!object) return { ok: false, reason: t(kind === "skill" ? "proto.devAction.skillMissing" : "proto.devAction.mcpAppMissing") }
+      : kind === "mcpapp"
+        ? devStore.mcpApps.find((x) => x.appCode === id)
+        : devStore.agents.find((x) => x.id === id)
+  const name = object ? (kind === "skill" ? (object as Skill).displayName : kind === "mcpapp" ? (object as McpApp).appName : (object as Agent).name) : ""
+  if (!object) return { ok: false, reason: t(kind === "skill" ? "proto.devAction.skillMissing" : kind === "mcpapp" ? "proto.devAction.mcpAppMissing" : "proto.devAction.agentMissing") }
   const session = await sessionService.create(object.projectId, t("proto.devAction.testSessionTitle", { name }), { objectId: `${kind}:${id}` })
   useSync.getState().apply({ type: "session.updated", session: structuredClone(session) })
   useSync.setState((s) => ({ messages: { ...s.messages, [session.id]: [] } }))
@@ -1439,6 +1442,238 @@ export function runMcpAppCloudTest(app: McpApp, options: TriggerOptions = {}): P
       await sleep(1400)
       await mcpAppService.patch(app.appCode, { tested: true })
       showToast({ variant: "success", description: t("kcode.mcpApp.action.testSandboxSuccess") })
+      return ok()
+    })
+  })
+}
+
+/* ───────────────── 智能体会话卡流（PRD《会话方式发起-智能体》§4） ─────────────────
+ * 智能体抽屉按钮不经这里（走 useAgentActions 的现有弹窗）；只有会话发起的请求会进来。
+ * 提交是两步：先在卡上选路径（企业分发 / 个人自用），再确认内容（含一并提交的下级）后执行。
+ * 撤回连下级一起回滚（与抽屉撤回同一套）；导出、删除与其他对象的会话卡同形态。 */
+
+/** 智能体里需要确认卡的四个动作 */
+export type AgentConfirmAction = "submit" | "withdraw" | "export" | "delete"
+
+export function openAgentConfirm(agent: Agent, action: AgentConfirmAction, options: TriggerOptions = {}, exportPath?: string) {
+  const chain = newChain(options)
+  chain.target = { kind: "agent", id: agent.id, action }
+  if (chain.fromSession && options.ticket) return agentCardFlow(chain, agent, action, options.ticket, exportPath)
+  // 非会话入口不从这里走（抽屉按钮有现有弹窗）
+  settle(chain, failed(t("proto.devAction.unavailable")))
+}
+
+/** 一并提交的下级：本地引用的技能与它绑定的组件（role=submit；被占用 / 缺失的由前置口径另行说明） */
+function submitMembersOf(agent: Agent): NonNullable<DevActionCardData["members"]> {
+  return resolveBundle(agent, devStore.skills, devStore.mcpApps)
+    .filter((x) => x.kind !== "agent" && x.role === "submit")
+    .map((x) => ({ kind: x.kind === "skill" ? ("skill" as const) : ("component" as const), id: x.id, name: x.name }))
+}
+
+function agentCardFlow(chain: Chain, agent: Agent, action: AgentConfirmAction, ticket: string, exportPath?: string) {
+  markBusy(chain)
+  const push: CardPush = (init) => {
+    const partId = pushDevActionCard(ticket, init)
+    if (!partId) settle(chain, failed(t("proto.devAction.notWaiting")))
+    return partId
+  }
+  switch (action) {
+    case "submit": return submitAgentCardFlow(chain, agent, ticket, push)
+    case "withdraw": return withdrawAgentCardFlow(chain, agent, ticket, push)
+    case "export": return exportAgentCardFlow(chain, agent, ticket, push, exportPath)
+    case "delete": return deleteAgentCardFlow(chain, agent, ticket, push)
+  }
+}
+
+/** 提交（会话卡两步）：选路径 → 确认内容（含下级）→ 发布前检测 → 提交；结论回写卡上 */
+function submitAgentCardFlow(chain: Chain, agent: Agent, ticket: string, push: CardPush) {
+  const members = submitMembersOf(agent)
+  // 企业分发不可用的原因（审核中 / 已发布无修改由前置拦下，这里只剩下级被别的审核单占用）
+  const blocked = resolveBundle(agent, devStore.skills, devStore.mcpApps).find((x) => x.kind !== "agent" && x.role === "blocked")
+  const partId = push({ kind: "agent", action: "submit", state: "pending", name: agent.name, code: agent.id,
+    data: { step: "route", members, enterpriseDisabled: blocked?.note } })
+  if (!partId) return
+  let route: "enterprise" | "personal" | undefined
+  const cancel = () => {
+    patchDevActionCard(ticket, partId, { state: "cancelled", data: { note: t("proto.devCard.cancelled") } })
+    settle(chain, { status: "cancelled" })
+    freezeCard(partId)
+  }
+  cardFlows.set(partId, {
+    onAction: (kind, arg) => {
+      if (chain.settled) return
+      if (kind === "cancel") return cancel()
+      if (kind === "chooseRoute") {
+        route = arg === "personal" ? "personal" : "enterprise"
+        if (route === "enterprise" && blocked) return
+        patchDevActionCard(ticket, partId, { data: { step: "confirm", route } })
+        return
+      }
+      if (kind !== "confirm" || !route) return
+      patchDevActionCard(ticket, partId, { state: "executing", data: { note: t("proto.devCard.agent.submit.checking") } })
+      beginExecuting(chain)
+      void (async () => {
+        await sleep(1100) // 发布前检测（规范、依赖、安全）演示
+        if (route === "personal") {
+          await agentService.patch(agent.id, { status: "published", backendStatus: "published" })
+          showToast({ variant: "success", description: t("proto.devCard.agent.submit.personalDone") })
+          patchDevActionCard(ticket, partId, { state: "done", data: { note: t("proto.devCard.agent.submit.personalDone") } })
+          finishExecuting(chain, ok({ route: "personal" }))
+        } else {
+          await agentService.patch(agent.id, { status: "submitted", backendStatus: "submitted" })
+          for (const m of members) {
+            if (m.kind === "skill") await skillService.patch(m.id, { enterpriseStatus: "submitted" })
+            else await mcpAppService.patch(m.id, { mcpStatus: "PENDING_REVIEW" })
+          }
+          patchDevActionCard(ticket, partId, { state: "done", data: { note: t("proto.devCard.agent.submit.enterpriseDone") } })
+          finishExecuting(chain, ok({ route: "enterprise" }))
+        }
+        freezeCard(partId)
+      })()
+    },
+  })
+}
+
+/** 撤回（会话卡）：智能体连同一并提交的下级一起回到可编辑，Console 审核单一并撤回 */
+function withdrawAgentCardFlow(chain: Chain, agent: Agent, ticket: string, push: CardPush) {
+  const members = submitMembersOf(agent)
+  const partId = push({ kind: "agent", action: "withdraw", state: "pending", name: agent.name, code: agent.id, data: { members } })
+  if (!partId) return
+  cardFlows.set(partId, {
+    onAction: (kind) => {
+      if (chain.settled) return
+      if (kind === "cancel") {
+        patchDevActionCard(ticket, partId, { state: "cancelled", data: { note: t("proto.devCard.cancelled") } })
+        settle(chain, { status: "cancelled" })
+        freezeCard(partId)
+        return
+      }
+      if (kind !== "confirm") return
+      patchDevActionCard(ticket, partId, { state: "executing", data: { note: t("proto.devCard.agent.withdraw.running") } })
+      beginExecuting(chain)
+      void (async () => {
+        await sleep(900)
+        for (const m of members) {
+          if (m.kind === "skill") await skillService.patch(m.id, { enterpriseStatus: "withdrawn", entChanged: true })
+          else await mcpAppService.patch(m.id, { mcpStatus: "" })
+        }
+        await agentService.withdraw(agent.id)
+        showToast({ variant: "success", description: t("kcode.agentDev.withdraw.success") })
+        patchDevActionCard(ticket, partId, { state: "done", data: { note: t("kcode.agentDev.withdraw.success") } })
+        freezeCard(partId)
+        finishExecuting(chain, ok())
+      })()
+    },
+  })
+}
+
+/** 导出（会话卡）：选目录后导出交付包（选目录仍用现有窗口；对话里说的路径只作默认位置） */
+function exportAgentCardFlow(chain: Chain, agent: Agent, ticket: string, push: CardPush, exportPath?: string) {
+  const partId = push({ kind: "agent", action: "export", state: "pending", name: agent.name, code: agent.id, data: { dir: exportPath ?? "" } })
+  if (!partId) return
+  let dir = exportPath ?? ""
+  cardFlows.set(partId, {
+    onAction: (kind) => {
+      if (chain.settled) return
+      if (kind === "cancel") {
+        patchDevActionCard(ticket, partId, { state: "cancelled", data: { note: t("proto.devCard.cancelled") } })
+        settle(chain, { status: "cancelled" })
+        freezeCard(partId)
+        return
+      }
+      if (kind === "pickDir") {
+        show(() => (
+          <PickExportDirDialog
+            defaultPath={dir || exportPath}
+            fromSession
+            onCancel={() => {
+              if (chain.settled) return
+              patchDevActionCard(ticket, partId, { state: "cancelled", data: { note: t("proto.devCard.cancelled") } })
+              settle(chain, { status: "cancelled" })
+              freezeCard(partId)
+            }}
+            onPicked={(pick) => {
+              dir = pick.path
+              patchDevActionCard(ticket, partId, { data: { dir } })
+              chain.hasTask = true
+              useDialogStore.getState().close()
+              queueMicrotask(() => { chain.hasTask = false })
+            }}
+          />
+        ), chain)
+        return
+      }
+      if (kind !== "confirm" || !dir.trim()) return
+      patchDevActionCard(ticket, partId, { state: "executing", data: { note: t("proto.devCard.export.running") } })
+      beginExecuting(chain)
+      void (async () => {
+        await sleep(500)
+        patchDevActionCard(ticket, partId, { state: "done", data: { note: t("proto.devCard.export.done", { dir }) } })
+        freezeCard(partId)
+        finishExecuting(chain, ok({ files: 1, dir }))
+      })()
+    },
+  })
+}
+
+/** 删除（会话卡）：勾选确认后删本地（警告文案与抽屉删除确认同一组线上 key；云端版本不受影响） */
+function deleteAgentCardFlow(chain: Chain, agent: Agent, ticket: string, push: CardPush) {
+  const partId = push({ kind: "agent", action: "delete", state: "pending", name: agent.name, code: agent.id, data: { confirmed: false } })
+  if (!partId) return
+  let confirmed = false
+  cardFlows.set(partId, {
+    onAction: (kind, arg) => {
+      if (chain.settled) return
+      if (kind === "toggleConfirm") {
+        confirmed = !!arg
+        patchDevActionCard(ticket, partId, { data: { confirmed } })
+        return
+      }
+      if (kind === "cancel") {
+        patchDevActionCard(ticket, partId, { state: "cancelled", data: { note: t("proto.devCard.cancelled") } })
+        settle(chain, { status: "cancelled" })
+        freezeCard(partId)
+        return
+      }
+      if (kind !== "confirm" || !confirmed) return
+      patchDevActionCard(ticket, partId, { state: "executing", data: { note: t("proto.devCard.delete.running") } })
+      beginExecuting(chain)
+      void (async () => {
+        await sleep(600)
+        await agentService.remove(agent.id)
+        showToast({ variant: "success", title: t("kcode.agentDev.delete.success") })
+        patchDevActionCard(ticket, partId, { state: "done", data: { note: t("proto.devCard.agent.delete.done") } })
+        freezeCard(partId)
+        finishExecuting(chain, ok())
+      })()
+    },
+  })
+}
+
+/** 智能体云端测试（会话发起）：不确认（与按钮一致），推到测试环境；结论写在结果卡上 */
+export function runAgentCloudTest(agent: Agent, options: TriggerOptions = {}): Promise<DevActionResult> {
+  const chain = newChain(options)
+  return new Promise((resolve) => {
+    chain.target = { kind: "agent", id: agent.id, action: "test" }
+    chain.options = { ...options, onResult: resolve }
+    if (chain.fromSession && options.ticket) {
+      const ticket = options.ticket
+      markBusy(chain)
+      const partId = pushDevActionCard(ticket, { kind: "agent", action: "cloudTest", state: "executing", name: agent.name, code: agent.id, data: { note: t("proto.devCard.agent.cloudTest.running") } })
+      if (!partId) return settle(chain, failed(t("proto.devAction.notWaiting")))
+      void (async () => {
+        await sleep(1200)
+        await agentService.patch(agent.id, { isChanged: true })
+        patchDevActionCard(ticket, partId, { state: "done", data: { note: t("proto.devCard.agent.cloudTest.done") } })
+        freezeCard(partId)
+        settle(chain, ok())
+      })()
+      return
+    }
+    void execute(chain, async () => {
+      await sleep(1200)
+      await agentService.patch(agent.id, { isChanged: true })
+      showToast({ variant: "success", description: t("kcode.agentConfig.test") })
       return ok()
     })
   })

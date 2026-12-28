@@ -1,6 +1,6 @@
 import { devStore } from "./dev-store"
 import { db } from "./db"
-import type { McpApp, Skill } from "./fixtures/dev"
+import type { Agent, McpApp, Skill } from "./fixtures/dev"
 import { testBlockOf, useEnvScenario } from "@/features/env-source/env-scenario"
 import { configMissing, configTarget } from "@/features/artifact-config/config-state"
 import { projects } from "./fixtures/projects"
@@ -12,7 +12,7 @@ import { componentDirOf } from "@/features/mcp-app-detail/info"
  * 剧本（mock/scenarios/dev-action-*.ts）只消费这里解析出来的结构，不自己猜对象。
  */
 
-export type DevObjectKind = "skill" | "mcpapp"
+export type DevObjectKind = "skill" | "mcpapp" | "agent"
 export type DevActionKind =
   | "localTest"
   | "cloudTest"
@@ -34,7 +34,7 @@ export interface DevActionResult {
 }
 
 export interface DevActionRequest {
-  kind: "skill" | "mcpapp"
+  kind: "skill" | "mcpapp" | "agent"
   action: DevActionKind
   /** 技能 id 或业务组件 appCode */
   id: string
@@ -64,10 +64,7 @@ const norm = (value: string) => value.trim().toLowerCase().replace(/[\s_-]+/g, "
 export function locateDevObject(kind: DevObjectKind, projectId: string, query: string): DevCandidate[] {
   const q = norm(query)
   if (!q) return []
-  const all =
-    kind === "skill"
-      ? devStore.skills.filter((x) => x.projectId === projectId).map(skillCandidate)
-      : devStore.mcpApps.filter((x) => x.projectId === projectId).map(appCandidate)
+  const all = candidatesOf(kind, projectId)
   const exact = all.filter((x) => norm(x.code) === q || norm(x.name) === q)
   if (exact.length > 0) return exact
   // 单个字符不作模糊匹配：编码里到处都是它（「c」能命中 3 个 kdcloud_*），这种属于「没找到、给出接近的」，不是候选（PRD AC-37）
@@ -89,10 +86,7 @@ export function locateDevObject(kind: DevObjectKind, projectId: string, query: s
  */
 export function matchByNameInText(kind: DevObjectKind, projectId: string, text: string): DevCandidate | undefined {
   if (!text) return undefined
-  const all =
-    kind === "skill"
-      ? devStore.skills.filter((x) => x.projectId === projectId).map(skillCandidate)
-      : devStore.mcpApps.filter((x) => x.projectId === projectId).map(appCandidate)
+  const all = candidatesOf(kind, projectId)
   // 名字长的优先：原话同时包含「库存查询」与「库存查询（明细）」时，取更具体的那个
   const hits = all.filter((x) => x.name && text.includes(x.name)).sort((a, b) => b.name.length - a.name.length)
   return hits.length > 0 && !(hits.length > 1 && hits[0].name.length === hits[1].name.length) ? hits[0] : undefined
@@ -106,14 +100,40 @@ export function locateInOtherProjects(kind: DevObjectKind, projectId: string, qu
   const q = norm(query)
   if (q.length < 2) return []
   // 候选连同所属工程一起带出：提示里要写「X 在「工程名」里」
-  const withProject = (
-    kind === "skill"
-      ? devStore.skills.filter((x) => x.projectId !== projectId).map((x) => ({ cand: skillCandidate(x), projectId: x.projectId }))
-      : devStore.mcpApps.filter((x) => x.projectId !== projectId).map((x) => ({ cand: appCandidate(x), projectId: x.projectId }))
-  ).map(({ cand, projectId: pid }) => ({ ...cand, projectName: projects.find((p) => p.id === pid)?.name ?? pid }))
+  const withProject = candidatesOf(kind, undefined, projectId)
+    .map((cand) => ({ cand, pid: cand.kind === "skill" ? devStore.skills.find((x) => x.id === cand.id)?.projectId : cand.kind === "mcpapp" ? devStore.mcpApps.find((x) => x.appCode === cand.id)?.projectId : devStore.agents.find((x) => x.id === cand.id)?.projectId }))
+    .map(({ cand, pid }) => ({ ...cand, projectName: projects.find((p) => p.id === pid)?.name ?? pid ?? "" }))
   const exact = withProject.filter((x) => norm(x.code) === q || norm(x.name) === q)
   if (exact.length > 0) return exact.slice(0, 2)
   return withProject.filter((x) => norm(x.name).includes(q) || norm(x.code).includes(q)).slice(0, 2)
+}
+
+/** 对象名的尾部称谓：用户说「X助手」时对象可能叫「X专家」「X智能体」，剥掉后按核心名对 */
+const ALIAS_TAIL = /(助手|智能体|专家|助理|团队|机器人|bot|agent)+$/i
+
+/**
+ * 称谓容差匹配：剥掉尾部称谓后核心名相等或互相包含（PRD《会话方式发起-智能体》认知表「说『销售周报助手』」）。
+ * 核心名至少 2 字才认，避免「销售」这类两字泛词把多个不相关对象都认上。
+ */
+export function aliasMatch(query: string, name: string): boolean {
+  const q = norm(query).replace(ALIAS_TAIL, "")
+  const n = norm(name).replace(ALIAS_TAIL, "")
+  if (!q || !n || Math.min(q.length, n.length) < 2) return false
+  return q === n || q.includes(n) || n.includes(q)
+}
+
+/**
+ * 原话里完整出现了名字、但对象不在当前工程的：多对象点名时（「把 A 和 B 都提交了」，B 在别的工程）
+ * 解析只会留下当前工程命中的名字，B 会被静默丢掉——这里按原话把 B 找回来，供剧本告知去向。
+ * 只认名字完整出现（与 matchByNameInText 同口径），不做模糊匹配，避免误提示。
+ */
+export function crossNamesInText(kind: DevObjectKind, projectId: string, text: string): Array<{ name: string; projectName: string }> {
+  const pidOf = (id: string) =>
+    kind === "skill" ? devStore.skills.find((x) => x.id === id)?.projectId : kind === "mcpapp" ? devStore.mcpApps.find((x) => x.appCode === id)?.projectId : devStore.agents.find((x) => x.id === id)?.projectId
+  return candidatesOf(kind, undefined, projectId)
+    .filter((c) => c.name && text.includes(c.name))
+    .map((c) => ({ name: c.name, projectName: projects.find((p) => p.id === pidOf(c.id))?.name ?? pidOf(c.id) ?? "" }))
+    .sort((a, b) => b.name.length - a.name.length)
 }
 
 export const skillCandidate = (skill: Skill): DevCandidate => ({
@@ -135,6 +155,31 @@ const appCandidate = (app: McpApp): DevCandidate => ({
   dir: componentDirOf(app, projects.find((p) => p.id === app.projectId)?.worktree),
 })
 
+/** 当前工程（或指定工程之外）的某类对象候选：三类对象共用一套定位逻辑 */
+function candidatesOf(kind: DevObjectKind, projectId?: string, excludeProjectId?: string): DevCandidate[] {
+  if (kind === "skill") {
+    const list = projectId ? devStore.skills.filter((x) => x.projectId === projectId) : excludeProjectId ? devStore.skills.filter((x) => x.projectId !== excludeProjectId) : devStore.skills
+    return list.map(skillCandidate)
+  }
+  if (kind === "mcpapp") {
+    const list = projectId ? devStore.mcpApps.filter((x) => x.projectId === projectId) : excludeProjectId ? devStore.mcpApps.filter((x) => x.projectId !== excludeProjectId) : devStore.mcpApps
+    return list.map(appCandidate)
+  }
+  // 智能体只认业务智能体（PRD《会话方式发起-智能体》范围：开发 / 团队智能体的发布另行需求）
+  const list = projectId ? devStore.agents.filter((x) => x.projectId === projectId && x.purpose === "business") : excludeProjectId ? devStore.agents.filter((x) => x.projectId !== excludeProjectId && x.purpose === "business") : devStore.agents.filter((x) => x.purpose === "business")
+  return list.map(agentCandidate)
+}
+
+export const agentCandidate = (agent: Agent): DevCandidate => ({
+  kind: "agent",
+  id: agent.id,
+  name: agent.name,
+  code: agent.id,
+  status: agent.status,
+  // 智能体目录（编码即目录名），同名候选靠它分得清
+  dir: `${projects.find((p) => p.id === agent.projectId)?.worktree ?? ""}/agents/${agent.id}`,
+})
+
 /**
  * 记住本会话最近一次定位 / 选定的对象：用户随后说「提交」「把它导出」时不用再说一遍名字。
  * 写在 session.context 上——与「从开发页点编辑进来」用的是同一个字段，读的时候自然合流。
@@ -153,16 +198,16 @@ export function contextDevObject(sessionId: string | undefined, projectId: strin
   // 1）编辑会话：地址里带的 kdskill / mcpapp 在 use-edit-session 时写进了 session.context
   const context = session.context
   if (context) {
-    const found = context.kind === "skill" ? devStore.skills.find((x) => x.id === context.id) : devStore.mcpApps.find((x) => x.appCode === context.id)
-    if (found) return context.kind === "skill" ? skillCandidate(found as Skill) : appCandidate(found as McpApp)
+    const found = context.kind === "skill" ? devStore.skills.find((x) => x.id === context.id) : context.kind === "mcpapp" ? devStore.mcpApps.find((x) => x.appCode === context.id) : devStore.agents.find((x) => x.id === context.id)
+    if (found) return context.kind === "skill" ? skillCandidate(found as Skill) : context.kind === "mcpapp" ? appCandidate(found as McpApp) : agentCandidate(found as Agent)
   }
   // 2）本地测试会话：objectId 指向被测对象
   if (session.localTest?.objectId) {
     const [k, id] = session.localTest.objectId.split(":")
-    const kind: DevObjectKind | undefined = k === "skill" ? "skill" : k === "mcpapp" ? "mcpapp" : undefined
+    const kind: DevObjectKind | undefined = k === "skill" ? "skill" : k === "mcpapp" ? "mcpapp" : k === "agent" ? "agent" : undefined
     if (!kind) return undefined
-    const found = kind === "skill" ? devStore.skills.find((x) => x.id === id) : devStore.mcpApps.find((x) => x.appCode === id)
-    if (found) return kind === "skill" ? skillCandidate(found as Skill) : appCandidate(found as McpApp)
+    const found = kind === "skill" ? devStore.skills.find((x) => x.id === id) : kind === "mcpapp" ? devStore.mcpApps.find((x) => x.appCode === id) : devStore.agents.find((x) => x.id === id)
+    if (found) return kind === "skill" ? skillCandidate(found as Skill) : kind === "mcpapp" ? appCandidate(found as McpApp) : agentCandidate(found as Agent)
   }
   // 3）普通会话：最近一张产物卡片指向的对象（用户刚让 AI 建好 / 改完的那个）
   const messages = db.messages.filter((x) => x.sessionId === sessionId)
@@ -210,7 +255,7 @@ const stripSkill = (prompt: string) => prompt.replace(/^\/\S+\s*/, "").trim()
 const ACTION_SPLIT = /本地|云端|远程|远端|线上|测试|测一下|测一测|提交|撤回|删除|删掉|删了|导出|检测|检查|安装|上传|打包|一下|这个|那个|它/
 /** 抽对象名时要去掉的口语成分：对象类型词、条件与连接词、语气词、标点 */
 const FILLER =
-  /(这个|那个|该|当前|这些|那些)?(业务组件|卡片组件|组件|技能)|这些|那些|该|当前|没问题|可以|通过|成功|的话|如果|然后|之后|以后|ok|okay|好的|好|嗯|[，。,.！!？?、；;：:\s]+/gi
+  /(这个|那个|该|当前|这些|那些)?(业务智能体|业务组件|卡片组件|智能体|搭档|组件|技能)|这些|那些|该|当前|没问题|可以|通过|成功|的话|如果|然后|之后|以后|ok|okay|好的|好|嗯|[，。,.！!？?、；;：:\s]+/gi
 /** 段首的客套与介词、段尾的语气词：只在两头去掉，不碰名字中间的字（如「办理请假申请」里的「请」）。
  *  段首含第一人称代词（我 / 我们 / 您…）：「我要安装技能」这类话剥完只剩动作词与类型词，对象名判为「没说」，
  *  走「没说是哪个」的提问分支，而不是把「我要」当技能名去查。 */
@@ -266,7 +311,8 @@ export function protectedNamesOf(projectId: string | undefined): string[] {
   if (!projectId) return []
   const skills = devStore.skills.filter((x) => x.projectId === projectId)
   const apps = devStore.mcpApps.filter((x) => x.projectId === projectId)
-  return [...skills.flatMap((x) => [x.displayName, x.name]), ...apps.flatMap((x) => [x.appName, x.appCode])]
+  const agents = devStore.agents.filter((x) => x.projectId === projectId)
+  return [...skills.flatMap((x) => [x.displayName, x.name]), ...apps.flatMap((x) => [x.appName, x.appCode]), ...agents.flatMap((x) => [x.name, x.id])]
     .filter((x) => x && x.trim().length > 0)
     // 长的先替换：短名是长名的一部分时，先摘长的
     .sort((a, b) => b.length - a.length)
@@ -274,7 +320,7 @@ export function protectedNamesOf(projectId: string | undefined): string[] {
 
 /** 所有工程里的对象名：抽对象名时只用来判断「剩下的正好是一个名字」，不参与动作词遮罩（遮罩仍只认当前工程） */
 const allObjectNames = (): string[] =>
-  [...devStore.skills.flatMap((x) => [x.displayName, x.name]), ...devStore.mcpApps.flatMap((x) => [x.appName, x.appCode])].filter((x) => x && x.trim().length > 0)
+  [...devStore.skills.flatMap((x) => [x.displayName, x.name]), ...devStore.mcpApps.flatMap((x) => [x.appName, x.appCode]), ...devStore.agents.flatMap((x) => [x.name, x.id])].filter((x) => x && x.trim().length > 0)
 
 /**
  * 把原话里出现的已知对象名、引号里的内容换成等长占位：位置不变，动作词的位置和上下文不受影响。
@@ -338,8 +384,11 @@ export function parseDevAction(prompt: string, projectId?: string): ParsedDevAct
   const test = has(/测(一下|试|一测|个试|测)?/) && !has(/测试用例|评测|检测/)
   const upload = has(/上传|传上去|传一下|推上去/)
   const withdraw = has(/撤回|撤了|撤销提交|撤回提交|撤回一下/)
-  // 「撤回提交 / 撤销提交」连在一起说时，「提交」是撤回的宾语，不算另一个动作；「提交，然后撤回」「撤回后重新提交」里两个都算
-  const submit = has(/提交|提审|送审|弄到企业|发到企业|发布到企业/) && !has(/(撤回|撤销|撤了)(一下)?提交/)
+  // 「撤回提交 / 撤回X的提交」里「提交」是撤回的宾语，不算另一个动作；「提交，然后撤回」「撤回后再提交」里两个都算（顺序词隔开）
+  const submit =
+    has(/提交|提审|送审|弄到企业|发到企业|发布到企业/) &&
+    !has(/(撤回|撤销|撤了)(一下)?提交/) &&
+    !(withdraw && /(撤回|撤销|撤了)[^，。,.]{0,20}提交[一下]?(吧|了|哈|呢)?$/.test(masked) && !/(再|又|然后|之后|而后|接着|重新)/.test(masked))
   const check = has(/检测|检查|检一下|扫一下|体检/) && !has(/环境|预检/)
   const install = has(/安装|装到我的|装到个人|装进个人/)
   const exp = has(/导出|导一下|拿出文件|打包拿走/)
@@ -389,11 +438,12 @@ export function parseDevAction(prompt: string, projectId?: string): ParsedDevAct
   const known = knownNamesIn(source, projectId)[0]
   // 没点名已知对象、也不在引号里时：按动作词切段抽名字
   result.query = quoted ?? known?.name ?? objectNameOf(source, [...protectedNamesOf(projectId), ...allObjectNames()])
-  result.multiple = has(/都|全部|所有|一起|每个/) && has(/技能|组件|这些|那些/)
+  result.multiple = has(/都|全部|所有|一起|每个/) && has(/技能|组件|智能体|搭档|这些|那些/)
 
   const saysSkill = has(/技能/) && !has(/组件/)
   const saysApp = has(/组件|业务组件|卡片组件/)
-  result.kind = saysApp && !saysSkill ? "mcpapp" : saysSkill ? "skill" : undefined
+  const saysAgent = has(/智能体|搭档/)
+  result.kind = saysApp && !saysSkill ? "mcpapp" : saysSkill ? "skill" : saysAgent ? "agent" : undefined
   // 一次点名了「合同和销售这两个」：拆开各自定位，至少两个名字有命中才按「一次只能对一个」处理；
   // 说「都 / 全部」的 multiple 上面已判。点名了引号对象或完整对象名的也不拆（那是明确的一个对象）
   if (projectId && result.kind && result.query && !quoted && !known?.name && !result.multiple) {
@@ -485,12 +535,25 @@ export function appPrecheck(app: McpApp, action: DevActionKind): string | undefi
 
 /** 变体：个人版一律不可用；Web 端按各动作现状 */
 export function variantPrecheck(kind: DevObjectKind, action: DevActionKind, env: DevActionEnv = devActionEnv): string | undefined {
-  if (env.personalEdition) return kind === "skill" ? "个人版不支持从会话发起技能操作，请在企业版操作" : "个人版不支持从会话发起业务组件操作，请在企业版操作"
+  if (env.personalEdition)
+    return kind === "skill" ? "个人版不支持从会话发起技能操作，请在企业版操作" : kind === "mcpapp" ? "个人版不支持从会话发起业务组件操作，请在企业版操作" : "个人版不支持从会话发起智能体操作，请在企业版操作"
   if (env.web) {
-    const blocked =
-      kind === "skill" ? ["check", "install", "submit", "export", "withdraw"] : ["export"]
+    const blocked = kind === "skill" ? ["check", "install", "submit", "export", "withdraw"] : ["export"]
     if (blocked.includes(action)) return action === "export" ? "网页端不支持导出，请前往桌面端" : "网页端不支持当前操作，请前往桌面端"
   }
+  return undefined
+}
+
+/** 智能体动作自身的前置（与抽屉按钮同一道门，PRD《会话方式发起-智能体》§4 前置）：状态不满足时如实告知，不发起 */
+export function agentPrecheck(agent: Agent, action: DevActionKind): string | undefined {
+  if (action === "withdraw" && agent.backendStatus !== "submitted")
+    return agent.backendStatus === "published" ? "该智能体已发布，没有在途的提交可撤" : agent.backendStatus === "rejected" ? "该智能体已被驳回，没有在途的提交可撤" : "该智能体当前没有在审核中的提交，无可撤回"
+  if (action === "submit") {
+    if (agent.backendStatus === "submitted") return "该智能体正在提交审核中，等审核结束再提交"
+    if (agent.status === "published" && !agent.isChanged) return "该智能体已发布且没有新的修改，改过再提交"
+  }
+  if (action === "delete" && (agent.backendStatus === "submitted" || agent.backendStatus === "published"))
+    return agent.backendStatus === "submitted" ? "该智能体正在审核中，不能删除" : "该智能体已发布，不能删除；先在 Console 下架后再删本地"
   return undefined
 }
 

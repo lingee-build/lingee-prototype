@@ -104,6 +104,10 @@ export interface DevActionCardData {
   stale?: boolean
   /** 业务组件导出：已勾选「我了解导出的可能是旧产物」 */
   staleConfirmed?: boolean
+  /** 智能体提交：企业分发不可用时的原因（按钮置灰说明）；个人自用始终可选 */
+  enterpriseDisabled?: string
+  /** 智能体提交 / 撤回：一并提交（或一并撤回）的下级成员——引用的技能与业务组件 */
+  members?: Array<{ kind: "skill" | "component"; id: string; name: string }>
   /** 检查 / 提交的检查进度（0–100） */
   progress?: number
   pass?: number
@@ -121,7 +125,7 @@ export interface DevActionCardPart {
   action: DevCardAction
   state: DevCardState
   /** 对象类型：业务组件的提交 / 导出 / 删除 / 云端测试卡与技能同名动作的形态不同（缺省 = 技能） */
-  kind?: "skill" | "mcpapp"
+  kind?: "skill" | "mcpapp" | "agent"
   /** 对象显示名（卡标题用） */
   name: string
   /** 技能目录名：标题与说明里补充定位信息 */

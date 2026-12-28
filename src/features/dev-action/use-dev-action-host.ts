@@ -12,11 +12,14 @@ import { usePrompt } from "@/stores/prompt"
 import { useSync } from "@/stores/sync"
 import { sessionService } from "@/services/session"
 import {
+  openAgentConfirm,
   openLocalTest,
   navigateFromDevAction,
   openMcpAppConfirm,
   openSkillConfirm,
   registerDevActionNavigate,
+  runAgentCloudTest,
+  type AgentConfirmAction,
   runMcpAppCloudTest,
   type FixEntry,
   type McpAppConfirmAction,
@@ -29,6 +32,9 @@ const CONFIRM: ReadonlySet<DevActionKind> = new Set(["check", "install", "submit
 
 /** 业务组件没有的动作（剧本层已经拦下并说明替代做法，这里是程序侧的兜底） */
 const APP_UNSUPPORTED: ReadonlySet<DevActionKind> = new Set(["check", "install", "withdraw"])
+
+/** 智能体没有的动作（剧本层已说明替代做法，程序侧兜底）：检测随提交执行；个人安装走「提交 → 个人自用」路径 */
+const AGENT_UNSUPPORTED: ReadonlySet<DevActionKind> = new Set(["check", "install"])
 
 /** 确认界面打不开时的说法（PRD 异常口径：不执行，并告知可以从开发页卡片菜单操作） */
 const unavailableMessage = () => tSync("proto.devAction.unavailable")
@@ -65,11 +71,14 @@ export function useDevActionHost(sessionId?: string) {
 async function runRequest(request: DevActionRequest, options: TriggerOptions): Promise<DevActionResult> {
   const skill = request.kind === "skill" ? devStore.skills.find((x) => x.id === request.id) : undefined
   const app = request.kind === "mcpapp" ? devStore.mcpApps.find((x) => x.appCode === request.id) : undefined
-  if (!skill && !app) return { status: "failed", reason: tSync(request.kind === "skill" ? "proto.devAction.skillMissing" : "proto.devAction.mcpAppMissing") }
+  const agent = request.kind === "agent" ? devStore.agents.find((x) => x.id === request.id) : undefined
+  if (!skill && !app && !agent)
+    return { status: "failed", reason: tSync(request.kind === "skill" ? "proto.devAction.skillMissing" : request.kind === "mcpapp" ? "proto.devAction.mcpAppMissing" : "proto.devAction.agentMissing") }
 
   // 演示变体：确认界面打不开（能力未就绪）→ 不执行，告知去开发页卡片菜单操作
   if (devActionEnv.confirmUnavailable && CONFIRM.has(request.action)) return { status: "failed", reason: unavailableMessage() }
   if (app && APP_UNSUPPORTED.has(request.action)) return { status: "failed", reason: tSync("proto.devAction.appActionUnsupported") }
+  if (agent && AGENT_UNSUPPORTED.has(request.action)) return { status: "failed", reason: tSync("proto.devAction.agentActionUnsupported") }
 
   // 本地测试 / 技能云端测试：只打开测试会话、不改对象状态，不确认、直接打开
   if (request.action === "localTest" || (request.action === "cloudTest" && request.kind === "skill")) {
@@ -79,11 +88,14 @@ async function runRequest(request: DevActionRequest, options: TriggerOptions): P
   // 业务组件云端测试：不弹确认（与按钮一致），走同一道上传前校验
   // 云端测试不弹确认，但上传前校验不通过时程序会弹「上传前校验未通过」：窗口一开，这一步就是在等用户了
   if (request.action === "cloudTest" && app) return runMcpAppCloudTest(app, options)
+  // 智能体云端测试：不确认（与按钮一致），推到测试环境
+  if (request.action === "cloudTest" && agent) return runAgentCloudTest(agent, options)
 
   return new Promise<DevActionResult>((resolve) => {
     const triggerOptions = { ...options, onResult: resolve }
     if (skill) openSkillConfirm(skill, request.action as SkillConfirmAction, triggerOptions, request.exportPath)
     else if (app) openMcpAppConfirm(app, request.action as McpAppConfirmAction, triggerOptions, request.exportPath)
+    else if (agent) openAgentConfirm(agent, request.action as AgentConfirmAction, triggerOptions, request.exportPath)
     else resolve({ status: "failed", reason: tSync("proto.devAction.targetNotFound") })
   })
 }
@@ -127,4 +139,3 @@ function goFixApp(entries: FixEntry[]) {
     navigateFromDevAction(`/p/${session.projectId}/session/${session.id}?mcpapp=${encodeURIComponent(app.appCode)}`)
   })()
 }
-

@@ -9,6 +9,7 @@ import {
   artifactMissing,
   contextDevObject,
   devActionEnv,
+  crossNamesInText,
   locateDevObject,
   locateInOtherProjects,
   matchByNameInText,
@@ -208,11 +209,16 @@ function locateSteps(run: Run, todo: number, next: (todo: number) => ScenarioSte
     const spoken = (parsed.multiNames ?? []).flatMap((name) => locateDevObject("mcpapp", ctx.projectId, name))
     const pickFrom = [...new Map(spoken.map((c) => [c.id, c])).values()]
     const options = (pickFrom.length > 0 ? pickFrom : inProject).map((c) => ({ label: labelOf(c), description: describeOf(c) }))
+    // 点名了但不在当前工程的（解析只留当前工程命中的名字，按原话找回）：按单对象的跨工程口径告知去向，不进选项
+    const crossNote = crossNamesInText("mcpapp", ctx.projectId, ctx.prompt)
+      .map((c) => `「${c.name}」在「${c.projectName}」工程里，会话发起的动作只对当前工程的对象，请到那个项目的会话里操作。`)
+      .join("")
     return [{
       todo,
       reasoning: parsed.multiNames
         ? `用户一次点名了${parsed.multiNames.map((x) => `「${x}」`).join()}多个组件。会话发起一次只能对一个业务组件操作，不猜，用提问卡让用户在点名的组件里选一个，选了就接着办。`
         : "用户一次点了多个组件。会话发起一次只能对一个业务组件操作，不猜，用提问卡让用户选一个，选了就接着办。",
+      ...(crossNote ? { text: crossNote } : {}),
       question: [{ question: "一次只能对一个业务组件操作。要对哪一个操作？", options }],
       onAnswer: (answers) => {
         const picked = (pickFrom.length > 0 ? pickFrom : inProject).find((c) => labelOf(c) === answers[0]?.[0])
