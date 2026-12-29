@@ -35,6 +35,8 @@ export interface BundleItem {
   needsBuild?: boolean
   /** 与线上相比有修改（判断智能体能否再次提交用） */
   changed?: boolean
+  /** 平台内置技能：不提交，运行时直接可用 */
+  builtin?: boolean
 }
 
 export const ROLE_LABEL: Record<ItemRole, string> = {
@@ -82,7 +84,7 @@ export function resolveBundle(agent: Agent, skills: Skill[], apps: McpApp[]): Bu
     } else role = "submit"
     const key = `skill:${ref.skillName}`
     const rv = skill && skillReadiness(skill) === "reviewing" ? reviewingRole(key, ref.name, "skill", agent.id) : undefined
-    items.push({ key, kind: "skill", id: skill?.id ?? ref.skillName, name: ref.name, role, note, changed: !!skill && skillReadiness(skill) !== "ready", fix: role === "blocked" ? "remove" : undefined, projectId: skill?.projectId ?? agent.projectId, ...rv })
+    items.push({ key, kind: "skill", id: skill?.id ?? ref.skillName, name: ref.name, role, note, changed: !!skill && skillReadiness(skill) !== "ready", builtin: ref.builtin, fix: role === "blocked" ? "remove" : undefined, projectId: skill?.projectId ?? agent.projectId, ...rv })
     if (!skill?.componentRef) continue
     const existed = components.get(skill.componentRef)
     if (existed) {

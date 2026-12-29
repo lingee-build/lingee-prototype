@@ -280,7 +280,7 @@ export function AgentBundleSubmitDialog(props: { agent: Agent; onSubmitted: () =
         ) : null}
         <span className="flex w-[60px] shrink-0 items-center justify-end gap-1.5 text-[12px]" style={{ color: bad ? "#D93036" : item.role === "submit" ? "#495DFF" : "#80848F" }}>
           <span className="size-1.5 rounded-full" style={{ background: DOT[item.role] }} />
-          {bad ? blockedText(item) : item.needsBuild ? t("proto.agentBundle.short.willBuild") : t(SHORT[item.role])}
+          {bad ? blockedText(item) : item.needsBuild ? t("proto.agentBundle.short.willBuild") : item.builtin ? t("proto.agentExtension.submit.builtin") : t(SHORT[item.role])}
         </span>
       </div>
     )
