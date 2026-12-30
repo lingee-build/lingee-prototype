@@ -1,4 +1,7 @@
-import { showToast, Tooltip } from "@/ui"
+import { useState } from "react"
+import { DropdownMenu, Icon, showToast, Tooltip } from "@/ui"
+import { skillService } from "@/services"
+import { ENABLED_CONNECTOR_TYPES } from "@/mock/fixtures/agent-extension"
 import { useT } from "@/i18n"
 import type { Agent, Skill } from "@/mock/fixtures/dev"
 import type { SkillDetail } from "@/mock/fixtures/skill-detail"
@@ -30,10 +33,11 @@ export function OverviewTab(props: { skill: Skill; detail: SkillDetail }) {
         <h3 className="agent-config-section-title">{t("kcode.skillPreview.section.description")}</h3>
         <div className="agent-config-surface text-[14px] leading-[22px] text-text-base whitespace-pre-wrap break-words">{skill.desc}</div>
       </section>
+      {skill.origin && <ConnectorTypeField skill={skill} />}
       <section className="flex flex-col gap-3">
         <h3 className="agent-config-section-title">{t("proto.skillDetail.releaseInfo")}</h3>
         <div className="agent-config-surface text-[14px] leading-[22px] text-text-base">
-          <SkillScopeInfo skill={skill} />
+          {skill.origin ? <span data-testid="skill-scope-agent-only">{t("proto.agentExtension.skill.scope")}</span> : <SkillScopeInfo skill={skill} />}
         </div>
       </section>
       {detail.location && (
@@ -70,5 +74,39 @@ export function OverviewTab(props: { skill: Skill; detail: SkillDetail }) {
       )}
       <ChangelogSection changelog={changelog} pendingLabel={t("proto.skillDetail.localChanges")} />
     </div>
+  )
+}
+
+/** 定制技能的连接器类型：可改，只能选企业已启用的类型（随提交带给企业后台） */
+function ConnectorTypeField(props: { skill: Skill }) {
+  const t = useT()
+  const [value, setValue] = useState(props.skill.connectorType ?? "")
+  const pick = (next: string) => {
+    setValue(next)
+    void skillService.patch(props.skill.id, { connectorType: next, entChanged: true })
+  }
+  return (
+    <section className="flex flex-col gap-3" data-testid="skill-connector-type">
+      <h3 className="agent-config-section-title">{t("proto.agentExtension.skill.connector")}</h3>
+      <div className="agent-config-surface flex items-center justify-between gap-3 text-[14px] leading-[22px]">
+        <span className="text-[12px] text-text-weak">{t("proto.agentExtension.skill.connectorHint")}</span>
+        <DropdownMenu placement="bottom-end" gutter={4}>
+          <DropdownMenu.Trigger className="flex h-8 min-w-[150px] cursor-pointer items-center justify-between gap-2 rounded-[10px] border border-[var(--border-weak-base)] bg-[var(--input-base)] px-3 text-[13px] text-text-strong">
+            <span>{value || "-"}</span>
+            <Icon name="chevron-down" size="small" className="text-text-weak" />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content className="domain-select-menu" style={{ minWidth: 150 }}>
+              {ENABLED_CONNECTOR_TYPES.map((type) => (
+                <DropdownMenu.Item key={type} onSelect={() => pick(type)}>
+                  <DropdownMenu.ItemLabel className="text-text-strong">{type}</DropdownMenu.ItemLabel>
+                  {value === type && <span data-slot="dropdown-menu-item-indicator"><Icon name="check" size="small" className="text-[var(--neutral-600)]" /></span>}
+                </DropdownMenu.Item>
+              ))}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu>
+      </div>
+    </section>
   )
 }

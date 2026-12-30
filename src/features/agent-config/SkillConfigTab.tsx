@@ -106,7 +106,7 @@ export function SkillConfigTab(props: TabProps & { projectId: string; agentId?: 
             const code = localOf(skill.skillName)?.componentRef
             const app = code && apps.data?.find(a => a.appCode === code)
             return (
-              <div key={skill.id} onClick={() => openDetail(skill.skillName)} className="group flex cursor-pointer flex-col agent-config-list-card hover:border-[#C7CAFF] border border-[var(--border-weak-base)] bg-[var(--input-base)] px-4 py-3">
+              <div key={skill.id} onClick={() => openDetail(skill.skillName)} className={`group flex flex-col ${skill.builtin ? "" : "cursor-pointer"} agent-config-list-card hover:border-[#C7CAFF] border border-[var(--border-weak-base)] bg-[var(--input-base)] px-4 py-3`}>
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center">
                     <DynamicSkillIcon name={skill.name} size={40} />
@@ -116,7 +116,9 @@ export function SkillConfigTab(props: TabProps & { projectId: string; agentId?: 
                       <span className="truncate text-[14px] leading-5 font-medium text-text-strong select-text mr-1" title={skill.name}>
                         {skill.name}
                       </span>
-                      <SkillTags source={skill.source} status={skill.publishStatus} localState={marketLocalState(localOf(skill.skillName))} />
+                      {skill.builtin
+                        ? <span className="shrink-0 text-[12px] leading-[18px] text-text-weak" data-testid="builtin-skill-tag">{t("proto.agentExtension.builtin.tag")}</span>
+                        : <SkillTags source={skill.source} status={skill.publishStatus} localState={marketLocalState(localOf(skill.skillName))} />}
                     </div>
                     <span className="text-12-regular text-text-weak truncate" title={skill.desc}>
                       {skill.desc}

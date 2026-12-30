@@ -37,8 +37,10 @@ export interface Skill {
   componentRef?: string
   /** 技能所在目录的相对路径（如 skills/my-skill 或 .claude/skills/code-reviewer），用于详情和删除确认展示 */
   location?: string
-  /** 随标品智能体下载的技能：记录来源标品与所属的本机智能体（只能随该智能体整包提交） */
+  /** 复制自官方智能体的技能：记录官方来源与所属的本机智能体（只能随该智能体整包提交） */
   origin?: StandardOrigin
+  /** 技能依赖的连接器类型（定制技能可改，只能选企业已启用的类型） */
+  connectorType?: string
 }
 
 export type ModelLevel = "auto" | "fast" | "expert" | "ultra"
@@ -63,6 +65,8 @@ export interface KnowledgeBinding {
   kind: "catalog" | "document"
   scope: "enterprise" | "personal"
   updatedAt?: string
+  /** 复制自官方的知识关联：不能删改，只能新增 */
+  locked?: boolean
   /** 仅个人知识：文件大小与审核状态（0 待审核 / 1 已驳回 / 2 已通过） */
   size?: number
   status?: 0 | 1 | 2
@@ -139,7 +143,7 @@ export interface Agent {
   exampleQuestions?: string[]
   /** 开发智能体团队配置（purpose 为 devTeam 时） */
   team?: DevTeamConfig
-  /** 从标品智能体下载而来：来源标品、版本与原编码（血缘，随提交带给 Console） */
+  /** 复制自官方智能体：官方来源、版本与原编码（来源记录，随提交带给企业后台） */
   origin?: StandardOrigin
   /** 连接器类型：标品下载的智能体随包带来，只读 */
   connectorType?: string
@@ -213,7 +217,7 @@ export interface McpApp {
   /** 驳回 / 下架的处理人与时间 */
   reviewer?: string
   reviewedAt?: string
-  /** 随标品智能体下载的业务组件：记录来源标品与所属的本机智能体 */
+  /** 复制自官方的业务组件：记录官方来源与所属的本机智能体 */
   origin?: StandardOrigin
 }
 

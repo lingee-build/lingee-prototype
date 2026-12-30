@@ -57,9 +57,11 @@ export function KnowledgeBaseTab(props: TabProps) {
   const shown = (docs.data ?? []).filter((x) => !keyword || x.name.toLowerCase().includes(keyword) || (x.creatorName ?? "").toLowerCase().includes(keyword))
   const dirNameOf = (doc: KnowledgeEntry) => index.byId.get(doc.categoryId)?.name ?? t("kcode.agentKnowledge.uncategorized")
 
+  // 复制自官方的知识关联：不能删改，只能新增
+  const lockedIds = new Set(form.knowledge.filter((x) => x.locked).map((x) => x.id))
   const removeFolder = (id: string) => {
     const drop = new Set(index.subtree.get(id) ?? [id])
-    set({ knowledge: form.knowledge.filter((x) => x.kind !== "catalog" || !drop.has(x.id)) })
+    set({ knowledge: form.knowledge.filter((x) => x.kind !== "catalog" || x.locked || !drop.has(x.id)) })
   }
   const confirmRemovePersonal = (binding: KnowledgeBinding) =>
     dialog.show(() => (
@@ -81,7 +83,7 @@ export function KnowledgeBaseTab(props: TabProps) {
       <AddKnowledgeDialog
         selected={catalogs.map((x) => x.id)}
         onConfirm={(ids, added) => {
-          const kept = form.knowledge.filter((x) => x.kind !== "catalog" || ids.includes(x.id))
+          const kept = form.knowledge.filter((x) => x.kind !== "catalog" || x.locked || ids.includes(x.id))
           set({ knowledge: [...kept, ...added.filter((x) => !kept.some((y) => y.id === x.id))] })
           if (added[0]) setCurrent(added[0].id)
         }}
@@ -115,7 +117,10 @@ export function KnowledgeBaseTab(props: TabProps) {
     const expanded = !!keyword || open.has(dir.id)
     const state = folderState(dir.id, bound, index)
     // 被已关联的祖先覆盖的目录不能单独移除，只显示数量
-    const removable = !readonly && !isCovered(dir.id, bound, index)
+    // 目录本身、其祖先或其子孙是官方已配的：显示锁；本身或祖先是官方的，不能移除
+    const lockedSelf = lockedIds.has(dir.id) || [...lockedIds].some((id) => (index.subtree.get(id) ?? []).includes(dir.id))
+    const locked = lockedSelf || (index.subtree.get(dir.id) ?? []).some((id) => lockedIds.has(id))
+    const removable = !readonly && !lockedSelf && !isCovered(dir.id, bound, index)
     return (
       <div key={dir.id}>
         <div
@@ -144,6 +149,7 @@ export function KnowledgeBaseTab(props: TabProps) {
           <FolderCheckbox state={state} />
           <KnowledgeFolderIcon className="shrink-0 text-text-base" />
           <span className="flex-1 truncate">{dir.name}</span>
+          {locked && <span className="shrink-0 text-[12px]" title={t("proto.agentExtension.lock.tip")} aria-label={t("proto.agentExtension.lock.tip")}>🔒</span>}
           <span className={cx("text-[12px] text-text-weak shrink-0", removable && "group-hover:hidden")}>{dir.count}</span>
           {removable && (
             <span
@@ -205,6 +211,7 @@ export function KnowledgeBaseTab(props: TabProps) {
 
   return (
     <div className="flex h-full flex-col min-h-0">
+      {lockedIds.size > 0 && <div className="shrink-0 mb-2 text-[12px] leading-[18px] text-text-weak" data-testid="knowledge-locked-hint">🔒 {t("proto.agentExtension.lock.knowledge")}</div>}
       <div className="shrink-0 flex flex-wrap items-center gap-2.5 mb-3">
         {!readonly && (
           <>

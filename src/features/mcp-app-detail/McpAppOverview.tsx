@@ -89,6 +89,17 @@ export function McpAppOverview(props: { app: McpApp }) {
         <h3 className="agent-config-section-title">{t("kcode.mcpApp.preview.relatedTools")}</h3>
         <McpAppRelatedTools app={app} />
       </section>
+      {app.origin && (
+        <section className="flex flex-col gap-3" data-testid="component-locked">
+          <h3 className="agent-config-section-title">{t("proto.agentExtension.origin.title")}</h3>
+          <div className="agent-config-surface flex flex-col gap-2 text-[14px] leading-[22px]">
+            <div className="flex items-start gap-2"><span className="text-[var(--neutral-500)] shrink-0 w-[88px]">{t("proto.agentExtension.origin.standardCode")}</span><span className="text-text-base break-all">{app.origin.sourceCode}</span></div>
+            <div className="flex items-start gap-2"><span className="text-[var(--neutral-500)] shrink-0 w-[88px]">{t("proto.agentExtension.app.cloudDomain")}</span><span className="text-text-base">🔒 {String(app.info?.cloud ?? "-")} / {String(app.info?.domain ?? "-")}<span className="ml-2 text-[12px] text-text-weak">{t("proto.agentExtension.app.locked")}</span></span></div>
+            <div className="flex items-start gap-2"><span className="text-[var(--neutral-500)] shrink-0 w-[88px]">{t("proto.agentExtension.app.permission")}</span><span className="text-text-base">🔒 <span className="text-[12px] text-text-weak">{t("proto.agentExtension.app.locked")}</span></span></div>
+            <div className="flex items-start gap-2"><span className="text-[var(--neutral-500)] shrink-0 w-[88px]">{t("proto.agentExtension.app.ui")}</span><span className="text-text-base">{t("proto.agentExtension.app.uiOpen")}</span></div>
+          </div>
+        </section>
+      )}
       <section className="flex flex-col gap-3">
         <h3 className="agent-config-section-title">{t("proto.mcpApp.section.attributes")}</h3>
         <div className="agent-config-surface flex flex-col gap-2 text-[14px] leading-[22px]">

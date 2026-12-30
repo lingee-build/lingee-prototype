@@ -7,17 +7,22 @@ import { publicUrl } from "@/lib/public-url"
 import { sleep } from "@/mock/latency"
 import type { Agent } from "@/mock/fixtures/dev"
 import { STANDARD_AGENT_SOURCES, renamedComponentCode, renamedSkillCode, suffixOf, type StandardAgentSource } from "@/mock/fixtures/agent-extension"
+
+/** 官方编码（mock 查重用）：副本的智能体、技能、组件编码都不能与它们重名 */
+const OFFICIAL_CODES = new Set(STANDARD_AGENT_SOURCES.flatMap((s) => [s.id, ...s.skills.map((x) => x.code), ...s.components.map((x) => x.code)]))
 import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
 import { agentService, mcpAppService, skillService } from "@/services"
 import { useSync } from "@/stores/sync"
 
 type View = "list" | "form" | "downloading" | "done"
 const CODE_RE = /^[a-z][a-z0-9-]{2,63}$/
+/** 业务组件编码：小写字母开头，字母、数字、下划线 */
+const APP_CODE_RE = /^[a-z][a-z0-9_]{2,63}$/
 
 /**
- * 下载标品智能体：列表 → 填名称与编码 → 下载 → 完成。
- * 列表里只有 KDM 下发的标品（都已允许二开），Build 不做准入判断。
- * 下载后智能体、技能、业务组件都是普通本机资产，之后按普通智能体编辑、测试、提交。
+ * 复制官方智能体：列表 → 填名称与编码 → 复制 → 完成。
+ * 列表来自企业后台「可定制智能体列表」，只有 kdmanage 打了「允许定制」的才有，Build 不做准入判断。
+ * 复制 = 读取完整定义 + 下载官方技能包、组件包 + 改编码写入本机；之后按普通智能体编辑、测试、提交。
  */
 export function StandardAgentSourcesDialog(props: { onDownloaded: (agent: Agent) => void; onOpenAgent: (agent: Agent) => void }) {
   const t = useT()
@@ -40,6 +45,8 @@ export function StandardAgentSourcesDialog(props: { onDownloaded: (agent: Agent)
   const [name, setName] = useState("")
   const [code, setCode] = useState("")
   const [touched, setTouched] = useState(false)
+  /** 用户改过的技能 / 组件编码（官方编码 → 新编码）；没改的跟随智能体编码的后缀 */
+  const [overrides, setOverrides] = useState<Record<string, string>>({})
   const [progress, setProgress] = useState(0)
   const [result, setResult] = useState<Agent>()
 
@@ -50,42 +57,52 @@ export function StandardAgentSourcesDialog(props: { onDownloaded: (agent: Agent)
     setName(t("proto.agentExtension.defaultName", { name: source.name }))
     setCode(next)
     setTouched(false)
+    setOverrides({})
     setView("form")
   }
 
   const suffix = selected ? suffixOf(selected.id, code) : ""
   const derived = useMemo(() => selected ? [
-    ...selected.skills.map((x) => ({ key: x.code, kind: "skill" as const, name: x.name, from: x.code, to: renamedSkillCode(x.code, suffix) })),
-    ...selected.components.map((x) => ({ key: x.code, kind: "component" as const, name: x.name, from: x.code, to: renamedComponentCode(x.code, suffix) })),
-  ] : [], [selected, suffix])
+    ...selected.skills.map((x) => ({ key: x.code, kind: "skill" as const, name: x.name, from: x.code, to: overrides[x.code] ?? renamedSkillCode(x.code, suffix) })),
+    ...selected.components.map((x) => ({ key: x.code, kind: "component" as const, name: x.name, from: x.code, to: overrides[x.code] ?? renamedComponentCode(x.code, suffix) })),
+  ] : [], [selected, suffix, overrides])
+  /** 单个资源编码的问题：格式、与官方同名、与本机已有资源同名、与本次其他资源重复 */
+  const derivedError = (d: (typeof derived)[number]) => {
+    const value = d.to.trim()
+    if (!value) return t("proto.agentExtension.form.err.resCodeRequired")
+    if (!(d.kind === "skill" ? CODE_RE : APP_CODE_RE).test(value)) return t(d.kind === "skill" ? "proto.agentExtension.form.err.skillCodeFormat" : "proto.agentExtension.form.err.appCodeFormat")
+    if (OFFICIAL_CODES.has(value)) return t("proto.agentExtension.form.err.official")
+    if (d.kind === "skill" ? (skills.data ?? []).some((s) => s.name === value) : (apps.data ?? []).some((a) => a.appCode === value)) return t("proto.agentExtension.form.err.localExists")
+    if (derived.some((o) => o !== d && o.to.trim() === value)) return t("proto.agentExtension.form.err.duplicate")
+    return undefined
+  }
 
   const codeError = (() => {
     if (!selected) return undefined
     const value = code.trim()
     if (!value) return t("proto.agentExtension.form.err.codeRequired")
     if (!CODE_RE.test(value)) return t("proto.agentExtension.form.err.codeFormat")
-    if (value === selected.id) return t("proto.agentExtension.form.err.codeSame")
+    if (OFFICIAL_CODES.has(value)) return t("proto.agentExtension.form.err.official")
     if ((agents.data ?? []).some((a) => a.id === value)) return t("proto.agentExtension.form.err.codeExists", { code: value })
-    const clash = derived.find((d) => d.kind === "skill" ? (skills.data ?? []).some((s) => s.name === d.to) : (apps.data ?? []).some((a) => a.appCode === d.to))
-    if (clash) return t("proto.agentExtension.form.err.derivedExists", { code: clash.to })
     return undefined
   })()
   const nameError = name.trim() ? undefined : t("proto.agentExtension.form.err.nameRequired")
   const nameSame = !!selected && name.trim() === selected.name
 
   const alive = useRef(true)
+  const resError = derived.some((d) => derivedError(d))
   const download = async () => {
     setTouched(true)
-    if (!selected || codeError || nameError) return
+    if (!selected || codeError || nameError || resError) return
     setView("downloading")
     setProgress(0)
-    const total = 1 + derived.length
+    const total = 2 + derived.length
     for (let i = 1; i <= total; i++) {
       await sleep(320)
       if (!alive.current) return
       setProgress(i)
     }
-    const agent = await agentService.downloadStandard({ sourceId: selected.id, projectId, code: code.trim(), name: name.trim() })
+    const agent = await agentService.downloadStandard({ sourceId: selected.id, projectId, code: code.trim(), name: name.trim(), codes: Object.fromEntries(derived.map((d) => [d.from, d.to.trim()])) })
     await Promise.all(["agents", "skills", "mcp-apps"].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
     if (!agent) return
     setResult(agent)
@@ -115,33 +132,48 @@ export function StandardAgentSourcesDialog(props: { onDownloaded: (agent: Agent)
                 <div className="flex flex-col gap-2">
                   <div className="flex flex-col gap-0.5">
                     <span className="text-[14px] font-medium leading-5 text-text-strong">{t("proto.agentExtension.form.resources")}</span>
-                    {!codeError && <span className="text-[12px] leading-[18px] text-text-weak">{t("proto.agentExtension.form.resourcesHint", { suffix: `-${suffix}` })}</span>}
+                    <span className="text-[12px] leading-[18px] text-text-weak">{t("proto.agentExtension.form.resourcesHint")}</span>
                   </div>
                   <div className="rounded-[12px] border border-[var(--border-weak-base)]">
-                    {derived.map((d) => (
-                      <div key={d.key} className="flex items-center gap-2.5 border-b border-[var(--border-weak-base)] px-3 py-2 last:border-b-0">
-                        {d.kind === "skill" ? <DynamicSkillIcon name={d.name} size={24} /> : <ComponentIcon />}
-                        <span className="w-[112px] shrink-0 truncate text-[13px] text-text-strong">{d.name}</span>
-                        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-text-weak" title={`${d.from} → ${d.to}`}>{d.from}{!codeError && <> → <span className="text-text-base">{d.to}</span></>}</span>
-                      </div>
-                    ))}
+                    {derived.map((d) => {
+                      const err = touched ? derivedError(d) : undefined
+                      return (
+                        <div key={d.key} className="flex flex-col gap-1 border-b border-[var(--border-weak-base)] px-3 py-2 last:border-b-0">
+                          <div className="flex items-center gap-2.5">
+                            {d.kind === "skill" ? <DynamicSkillIcon name={d.name} size={24} /> : <ComponentIcon />}
+                            <span className="w-[104px] shrink-0 truncate text-[13px] text-text-strong">{d.name}</span>
+                            <input
+                              aria-label={`${d.name} ${t("proto.agentExtension.form.resCode")}`}
+                              value={d.to}
+                              onChange={(e) => { const v = e.currentTarget.value; setTouched(true); setOverrides((o) => ({ ...o, [d.from]: v })) }}
+                              className={cx("h-8 min-w-0 flex-1 rounded-[8px] border bg-[var(--input-base)] px-2 font-mono text-[12px] text-text-strong outline-none focus:border-[var(--border-selected)]", err ? "border-[var(--text-on-error-base,#ff293b)]" : "border-[var(--border-weak-base)]")}
+                            />
+                          </div>
+                          <span className={cx("pl-[138px] text-[11px] leading-4", err ? "text-[var(--text-on-error-base,#ff293b)]" : "text-text-weak")}>{err ?? t("proto.agentExtension.form.officialCode", { code: d.from })}</span>
+                        </div>
+                      )
+                    })}
                   </div>
                 </div>
               )}
               {selected.builtinSkills.length > 0 && <span className="text-[12px] leading-[18px] text-text-weak">{t("proto.agentExtension.form.builtinNote", { names: selected.builtinSkills.map((x) => x.name).join("、") })}</span>}
               <div className="flex justify-end gap-3 pt-1">
                 <BrandButton variant="auxiliary" size="normal" onClick={() => setView("list")}>{t("proto.agentExtension.form.back")}</BrandButton>
-                <BrandButton variant="primary" size="normal" data-testid="standard-download-confirm" disabled={touched && (!!codeError || !!nameError)} onClick={() => void download()}>{t("proto.agentExtension.action.download")}</BrandButton>
+                <BrandButton variant="primary" size="normal" data-testid="standard-download-confirm" disabled={touched && (!!codeError || !!nameError || resError)} onClick={() => void download()}>{t("proto.agentExtension.action.download")}</BrandButton>
               </div>
             </>
           )}
           {view === "downloading" && (
             <div className="flex flex-col gap-2">
               <span className="text-[13px] text-text-base">{t("proto.agentExtension.downloading", { name: name.trim() })}</span>
-              {[{ key: "agent", kind: "agent" as const, name: name.trim(), to: code.trim() }, ...derived].map((d, i) => (
+              {[
+                { key: "agent", label: t("proto.agentExtension.step.definition"), to: code.trim() },
+                ...derived.map((d) => ({ key: d.key, label: t(d.kind === "skill" ? "proto.agentExtension.step.skill" : "proto.agentExtension.step.component", { name: d.name }), to: d.to.trim() })),
+                { key: "write", label: t("proto.agentExtension.step.write"), to: "" },
+              ].map((d, i) => (
                 <div key={d.key} className="flex items-center gap-2 rounded-[8px] bg-[var(--neutral-50)] px-3 py-2">
                   {i < progress ? <Icon name="circle-check" size="small" className="size-4 shrink-0 text-[var(--success-500)]" /> : i === progress ? <Icon name="loading" size="small" className="size-4 shrink-0 animate-spin text-[var(--primary-500)]" /> : <span className="size-4 shrink-0" />}
-                  <span className="truncate text-[13px] text-text-strong">{d.name}</span>
+                  <span className="truncate text-[13px] text-text-strong">{d.label}</span>
                   <span className="ml-auto truncate font-mono text-[11px] text-text-weak">{d.to}</span>
                 </div>
               ))}
@@ -247,6 +279,11 @@ function SourceDetail(props: { source: StandardAgentSource; downloaded: number; 
             {source.components.map((c) => <Row key={c.code} icon={<ComponentIcon size={28} />} name={c.name} code={c.code} desc={c.desc} />)}
           </Group>
         )}
+        {source.knowledge.length > 0 && (
+          <Group title={t("proto.agentExtension.detail.knowledge")} count={source.knowledge.length} note={t("proto.agentExtension.detail.knowledgeNote")}>
+            {source.knowledge.map((k) => <Row key={k.id} icon={<span className="flex size-7 items-center justify-center rounded-[8px] bg-[var(--surface-base)] text-text-weak"><Icon name="folder-16" size="small" /></span>} name={k.name} desc={k.path} />)}
+          </Group>
+        )}
         {source.builtinSkills.length > 0 && (
           <Group title={t("proto.agentExtension.detail.builtin")} count={source.builtinSkills.length} note={t("proto.agentExtension.detail.builtinNote")}>
             {source.builtinSkills.map((s) => <Row key={s.code} icon={<DynamicSkillIcon name={s.name} size={28} />} name={s.name} desc={s.desc} muted />)}
@@ -255,7 +292,7 @@ function SourceDetail(props: { source: StandardAgentSource; downloaded: number; 
       </div>
       <footer className="flex shrink-0 items-center justify-between gap-4 border-t border-[var(--border-weak-base)] px-5 py-3">
         <span className="min-w-0 flex-1 text-[12px] leading-[18px] text-text-weak">{t("proto.agentExtension.detail.footer")}</span>
-        <BrandButton data-testid="standard-agent-download" variant="primary" size="normal" icon="spec-download" iconSize="xs" onClick={props.onDownload} className="shrink-0">{t("proto.agentExtension.action.download")}</BrandButton>
+        <BrandButton data-testid="standard-agent-download" variant="primary" size="normal" icon="doc-copy" iconSize="xs" onClick={props.onDownload} className="shrink-0">{t("proto.agentExtension.action.download")}</BrandButton>
       </footer>
     </section>
   )
