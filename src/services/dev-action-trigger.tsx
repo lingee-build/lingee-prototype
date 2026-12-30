@@ -28,7 +28,7 @@ import type { DevActionCardData, DevActionCardPart, DevCardAction, DevCardState 
 import { verdictOf } from "@/mock/fixtures/inspection-report"
 import { useLocaleStore } from "@/i18n"
 import type { Agent, McpApp, Skill, SkillScope } from "@/mock/fixtures/dev"
-import type { DevActionResult } from "@/mock/dev-action"
+import { devActionEnv, type DevActionResult } from "@/mock/dev-action"
 import { CONFIRM_ACTIONS } from "@/mock/dev-action"
 
 /** 技能里需要确认界面的动作（PRD《会话方式发起-技能》§3） */
@@ -968,8 +968,6 @@ function pickDirAndWrite(
   code: string,
   exportPath: string | undefined,
   write: (dir: string) => Promise<DevActionResult>,
-  /** 选了目录、写文件前还要用户点头的一道确认（业务组件：打包后代码有改动时「导出的可能是旧产物」） */
-  stale?: () => boolean,
 ) {
   show(() => (
     <PickExportDirDialog
@@ -980,22 +978,8 @@ function pickDirAndWrite(
         const writeIt = () => confirmOverwrite(chain, kind, displayName, dir.path, () => {
           void execute(chain, () => write(dir.path))
         })
-        if (stale?.()) confirmStaleArtifact(chain, writeIt)
-        else writeIt()
+        writeIt()
       }}
-    />
-  ), chain)
-}
-
-/** 业务组件打包后代码有改动（buildStatus = stale）：选目录后先提醒「导出的可能是旧产物」，点「仍然导出」才继续 */
-function confirmStaleArtifact(chain: Chain, onConfirmed: () => void) {
-  show(() => (
-    <ConfirmDialog
-      title={t("proto.export.stale.title")}
-      description={t("proto.export.stale.content")}
-      cancelText={t("kcode.skillDev.action.cancel")}
-      confirmText={t("proto.export.stale.confirm")}
-      onConfirm={onConfirmed}
     />
   ), chain)
 }
@@ -1057,13 +1041,6 @@ function submitAppCardFlow(chain: Chain, app: McpApp, ticket: string, push: Card
       }
       if (kind !== "confirm") return
       if (unchanged && !confirmed) return
-      // 兜底前置（会话发起时剧本已拦下）：未构建打包时不上传，如实失败
-      if (app.buildStatus !== "success") {
-        const reason = t("kcode.mcpApp.preview.toast.buildFirst")
-        patchDevActionCard(ticket, partId, { state: "failed", data: { note: reason } })
-        settle(chain, failed(reason))
-        return
-      }
       patchDevActionCard(ticket, partId, { state: "executing", data: { note: t("proto.devCard.app.submit.checking") } })
       beginExecuting(chain)
       // 上传前校验（与卡片菜单同一道门）：不通过时不再弹「上传前校验未通过」窗口，结论与「去修复」都在卡上
@@ -1076,6 +1053,13 @@ function submitAppCardFlow(chain: Chain, app: McpApp, ticket: string, push: Card
         return
       }
       void (async () => {
+        // 未构建：按 US-2026-115568 静默打包口径自动打包后继续，不再拦「请先构建打包」（PRD v0.8）
+        if (app.buildStatus !== "success") {
+          patchDevActionCard(ticket, partId, { data: { note: t("proto.devAction.autoPacking") } })
+          await sleep(1200)
+          await mcpAppService.patch(app.appCode, { buildStatus: "success" })
+          patchDevActionCard(ticket, partId, { data: { note: t("proto.devAction.autoPacked") } })
+        }
         patchDevActionCard(ticket, partId, { data: { note: t("proto.devCard.app.submit.uploading") } })
         await sleep(1200)
         await mcpAppService.patch(app.appCode, { mcpStatus: "PENDING_REVIEW", reviewRemark: undefined })
@@ -1091,11 +1075,7 @@ function submitAppCardFlow(chain: Chain, app: McpApp, ticket: string, push: Card
 /** 导出（会话卡）：先备包（缺配置仍走现有「产物待修复」窗口），卡上选目录、勾选旧产物提醒与同名覆盖后导出 */
 function exportAppCardFlow(chain: Chain, app: McpApp, ticket: string, push: CardPush, exportPath?: string) {
   void (async () => {
-    // 未构建打包：不推卡（与卡片菜单同一道前置；会话发起时剧本已先拦下并说明）
-    if (!isAppBuilt(app)) {
-      settle(chain, failed(t("proto.devAction.buildFirst")))
-      return
-    }
+    // 导出不依赖构建状态，只看产物配置（PRD v0.8）；缺配置仍走现有「产物待修复」窗口
     let pack: { filename: string; files: string[]; bytes: Uint8Array }
     try {
       if (configMissing(configTarget("mcpapp", app.appCode)!)) throw new Error(t("proto.devAction.configMissing"))
@@ -1106,11 +1086,10 @@ function exportAppCardFlow(chain: Chain, app: McpApp, ticket: string, push: Card
       return
     }
     if (chain.settled) return
-    const partId = push({ kind: "mcpapp", action: "export", state: "pending", name: app.appName, code: app.appCode, data: { dir: exportPath ?? "", conflict: !!exportPath && DEMO_OCCUPIED_DIRS.includes(exportPath), confirmed: false, stale: app.buildStatus === "stale", staleConfirmed: false } })
+    const partId = push({ kind: "mcpapp", action: "export", state: "pending", name: app.appName, code: app.appCode, data: { dir: exportPath ?? "", conflict: !!exportPath && DEMO_OCCUPIED_DIRS.includes(exportPath), confirmed: false } })
     if (!partId) return
     let dir = exportPath ?? ""
     let confirmed = false
-    let staleConfirmed = false
     cardFlows.set(partId, {
       onAction: (kind, arg) => {
         if (chain.settled) return
@@ -1123,11 +1102,6 @@ function exportAppCardFlow(chain: Chain, app: McpApp, ticket: string, push: Card
         if (kind === "toggleConfirm") {
           confirmed = !!arg
           patchDevActionCard(ticket, partId, { data: { confirmed } })
-          return
-        }
-        if (kind === "toggleStale") {
-          staleConfirmed = !!arg
-          patchDevActionCard(ticket, partId, { data: { staleConfirmed } })
           return
         }
         if (kind === "pickDir") {
@@ -1158,7 +1132,6 @@ function exportAppCardFlow(chain: Chain, app: McpApp, ticket: string, push: Card
         if (kind !== "confirm") return
         if (!dir.trim()) return
         if (DEMO_OCCUPIED_DIRS.includes(dir) && !confirmed) return
-        if (app.buildStatus === "stale" && !staleConfirmed) return
         patchDevActionCard(ticket, partId, { state: "executing", data: { note: t("proto.devCard.export.running") } })
         beginExecuting(chain)
         void (async () => {
@@ -1216,13 +1189,6 @@ function cloudTestCardFlow(chain: Chain, app: McpApp, ticket: string) {
     return
   }
   beginExecuting(chain)
-  // 兜底前置（会话发起时剧本已拦下）：未构建打包时不上传，如实失败
-  if (app.buildStatus !== "success") {
-    const reason = t("kcode.mcpApp.preview.toast.buildFirstTest")
-    patchDevActionCard(ticket, partId, { state: "failed", data: { note: reason } })
-    settle(chain, failed(reason))
-    return
-  }
   // 上传前校验（与卡片菜单同一道门）：不通过时不再弹「上传前校验未通过」窗口，结论与「去修复」都在卡上
   const issues = missingRequired(app)
   if (issues.length > 0) {
@@ -1232,6 +1198,13 @@ function cloudTestCardFlow(chain: Chain, app: McpApp, ticket: string) {
     return
   }
   void (async () => {
+    // 未构建：按 US-2026-115568 静默打包口径自动打包后继续（PRD v0.8）
+    if (app.buildStatus !== "success") {
+      patchDevActionCard(ticket, partId, { data: { note: t("proto.devAction.autoPacking") } })
+      await sleep(1200)
+      await mcpAppService.patch(app.appCode, { buildStatus: "success" })
+      patchDevActionCard(ticket, partId, { data: { note: t("proto.devAction.autoPacked") } })
+    }
     await sleep(1400)
     await mcpAppService.patch(app.appCode, { tested: true })
     showToast({ variant: "success", description: t("kcode.mcpApp.action.testSandboxSuccess") })
@@ -1276,11 +1249,13 @@ function appSubmitFlow(chain: Chain, app: McpApp) {
       confirmText={t("kcode.mcpApp.submit.confirmBtn")}
       tone="info"
       onConfirm={() => {
-        // 未构建：沿用现有提示，不上传（与卡片菜单改前一致：确认后才提示；会话发起时剧本已先拦下）
-        if (!requireBuilt(chain, app, "kcode.mcpApp.preview.toast.buildFirst")) return
-        const upload = () => appUpload(chain, app)
-        if (artifactUnchanged(app)) confirmUnchanged(chain, app, upload)
-        else upload()
+        // 未构建：现场打包后继续提交（US-2026-115568 需求项 2）；失败已弹原因 + 修复入口，不再往下走
+        void (async () => {
+          if (!(await buildOnDemand(chain, app))) return
+          const upload = () => appUpload(chain, app)
+          if (artifactUnchanged(app)) confirmUnchanged(chain, app, upload)
+          else upload()
+        })()
       }}
     />
   ), chain)
@@ -1338,13 +1313,61 @@ function validationFailed(chain: Chain, app: McpApp, issues: string[]) {
   })
 }
 
-/** 动作自身的前置：未构建打包时不继续，沿用现有提示，按失败结算（会话发起时剧本已先拦下；这里是兜底，卡片菜单入口也不绕过） */
-function requireBuilt(chain: Chain, app: McpApp, toastKey: string): boolean {
-  if (app.buildStatus === "success") return true
-  const reason = t(toastKey)
-  showToast({ variant: "warning", description: reason })
-  settle(chain, { status: "failed", reason })
-  return false
+/**
+ * 现场打包（US-2026-115568 需求项 2）：未构建时不再弹「请先构建打包」，按钮转圈、现场打包、打完自动继续原动作。
+ * 返回 true = 已构建，可以继续；false = 打包失败（已弹原因 + 「修复」入口并结算），不继续。
+ * ?dev-action=on-demand-fail：现场打包恒失败，演示失败分支。
+ */
+async function buildOnDemand(chain: Chain, app: McpApp): Promise<boolean> {
+  const current = devStore.mcpApps.find((x) => x.appCode === app.appCode) ?? app
+  if (current.buildStatus === "success") return true
+  // 确认框关闭后 layerClosed 会把「没有任务在跑」的链结算成取消；打包期间必须标成执行中
+  chain.hasTask = true
+  markBusy(chain)
+  chain.options.onExecuting?.()
+  showToast({ variant: "default", description: t("proto.mcpAppUi.onDemand.building", { name: app.appName }) })
+  const action = chain.target?.action ?? "test"
+  const next = devActionEnv.onDemandFail
+    ? undefined
+    : await mcpAppService.package(app.appCode, t("proto.mcpAppUi.onDemand.changeDesc", { action: t(`kcode.mcpApp.action.${action}`) }))
+  chain.hasTask = false
+  releaseBusy(chain)
+  if (!next) {
+    const reason = devActionEnv.onDemandFail ? t("proto.mcpAppUi.onDemand.failReasonDemo") : t("kcode.mcpApp.preview.toast.packageFailed")
+    chain.options.onChanged?.()
+    onDemandBuildFailed(chain, app, reason)
+    return false
+  }
+  chain.options.onChanged?.()
+  return true
+}
+
+/**
+ * 给卡片菜单 / 详情抽屉的动作直接用的现场打包（不经确认链）：未构建就打包，返回是否已构建。
+ * 失败时弹原因 + 「修复」，「修复」转到该组件的编辑会话（与产物待修复同一种会话）。
+ */
+export async function buildMcpAppOnDemand(app: McpApp, action: string, onChanged?: () => void): Promise<boolean> {
+  const chain = newChain({ onChanged })
+  chain.target = { kind: "mcpapp", id: app.appCode, action }
+  return buildOnDemand(chain, app)
+}
+
+/** 现场打包失败：弹原因 + 「修复」入口（与上传前校验未通过同一形态）；关闭 = 不继续，原因带回会话 */
+function onDemandBuildFailed(chain: Chain, app: McpApp, reason: string) {
+  show(() => (
+    <ConfirmDialog
+      title={t("proto.mcpAppUi.onDemand.failedTitle", { name: app.appName })}
+      description={`${t("proto.mcpAppUi.onDemand.failedDesc")}\n${reason}`}
+      cancelText={t("kcode.mcpApp.delete.cancel")}
+      confirmText={t("kcode.mcpApp.action.fix")}
+      tone="warning"
+      onConfirm={() => {
+        settle(chain, { status: "transfer" })
+        useDialogStore.getState().close()
+        chain.options.onGoFix?.([{ kind: "mcpapp", id: app.appCode, items: [{ checkId: "build", reason, status: "fail" }] }])
+      }}
+    />
+  ), chain, { onClose: () => settle(chain, { status: "failed", reason }) })
 }
 
 /** 上传前的必填字段校验：通过返回 true；不通过时已弹「上传前校验未通过」，返回 false */
@@ -1402,7 +1425,7 @@ function appExportFlow(chain: Chain, app: McpApp, exportPath?: string) {
     pickDirAndWrite(chain, "mcpapp", app.appName, app.appCode, exportPath, async (dir) => {
       await saveFiles(dir, pack.filename, [{ name: pack.filename, bytes: pack.bytes }])
       return ok({ dir })
-    }, () => app.buildStatus === "stale")
+    })
   })()
 }
 
@@ -1436,14 +1459,17 @@ export function runMcpAppCloudTest(app: McpApp, options: TriggerOptions = {}): P
     chain.options = { ...options, onResult: resolve }
     // 从会话发起：结果卡直接开始执行（不确认），结论回写卡上
     if (chain.fromSession && options.ticket) return cloudTestCardFlow(chain, app, options.ticket)
-    if (!requireBuilt(chain, app, "kcode.mcpApp.preview.toast.buildFirstTest")) return
-    if (!passUploadValidation(chain, app)) return
-    void execute(chain, async () => {
-      await sleep(1400)
-      await mcpAppService.patch(app.appCode, { tested: true })
-      showToast({ variant: "success", description: t("kcode.mcpApp.action.testSandboxSuccess") })
-      return ok()
-    })
+    // 未构建：现场打包后继续（US-2026-115568 需求项 2），不再弹「请先构建打包」
+    void (async () => {
+      if (!(await buildOnDemand(chain, app))) return
+      if (!passUploadValidation(chain, app)) return
+      await execute(chain, async () => {
+        await sleep(1400)
+        await mcpAppService.patch(app.appCode, { tested: true })
+        showToast({ variant: "success", description: t("kcode.mcpApp.action.testSandboxSuccess") })
+        return ok()
+      })
+    })()
   })
 }
 

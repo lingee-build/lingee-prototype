@@ -278,8 +278,6 @@ function AppExportConfirm(props: { part: DevActionCardPart }) {
         </span>
         <BrandButton variant="auxiliary" size="normal" onClick={() => send("pickDir")}>{t("proto.devCard.export.pickDir")}</BrandButton>
       </div>
-      {d.stale && <Warn text={t("proto.devCard.app.export.stale")} />}
-      {d.stale && <ConfirmCheck checked={!!d.staleConfirmed} label={t("proto.devCard.app.export.staleConfirm")} onChange={(checked) => send("toggleStale", checked)} />}
       {d.dir && d.conflict && <Warn text={t("proto.devCard.app.export.conflict")} />}
       {d.dir && d.conflict && <ConfirmCheck checked={!!d.confirmed} label={t("proto.devCard.app.export.confirm")} onChange={(checked) => send("toggleConfirm", checked)} />}
       <div className="flex justify-end gap-3">
@@ -287,7 +285,7 @@ function AppExportConfirm(props: { part: DevActionCardPart }) {
         <BrandButton
           variant="primary"
           size="normal"
-          disabled={!d.dir?.trim() || (!!d.conflict && !d.confirmed) || (!!d.stale && !d.staleConfirmed)}
+          disabled={!d.dir?.trim() || (!!d.conflict && !d.confirmed)}
           onClick={() => send("confirm")}
         >
           {t(d.conflict ? "proto.devCard.export.overwriteBtn" : "proto.devCard.export.btn")}

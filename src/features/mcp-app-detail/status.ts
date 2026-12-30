@@ -22,11 +22,9 @@ export const onlineTag = (status: McpApp["mcpStatus"]) => {
   return { labelKey: "kcode.mcpApp.status.pendingReview", type: "primary" as const }
 }
 
-/** 详情头部的本地构建状态标签 */
+/** 详情头部的本地构建状态标签：只有两种——已构建、未构建（US-2026-115568：打包失败 / 代码已改都显示「未构建」，原因在下面单独显示） */
 export const localTag = (buildStatus: McpApp["buildStatus"]) => {
   if (buildStatus === "success") return { labelKey: "kcode.mcpApp.status.built", type: "success" as const }
-  if (buildStatus === "failed") return { labelKey: "kcode.mcpApp.preview.status.buildFailed", type: "error" as const }
-  if (buildStatus === "stale") return { labelKey: "kcode.mcpApp.preview.status.buildStale", type: "warning" as const }
   return { labelKey: "kcode.mcpApp.preview.status.notBuilt", type: "normal" as const }
 }
 

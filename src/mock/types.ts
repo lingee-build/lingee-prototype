@@ -100,10 +100,6 @@ export interface DevActionCardData {
   unchanged?: boolean
   /** 业务组件提交：审核状态（mcpStatus）——提交确认文案按它选线上 key */
   appStatus?: string
-  /** 业务组件导出：打包后代码有改动，导出的可能是旧产物（勾选「我了解」后才能继续） */
-  stale?: boolean
-  /** 业务组件导出：已勾选「我了解导出的可能是旧产物」 */
-  staleConfirmed?: boolean
   /** 智能体提交：企业分发不可用时的原因（按钮置灰说明）；个人自用始终可选 */
   enterpriseDisabled?: string
   /** 智能体提交 / 撤回：一并提交（或一并撤回）的下级成员——引用的技能与业务组件 */

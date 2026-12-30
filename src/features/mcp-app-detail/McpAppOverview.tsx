@@ -113,7 +113,8 @@ export function McpAppOverview(props: { app: McpApp }) {
           {/* 构建状态从头部挪到这里：它是本地属性，和线上状态分开两行 */}
           <div className="flex items-start gap-2">
             <span className="text-[var(--neutral-500)] shrink-0 w-[88px]">{t("kcode.mcpApp.preview.field.buildStatus")}</span>
-            <span className={cx("text-text-base", app.buildStatus === "success" && "text-[var(--success-600)]", app.buildStatus === "failed" && "text-[var(--danger-600)]", app.buildStatus === "stale" && "text-[var(--orange-600)]")}>
+            {/* 构建状态两种：已构建绿、未构建灰（打包失败 / 代码已改都是「未构建」，US-2026-115568） */}
+            <span className={cx("text-text-base", app.buildStatus === "success" && "text-[var(--success-600)]")}>
               {t(localTag(app.buildStatus).labelKey)}
             </span>
           </div>

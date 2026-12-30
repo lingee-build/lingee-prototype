@@ -483,8 +483,10 @@ export interface DevActionEnv {
   confirmUnavailable: boolean
   /** 「程序超时无结果」的降级演示 */
   timeout: boolean
+  /** 「点测试 / 提交撞到未构建时现场打包恒失败」的演示（US-2026-115568 需求项 2 失败分支） */
+  onDemandFail: boolean
 }
-export const devActionEnv: DevActionEnv = { personalEdition: false, web: false, confirmUnavailable: false, timeout: false }
+export const devActionEnv: DevActionEnv = { personalEdition: false, web: false, confirmUnavailable: false, timeout: false, onDemandFail: false }
 
 /** URL 直达演示变体（?dev-action=personal-edition,confirm-unavailable…），与 ?env-scenario= 同一种用法：刷新 / 分享链接后仍生效 */
 const ENV_QUERY_KEYS: Record<string, keyof DevActionEnv> = {
@@ -492,6 +494,7 @@ const ENV_QUERY_KEYS: Record<string, keyof DevActionEnv> = {
   web: "web",
   "confirm-unavailable": "confirmUnavailable",
   timeout: "timeout",
+  "on-demand-fail": "onDemandFail",
 }
 {
   const keys = new URLSearchParams(location.search).get("dev-action")?.split(",") ?? []
@@ -526,10 +529,8 @@ export function skillPrecheck(skill: Skill, action: DevActionKind): string | und
 export function appPrecheck(app: McpApp, action: DevActionKind): string | undefined {
   // 删除只删本地文件，不依赖构建产物，不要求已构建
   if (action === "delete") return undefined
-  // 已构建打包：success；打包后代码又有改动的 stale 仍算有产物可导出（导出前会先提醒「导出的可能是旧产物」）
-  const built = app.buildStatus === "success" || (action === "export" && app.buildStatus === "stale")
-  if (!built)
-    return action === "export" ? "请先构建打包业务组件后再导出" : action === "submit" ? "请先构建打包，再发起提交" : "请先构建打包，再发起测试"
+  // 导出只看产物配置（缺配置由程序打开「产物待修复」），不依赖构建状态（PRD v0.8，与 US-2026-115568 核对一致）。
+  // 测试 / 提交未构建时不再拦「请先构建打包」：按 US-2026-115568 静默打包口径自动打包后继续（触发器卡流里演示）。
   return undefined
 }
 

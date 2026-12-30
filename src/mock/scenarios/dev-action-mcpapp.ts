@@ -67,13 +67,20 @@ const describeOf = (c: DevCandidate) => {
 
 /** 卡出现前的那一句（PRD v0.5：程序在会话里推确认卡，卡出现前会话里说「已在会话里发出确认卡」；不确认的动作说明「已开始」） */
 const OPENING: Partial<Record<DevActionKind, (app: McpApp) => string>> = {
-  localTest: (app) => `好的，本地测试「${app.appName}」。这一步不弹确认（与卡片菜单一致），直接打开测试会话。`,
+  // 未构建时按 US-2026-115568 静默打包口径自动打包后继续，开场白如实说明「先自动打包」（PRD v0.8）
+  localTest: (app) => app.buildStatus === "success"
+    ? `好的，本地测试「${app.appName}」。这一步不弹确认（与卡片菜单一致），直接打开测试会话。`
+    : `好的，本地测试「${app.appName}」。这一步不弹确认（与卡片菜单一致）；组件还未构建，先自动打包，打完打开测试会话。`,
   // 云端测试不确认、直接走上传前校验再上传：info.json 缺必填项时结果卡会列出未通过项、不上传，
   // 这时开场白不能说「已开始上传到测试环境」，如实说成先做上传前校验
   cloudTest: (app) => missingRequired(app).length > 0
     ? `好的，云端测试「${app.appName}」。这一步不确认（与卡片菜单一致），先做上传前校验，通过后上传到测试环境。`
-    : `好的，云端测试「${app.appName}」。这一步不确认（与卡片菜单一致），已开始上传到测试环境。`,
-  submit: (app) => `好的，提交「${app.appName}」。已在会话里发出确认卡，你在卡上确认后开始上传。`,
+    : app.buildStatus === "success"
+      ? `好的，云端测试「${app.appName}」。这一步不确认（与卡片菜单一致），已开始上传到测试环境。`
+      : `好的，云端测试「${app.appName}」。这一步不确认（与卡片菜单一致）；组件还未构建，先自动打包，打完上传到测试环境。`,
+  submit: (app) => app.buildStatus === "success"
+    ? `好的，提交「${app.appName}」。已在会话里发出确认卡，你在卡上确认后开始上传。`
+    : `好的，提交「${app.appName}」。已在会话里发出确认卡，你在卡上确认后先自动打包再上传。`,
   // 导出先查产物配置：缺配置时程序打开的是现有「产物待修复」界面（AC-15，与卡片菜单同一行为），这时不能说「已发出确认卡」
   export: (app) => artifactMissing("mcpapp", app.appCode)
     ? `好的，导出「${app.appName}」。先检查产物配置，缺的文件要先补上才能导出。`
@@ -86,7 +93,7 @@ const UNSUPPORTED: Record<NonNullable<ParsedDevAction["unsupported"]>, string> =
   check: "业务组件没有独立的「检测」动作，上传前校验会随提交 / 云端测试执行。可以直接说「提交」或「云端测一下」。",
   install: "业务组件没有「安装」动作，不安装到个人技能库。上传到测试环境（云端测试）后，制作技能时就可以使用它。",
   withdraw: "业务组件暂不支持撤回，提交后由 Console 管理员管理版本。",
-  package: "会话里暂不支持构建打包，请在业务组件开发页点「构建打包」，打包后再回来发起测试或提交。",
+  package: "会话里暂不支持直接发起构建打包。测试 / 提交遇到未构建时会自动打包后再继续，不用先手动打包；要单独打包请到业务组件开发页点「构建打包」。",
 }
 
 /** 一次回放里逐步落定的上下文：只活在这一次 pickScenario 返回的剧本闭包里 */

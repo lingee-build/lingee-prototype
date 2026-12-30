@@ -10,7 +10,7 @@ import { useStandardGuard } from "@/features/agent-extension/standard"
 import { useEditSession } from "@/features/dev-page/use-edit-session"
 import { useStartSession } from "@/features/dev-page/use-start-session"
 import { devStore } from "@/mock/dev-store"
-import { openMcpAppConfirm, runMcpAppCloudTest, type FixEntry } from "@/services/dev-action-trigger"
+import { buildMcpAppOnDemand, openMcpAppConfirm, runMcpAppCloudTest, type FixEntry } from "@/services/dev-action-trigger"
 
 export type McpAppBusy = "preview" | "edit" | "package" | "test" | "localTest" | "submit" | "export"
 
@@ -74,10 +74,10 @@ export function useMcpAppActions(onChanged: () => void) {
         await runMcpAppCloudTest(app, { onGoFix: goFix, onChanged })
       }),
 
-    /** 本地测试：创建一个「测试 · 组件名」会话并跳转。未构建时拦下并提示（PRD v0.4：与云端测试同一道前置，两个入口都拦） */
+    /** 本地测试：创建一个「测试 · 组件名」会话并跳转。未构建时现场打包、打完再进（US-2026-115568 需求项 2），不再弹「请先构建打包」 */
     localTest: (app: McpApp) =>
       run("localTest", async () => {
-        if (app.buildStatus !== "success") return showToast({ variant: "warning", description: t("kcode.mcpApp.preview.toast.buildFirstTest") })
+        if (!(await buildMcpAppOnDemand(app, "localTest", onChanged))) return
         await startSession("", app.projectId, { objectId: `mcpapp:${app.appCode}`, name: app.appName })
       }),
 
