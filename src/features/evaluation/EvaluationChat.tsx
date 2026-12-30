@@ -3,7 +3,7 @@ import { Link } from "react-router"
 import { Icon } from "@/ui"
 import { reviewPrompt } from '@/mock/evaluation/review'
 import { Button } from "@/ui"
-import { resolveReportContext, compareReportText, reportEvidence } from "./report-context"
+import { resolveReportContext, reportEvidence } from "./report-context"
 import { evaluationRepairObject, repairDisabledReason } from "@/services/evaluation-repair"
 import { SessionPromptDock } from "@/pages/session/composer/SessionPromptDock"
 import type { PromptDraft } from "@/features/prompt-input/PromptInput"
@@ -18,7 +18,7 @@ import { useSidebarActions } from "@/features/sidebar/use-sidebar-actions"
 import { MessageTimeline } from "@/pages/session/timeline/MessageTimeline"
 import { Composer } from "@/pages/session/composer/Composer"
 import { saveEvaluationConversation, useEvaluationConversations, type EvaluationConversation } from "@/services/evaluation-conversations"
-import { useEvaluation, requestCancelRun, failedRunResults, verdictLabel, isActiveRun, runPhase, runPhaseLabels, abortReason, occupiesSlot, caseConclusion, type EvalRun } from "@/services/evaluation"
+import { useEvaluation, requestCancelRun, isActiveRun, runPhase, runPhaseLabels, abortReason, occupiesSlot, caseConclusion, type EvalRun } from "@/services/evaluation"
 import { saveAttachment } from "@/services/evaluation-attachments"
 import type { Session, SyncEvent } from "@/mock/types"
 import { respondToEvaluation } from "./conversation-response"
@@ -46,7 +46,7 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
   const messages = liveMessages || conversation?.messages || []
   async function ensureSession() {
     if (conversation) return liveSession || conversation.session
-    if (!target) throw new Error("评测对象不可用")
+    if (!target) throw new Error("产物不可用")
     const current=await sessionService.create(projectId,session.title)
     saveEvaluationConversation({session:current,objectId,objectName:name,messages:[],request:"",rule:"",files:[],drafts:[],adopted:{},lastVisited:Date.now()})
     useSync.getState().apply({type:"session.updated",session:current});onSession(current.id)
@@ -60,7 +60,7 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
     const activeContext = { runId: currentRun?.id, operation, readOnly }
     sending.current = true; setError("")
     try {
-      if (!target || !useSync.getState().projects.some(p => p.id === projectId)) throw new Error("对象所属项目不可用，请恢复后重试。")
+      if (!target || !useSync.getState().projects.some(p => p.id === projectId)) throw new Error("产物所属项目不可用，请恢复后重试。")
       const active = conversation?.session || await sessionService.create(projectId, `评测 ${name}`)
       const next: EvaluationConversation = structuredClone(conversation || { session: active, objectId, objectName: name, messages: [], request: "", rule: "", files: [], drafts: [], adopted: {} })
       delete next.runId
@@ -72,7 +72,7 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
       const context = resolveReportContext(text, useEvaluation.getState().runs[objectId] || [], activeContext.runId, ["run", "rerun", "stop", "repair", "confirmRepair"].includes(intent) ? [] : conversation?.reportContext || [])
       const caseRequest = /(?:生成|新增|修改|改名|补充|设计|添加|删除).*(?:用例|标准|输入|轮次)|(?:用例|标准|输入|轮次).*(?:改为|改成|修改|补充)/.test(text) && intent === "cases"
       const wantsNewRun = intent === "run" && activeContext.operation === "cases" && !/ER-\d+|报告/.test(text)
-      const reportIntent = !caseRequest && !wantsNewRun && (activeContext.operation === "runs" || intent === "report" || /ER-\d+|报告|对比|比较/.test(text))
+      const reportIntent = !caseRequest && !wantsNewRun && (activeContext.operation === "runs" || intent === "report" || /ER-\d+|报告/.test(text))
       const needsReport = reportIntent || ['rerun', 'stop', 'repair', 'confirmRepair', 'repairStatus', 'continue'].includes(intent)
       const reportRuns = needsReport ? context.runs : []
       const reportRun = reportRuns.length === 1 ? reportRuns[0] : undefined
@@ -82,7 +82,7 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
       const scope = reportIntent ? reportRun?.results || [] : next.drafts
       const referenced = scope.filter(item => codes.includes(item.code || ""))
       const missing = codes.filter(code => !referenced.some(item => item.code === code))
-      const referenceError = reportError || (missing.length ? `未找到评测用例 ${missing.join("、")}，请确认当前对象${reportIntent ? "及本次报告" : ""}中的编码。` : undefined)
+      const referenceError = reportError || (missing.length ? `未找到评测用例 ${missing.join("、")}，请确认当前产物${reportIntent ? "及本次报告" : ""}中的编码。` : undefined)
       let action: (() => void) | undefined
       let response: { text: string; changed: boolean }
       const reply = (text: string) => ({ text, changed: false })
@@ -90,23 +90,29 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
       const index = ordinal ? (/^\d+$/.test(ordinal[1]) ? Number(ordinal[1]) : '一二三四五六七八九十'.indexOf(ordinal[1]) + 1) - 1 : -1
       const located = codes.length ? referenced[0] : reportRun?.results[index]
       // 继续评测会消耗点数，由用户在界面上亲自点击；AI 只说明按钮在哪里。
+      // 异常状态不能直接继续：先在报告上点「重新确认」，转为未完成后才能继续评测。
       if (intent === 'continue') {
-        const target = reportRun ?? (useEvaluation.getState().runs[objectId] || []).find(run => runPhase(run) === 'aborted')
-        response = reply(!target ? '当前没有已中止的评测，不需要继续。'
-          : runPhase(target) !== 'aborted' ? `报告 ${target.code || target.id} ${runPhaseLabels[runPhase(target)]}，不需要继续。`
-          : `报告 ${target.code || target.id} 已中止：${abortReason(target).title}。请点击右侧报告顶部的「继续评测」按钮（报告列表的卡片上也有）。继续时只处理没有结论的用例，已有结论的用例不变，会消耗点数，所以由你亲自点击。`)
-        if (target && runPhase(target) === 'aborted') action = () => onViewRun(target)
+        const target = reportRun ?? (useEvaluation.getState().runs[objectId] || []).find(run => ['aborted', 'abnormal'].includes(runPhase(run)))
+        const phase = target && runPhase(target)
+        const reason = target ? abortReason(target) : undefined
+        const code = target ? target.code || target.id : ''
+        response = reply(!target ? '当前没有未完成的评测。'
+          : phase === 'abnormal' ? `报告 ${code} 异常（${reason!.title}）：${reason!.message}请先点击右侧报告顶部的「重新确认」。确认用例已停止后，报告转为未完成，再点「继续评测」。`
+          : phase === 'aborted' ? `报告 ${code} 未完成${reason!.title ? `（${reason!.title}）` : ''}。请点击右侧报告顶部的「继续评测」按钮（报告列表的卡片上也有）。继续时只处理没有结论的用例，已有结论的用例不变，会消耗点数，所以由你亲自点击。`
+          : phase === 'active' ? `报告 ${code} 进行中，不需要继续评测。`
+          : `报告 ${code} 已完成，每条用例都有结论，不需要继续评测。`)
+        if (target && (phase === 'aborted' || phase === 'abnormal')) action = () => onViewRun(target)
       }
       else if (reportError) response = reply(reportError)
       else if (actionAmbiguous) response = reply('当前涉及多份报告，请指定要操作的一份报告（ER 编码）及范围，本次未执行操作。')
       else if (activeContext.readOnly && caseRequest) response = reply('历史用例快照不可修改，请返回评测用例页修改当前用例。')
-      else if (reportRuns.length > 1 && reportIntent && !runIntent && intent !== 'help') response = reply(compareReportText(reportRuns))
+      else if (reportRuns.length > 1 && reportIntent && !runIntent && intent !== 'help') response = reply('一次只分析一份报告，请指定要查看的报告（ER 编码），或在右侧打开一份报告后再提问。')
       else if (referenceError) response = reply(referenceError)
       else if (intent === 'help') response = reply('本次未执行操作。可以查询进度、打开报告、停止评测、修复问题或重跑；继续评测请点击报告上的「继续评测」按钮。请明确要执行的操作。')
       else if (intent === 'repairStatus') response = reply(next.repair?.runId === reportRun?.id ? next.repair!.summary : '本次尚未发起修复，可以说“修复这次评测发现的问题”。')
       else if (intent === 'repair' || intent === 'confirmRepair' || (next.repair?.stage === 'planned' && intent === 'cases')) {
         const reason = reportRun ? repairDisabledReason(objectId, reportRun, !!evaluationRepairObject(objectId)) : '请先选择要修复的来源报告。'
-        response = reply(reason || '正在打开修复会话并分析来源报告，确认方案后才修改对象。')
+        response = reply(reason || '正在打开修复会话并分析来源报告，确认方案后才修改产物。')
         if (!reason && reportRun) action = () => { void onRepair(reportRun) }
       }
       else if (intent === 'stop') {
@@ -117,13 +123,14 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
         }
       } else if (runIntent) {
         const busy = useEvaluation.getState().runs[objectId]?.find(occupiesSlot)
-        const failedOnly = /未通过|不通过|失败|无法判定/.test(text)
+        const failedOnly = /未通过|不通过|失败|未执行|无法判定|未评分/.test(text)
         const ids = failedOnly && reportRun ? reportRerunIds(reportRun, text) : codes.length ? referenced.map(item => item.id) : undefined
         if (busy) response = reply('当前有评测正在运行，请等待结束或先停止本次运行。')
         else if ((intent === 'rerun' || failedOnly) && !reportRun) response = reply('请先选择要重跑的来源报告。')
-        else if (!reportRun && !ids && /选中|勾选|这些|这几条/.test(text)) response = reply('右侧勾选仅用于页面操作。请点击右侧“运行选中”，或在对话中指定用例编号。')
+        else if (reportRun && runPhase(reportRun) === 'abnormal') { response = reply(`报告 ${reportRun.code || reportRun.id} 异常（${abortReason(reportRun).title}），暂时不能重跑。请先点击右侧报告顶部的「重新确认」。`); action = () => onViewRun(reportRun) }
+        else if (!reportRun && !ids && /选中|勾选|这些|这几条/.test(text)) response = reply('右侧勾选仅用于页面操作。请勾选用例后点击右侧「运行（N）」，或在对话中指定用例编号。')
         else if (ids && !ids.length) response = reply('所选范围没有可运行的用例，本次未新建运行。')
-        else if (reportRun) { response = reply('请确认重跑范围、用例版本及来源报告模型；确认后使用最新对象内容运行，原报告保留。'); action = () => onRerun(reportRun, ids, active.id) }
+        else if (reportRun) { response = reply('请确认重跑范围和来源报告的设置；确认后使用最新的产物运行，原报告保留。'); action = () => onRerun(reportRun, ids, active.id) }
         else if (!next.drafts.length) response = reply('当前没有用例，请先生成或导入。')
         else { response = reply('请在运行设置中选择执行模型和评分模型，确认后启动评测。'); action = () => onRun(/全部/.test(text), ids, active.id) }
       } else if (reportIntent) {
@@ -133,10 +140,18 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
           action = () => onLocate(reportRun, located.id)
         } else {
           response = reply(reportConversationText(reportRun))
-          if (reportRun && /异常|为什么.*久/.test(text)) response.text += '\n\n' + (reportRun.stopReason || reportRun.results.filter(item => item.evidence).map(item => `${item.code}：${item.evidence}`).join('\n') || '当前尚无记录可解释原因，不能仅凭等待时间判断异常。')
+          if (reportRun && /异常|为什么.*久/.test(text)) {
+            const reason = abortReason(reportRun)
+            const phase = runPhase(reportRun)
+            response.text += '\n\n' + ((phase === 'abnormal' || phase === 'aborted') && reason.title ? `${reason.title}${reason.message ? `：${reason.message}` : '。'}`
+              : reportRun.results.filter(item => item.evidence).map(item => `${item.code}：${item.evidence}`).join('\n') || '当前尚无记录可解释原因，不能仅凭等待时间判断异常。')
+          }
           if (reportRun && /没通过|未通过|不通过|失败/.test(text)) {
-            const failures = failedRunResults(reportRun)
-            response.text += '\n\n' + (failures.map(item => `${item.code} ${item.name}：${item.evidence || "请查看逐项判定依据"}`).join('\n') || '当前没有未通过的用例。')
+            const failures = reportRun.results.filter(item => ['fail', 'error'].includes(caseConclusion(item).kind))
+            response.text += '\n\n' + (failures.map(item => {
+              const conclusion = caseConclusion(item)
+              return `${item.code} ${item.name}：${conclusion.label}${conclusion.reason ? ` · ${conclusion.reason}` : ''}${conclusion.hint ? `。${conclusion.hint}` : ''}`
+            }).join('\n') || '当前没有未通过或执行失败的用例。')
             action = () => failures.length ? onLocate(reportRun, failures[0].id) : onViewRun(reportRun)
           } else if (reportRun && /打开|查看|看看/.test(text)) action = () => onViewRun(reportRun)
           else if (!reportRun) action = onReports
@@ -171,7 +186,7 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
       }
       sessionService.prompt(active.id, text, emit, usePrompt.getState().modelId, {
         todos: [], pacing: { textChunk: 12, textDelayMs: 16, textHoldMs: 0, toolDelayMs: 0, stepPauseMs: 0 },
-        steps: [{ tools: [{ tool: "skill", title: "evaluation-builder", detail: `评测对象：${name}`, output: response.changed ? "用例已保存到当前列表" : runIntent ? "运行请求已处理" : reportIntent ? "已读取评测结果" : "等待补充评测需求" }], text: response.text }],
+        steps: [{ tools: [{ tool: "skill", title: "evaluation-builder", detail: `产物：${name}`, output: response.changed ? "用例已保存到当前列表" : runIntent ? "运行请求已处理" : reportIntent ? "已读取评测结果" : "等待补充评测需求" }], text: response.text }],
       })
       action?.()
     } catch (e) { setError(e instanceof Error ? e.message : "保存失败，请重试。"); throw e }
@@ -190,7 +205,7 @@ export function EvaluationChat({ onNewConversation, objectId, name, sessionId, o
       {!hasCases && !disabled && !readOnly && operation === "cases" && reviewPrompt(objectId) && <div className="eval-review-starter"><span>试试这个场景</span><Button variant="secondary" disabled={session.status === "running"} onClick={()=>{void submit(reviewPrompt(objectId)).catch(()=>{})}}>{reviewPrompt(objectId)}</Button></div>}
       <Composer viewDraft={viewDraft} key={objectId} defaultSkill="evaluation-builder" placeholder={operation === "cases"
         ? hasCases ? "描述你想修改或补充的评测用例…" : "描述业务场景，生成评测用例…"
-        : currentRun ? "针对当前报告提问，例如：哪些用例未通过？" : "描述你想了解的评测结果，例如：对比最近两次报告"} projectId={projectId} sessionId={session.id} working={session.status === "running"} onSubmit={submit} onAbort={() => { if (sessionId) sessionService.abort(sessionId) }} onCreateProject={() => void actions.createProject()} />
+        : currentRun ? "针对当前报告提问，例如：哪些用例未通过？" : "描述你想了解的评测结果，例如：最近一次报告有哪些用例未通过？"} projectId={projectId} sessionId={session.id} working={session.status === "running"} onSubmit={submit} onAbort={() => { if (sessionId) sessionService.abort(sessionId) }} onCreateProject={() => void actions.createProject()} />
     </SessionPromptDock>
   </section>
 }

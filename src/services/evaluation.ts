@@ -15,6 +15,15 @@ export const executionIssues = {
   connection_failed: { stage: "连接业务服务", reason: "无法连接业务服务，未取得业务数据", action: "检查连接配置和服务状态，恢复后重新执行" },
   timeout: { stage: "等待执行回复", reason: "执行超过默认等待时间，未取得完整回复", action: "检查服务响应情况，稍后重新执行" },
   clarification_unmatched: { stage: "澄清回复", reason: "实际追问未匹配到配置的澄清回复", action: "根据实际追问补充澄清回复，再重新执行" },
+  auth_required: { stage: "追问", reason: "第 1 轮要求登录授权，评测无法代为授权", action: "" },
+  journey_unresolved: { stage: "组件操作", reason: "第 1 轮的组件操作描述无法识别，组件操作未执行", action: "" },
+  service_unavailable: { stage: "模型服务", reason: "执行模型服务不可用", action: "" },
+  component_check_failed: { stage: "业务组件", reason: "第 1 轮没有打开组件「采购单」", action: "" },
+  context_overflow: { stage: "执行", reason: "执行内容超出了模型上下文上限", action: "" },
+  clarification_limit: { stage: "追问", reason: "第 1 轮追问超过 5 次", action: "" },
+  clarification_invalid_option: { stage: "追问", reason: "第 1 轮追问的选项里没有预设答案「华东公司」", action: "" },
+  mcp_ambiguous: { stage: "业务组件", reason: "第 1 轮的 MCP 预期能对应多个调用，无法判断是否满足", action: "" },
+  clarification_multi_answer: { stage: "追问", reason: "第 1 轮为单选追问配置了多个答案", action: "" },
 } as const
 export type ExecutionIssue = keyof typeof executionIssues
 export type Outcome = "passed" | "failed" | "blocked"
@@ -32,8 +41,12 @@ export const clarificationFallbackReasons = {
   model_error: "澄清匹配调用异常",
 }
 export type ClarificationFallbackReason = keyof typeof clarificationFallbackReasons
-export interface DemoTurnEvidence { clarificationFailure?: ClarificationFallbackReason; response: string; tool?: string; toolResult?: string; clarification: string; files: string[]; judgments: DemoJudgment[] }
-export interface EvalTurn { placeholderError?: string; sourceFields?: Record<string,string>; checks?: EvalCheck[]; id: string; input: string; expected: string; inherit?: boolean; attachments: EvalAttachment[]; rules: { id: string; match: string; responses: (string | string[])[] }[] }
+/** 业务组件轨迹的一步：期望、实际和结论。 */
+export interface ComponentTraceStep { step: string; expected: string; actual: string; ok: boolean | null }
+export interface DemoTurnEvidence { clarificationFailure?: ClarificationFallbackReason; response: string; tool?: string; toolResult?: string; clarification: string; files: string[]; judgments: DemoJudgment[]; componentTrace?: ComponentTraceStep[] }
+/** 业务组件交互：打开哪个组件、模拟用户怎么操作、怎样算通过。 */
+export interface EvalComponent { name: string; actions: string[]; checks: string[] }
+export interface EvalTurn { component?: EvalComponent; placeholderError?: string; sourceFields?: Record<string,string>; checks?: EvalCheck[]; id: string; input: string; expected: string; inherit?: boolean; attachments: EvalAttachment[]; rules: { id: string; match: string; responses: (string | string[])[] }[] }
 export function turnsOf(c: EvalCase): EvalTurn[] {
   return c.turns?.length ? c.turns : [{ id: c.id + "-turn", input: c.input, expected: c.expected, attachments: [], rules: [] }]
 }
@@ -43,8 +56,13 @@ export interface EvalCase {
   demoQualityFailure?: boolean
   demoJudgingFailure?: "timeout" | "invalid"
   demoJudgingDelayMs?: number
+  /** 演示：每轮执行时长（毫秒），默认 2400；慢速演示用例用来观察运行过程。 */
+  demoTurnMs?: number
   demoFailure?: ExecutionIssue
-  reviewTrace?: {scenario:string; fixed:boolean; artifact?:string}
+  /** 演示评分：issue 和 deductions 指定扣分；improveOnRerun 表示重跑时按已修复评分。 */
+  reviewTrace?: {scenario:string; fixed:boolean; artifact?:string; issue?:string; deductions?:Record<string,number>; improveOnRerun?:boolean; noDeductions?:boolean}
+  /** 演示：环境问题在继续评测时恢复。 */
+  demoRecoverOnRetry?: boolean
   difficulty?: string
   sourceMaterials?: string[]
   sourceProject?: string
@@ -64,6 +82,7 @@ export type PointsAmount = { execution: number; judging: number; missing: boolea
 export type PointsStatus = "loading" | "pending" | "complete" | "unavailable" | "missing" | "exhausted"
 export interface EvalTurnResult extends EvalTurn {
   toolResult?: string
+  componentTrace?: ComponentTraceStep[]
   pointsSnapshot?: PointsAmount
   pointsStatus?: PointsStatus
   pointsValueComplete?: boolean
@@ -86,6 +105,8 @@ export interface EvalResult extends EvalCase {
   rescored?: boolean
   /** 被中断后重新执行的次数；上一次执行的点数计入 carriedPoints。 */
   interruptedRetries?: number
+  /** 执行中断的来源：手动停止或系统中断。 */
+  interruptedBy?: "manual" | "system"
   carriedPoints?: { execution: number; judging: number }
   quality?: import("./evaluation-quality").Quality
   /** 仅新运行记录计时；历史缺失不按轮次数反推。 */
@@ -117,6 +138,14 @@ export interface EvalRun {
   caseStartOffsets?: number[]
   recovery?: boolean
   awaitingContinueAt?: number
+  /** 仅原型：中断后后台确认执行状态的截止时间，期间显示「进行中 · 正在确认执行状态」。 */
+  verifyingUntil?: number
+  /** 仅原型：确认失败时转为「异常 · 无法确认是否已停止」。 */
+  demoVerifyFails?: boolean
+  /** 仅原型：模型服务异常开始时间，期间显示「进行中 · 等待模型服务恢复」。 */
+  modelRecoveringSince?: number
+  /** 系统中断的原因；重新确认后仍保留为「未完成 · 系统中断」。 */
+  systemInterruption?: string
   pausedDuration?: number
   /** 继续评测时已经执行的时长，用于计算继续后的完成时间。 */
   resumedElapsed?: number
@@ -202,70 +231,132 @@ export function unpackCaseVersions(runs: Record<string, EvalRun[]>, snapshots: R
   return normalizeCaseVersions(restored)
 }
 let storageWriteSucceeded = true
+/** 演示：每轮执行时长。 */
+const turnMs = (c: { demoTurnMs?: number }) => c.demoTurnMs ?? 2400
+/** 演示：包含慢速演示用例时，停止、确认执行状态、等待模型恢复也停留更久。 */
+const demoSlow = (run: EvalRun) => run.results.some(r => r.demoTurnMs)
 export const isActiveRun = (run: EvalRun) => ["running", "judging", "stopping", "stop_unconfirmed"].includes(run.status)
 
-/** 面向用户的评测状态：进行中 / 已完成 / 已中止。由用例结论推导，不照搬后端运行状态。 */
-export type RunPhase = "active" | "completed" | "aborted"
-export const runPhaseLabels: Record<RunPhase, string> = { active: "进行中", completed: "已完成", aborted: "已中止" }
+/** 面向用户的评测状态：进行中 / 已完成 / 未完成 / 异常。由用例结论推导，不照搬后端运行状态。 */
+export type RunPhase = "active" | "completed" | "aborted" | "abnormal"
+export const runPhaseLabels: Record<RunPhase, string> = { active: "进行中", completed: "已完成", aborted: "未完成", abnormal: "异常" }
 export type ConclusionKind = "pass" | "fail" | "error" | "skipped" | "active"
 export const conclusionLabels: Record<Exclude<ConclusionKind, "active">, string> = { pass: "通过", fail: "未通过", error: "执行失败", skipped: "未执行" }
-export interface CaseConclusion { kind: ConclusionKind; label: string; reason?: string; hint?: string }
+/** 执行失败的来源：让用户知道问题出在哪一方。 */
+export type ConclusionSource = "手动中止执行" | "评测被系统中断" | "评测环境或服务出错" | "执行过程未授权" | "用例或运行参数有问题"
+export interface CaseConclusion { kind: ConclusionKind; label: string; reason?: string; hint?: string; source?: ConclusionSource }
 const envIssues: ExecutionIssue[] = ["tool_unavailable", "connection_failed"]
-/** 用例结论只有四个：通过 / 未通过 / 执行失败 / 未执行；小字写原因，提示写"源头 + 操作"。 */
+/**
+ * 用例结论只有四个：通过 / 未通过 / 执行失败 / 未执行；小字写原因。
+ * 提示只写原因，不写操作，不提分数；执行失败的提示以来源开头（ConclusionSource）。
+ */
 export function caseConclusion(result: EvalResult): CaseConclusion {
   if (result.judging) return { kind: "active", label: "评分中" }
   if (result.status === "pending") return { kind: "active", label: "排队中" }
   if (result.status === "running") return { kind: "active", label: "执行中" }
   const rounds = result.roundResults || []
   const placeholder = rounds.find(turn => turn.placeholderError)
+  const failed = (source: ConclusionSource, reason: string, detail: string): CaseConclusion => ({ kind: "error", label: "执行失败", reason, source, hint: `${source}：${detail}` })
   if (result.status === "skipped") return placeholder && rounds.every(turn => turn.placeholderError)
-    ? { kind: "error", label: "执行失败", reason: "运行参数缺失", hint: `${placeholder.placeholderError} 补充运行参数后点「继续评测」。` }
-    : { kind: "skipped", label: "未执行", hint: "中止时这条用例仍在排队。点「继续评测」执行。" }
-  if (result.status === "cancelled") return { kind: "error", label: "执行失败", reason: "执行中断", hint: "中止时这条用例正在执行。点「继续评测」重新执行。" }
+    ? placeholderConclusion(placeholder, rounds)
+    : { kind: "skipped", label: "未执行", hint: "还没有发给产物。" }
+  if (result.status === "cancelled") return result.interruptedBy === "system"
+    ? failed("评测被系统中断", "执行中断", "中断时这条用例正在执行。")
+    : failed("手动中止执行", "执行中断", "中止时这条用例正在执行。")
   const issue = rounds.find(turn => turn.issue)?.issue ?? (result.status === "blocked" ? result.demoFailure ?? "tool_unavailable" : undefined)
   const quality = qualityOf(result)
   if ((issue && envIssues.includes(issue)) || quality.state === "环境阻塞")
-    return { kind: "error", label: "执行失败", reason: "环境问题", hint: `${executionIssues[issue && envIssues.includes(issue) ? issue : "tool_unavailable"].reason}，本条暂按 0 分计入。修复后点「继续评测」。` }
-  if (issue === "timeout") return { kind: "fail", label: "未通过", reason: "执行超时", hint: "执行超过等待时间，未取得完整回复。检查技能是否陷入了循环。" }
-  if (issue === "clarification_unmatched") return { kind: "fail", label: "未通过", reason: "追问未匹配", hint: "技能的追问与用例配置的自动回复不一致。检查技能的追问，或补充自动回复后重跑。" }
+    return failed("评测环境或服务出错", "环境问题", `${executionIssues[issue && envIssues.includes(issue) ? issue : "tool_unavailable"].reason}。`)
+  if (issue === "service_unavailable") return failed("评测环境或服务出错", "服务异常", `${executionIssues.service_unavailable.reason}。`)
+  if (issue === "auth_required") return failed("执行过程未授权", "需要授权", `${executionIssues.auth_required.reason}。`)
+  if (issue === "journey_unresolved") return failed("用例或运行参数有问题", "用例中组件操作描述无法识别", `${executionIssues.journey_unresolved.reason}。`)
+  if (issue === "mcp_ambiguous") return failed("用例或运行参数有问题", "用例中 MCP 预期描述有歧义", `${executionIssues.mcp_ambiguous.reason}。`)
+  // 单选追问配了多个答案是用例写错，系统能明确识别，归为执行失败；预设答案不在产物给出的选项里才算未通过。
+  if (issue === "clarification_multi_answer") return failed("用例或运行参数有问题", "用例中单选追问配置了多个答案", `${executionIssues.clarification_multi_answer.reason}。`)
+  const unscoredFailures: Partial<Record<ExecutionIssue, string>> = {
+    timeout: "执行超时", component_check_failed: "组件检查未通过", context_overflow: "上下文超限",
+    clarification_limit: "追问次数过多", clarification_invalid_option: "追问选项不符",
+  }
+  if (issue && unscoredFailures[issue]) return { kind: "fail", label: "未通过", reason: unscoredFailures[issue], hint: issue === "timeout" ? "执行超过等待时间，未取得完整回复。" : `${executionIssues[issue].reason}。` }
+  if (issue === "clarification_unmatched") return { kind: "fail", label: "未通过", reason: "追问未匹配", hint: "产物的追问没有匹配到用例配置的自动回复。" }
   if (quality.total !== undefined) return quality.total >= 60 ? { kind: "pass", label: "通过" }
-    : { kind: "fail", label: "未通过", reason: "得分不足", hint: `得分 ${quality.total}，未达 60 分。按扣分项修改技能后重跑。` }
-  if (result.demoQualityFailure || result.demoJudgingFailure) return { kind: "error", label: "执行失败", reason: "评分失败", hint: "评分服务超时，执行结果已保留。点「继续评测」重新评分。" }
+    : { kind: "fail", label: "未通过", reason: "得分不足", hint: quality.issue ? quality.issue : "未达到预期结果。" }
+  if (result.demoQualityFailure || result.demoJudgingFailure) return failed("评测环境或服务出错", "评分失败", "评分服务超时，执行结果已保留。")
   const verdict = verdictLabel(result)
   if (verdict === "通过") return { kind: "pass", label: "通过" }
-  if (verdict === "不通过") return { kind: "fail", label: "未通过", reason: "未满足预期结果", hint: resultIssueSummary(result) || "按预期结果修改技能后重跑。" }
-  return { kind: "error", label: "执行失败", reason: "结果无法确认", hint: "缺少可核验的执行证据，无法给出结论。点「继续评测」重新执行。" }
+  if (verdict === "不通过") return { kind: "fail", label: "未通过", reason: "未满足预期结果", hint: resultIssueSummary(result) || "未满足预期结果。" }
+  if (placeholder) return placeholderConclusion(placeholder, rounds)
+  return failed("评测环境或服务出错", "结果无法确认", "没有取得完整的执行记录。")
+}
+/** 运行参数相关的执行失败：按来源区分会话变量、用户输入、运行参数。 */
+function placeholderConclusion(turn: NonNullable<EvalResult["roundResults"]>[number], rounds: NonNullable<EvalResult["roundResults"]>): CaseConclusion {
+  const n = rounds.indexOf(turn) + 1
+  const text = turn.placeholderError ?? ""
+  const name = /\{\{\s*(?:var\.)?([^}\s]+)\s*\}\}/.exec(text)?.[1] ?? ""
+  const source: ConclusionSource = "用例或运行参数有问题"
+  const failed = (reason: string, detail: string): CaseConclusion => ({ kind: "error", label: "执行失败", reason, source, hint: `${source}：${detail}` })
+  if (/变量未定义/.test(text)) return failed("用例中会话变量未定义", `第 ${n} 轮引用的变量${name ? `「${name}」` : ""}在前面的轮次没有定义。`)
+  if (/为空/.test(text)) return failed("用户输入为空", `第 ${n} 轮的用户输入替换参数后为空。`)
+  return failed("运行参数缺失", `第 ${n} 轮引用的运行参数${name ? `「${name}」` : ""}没有填写。`)
 }
 export function conclusionCounts(run: EvalRun) {
   const counts: Record<ConclusionKind, number> = { pass: 0, fail: 0, error: 0, skipped: 0, active: 0 }
-  for (const result of run.results) counts[caseConclusion(result).kind]++
+  // 评测进行中还在排队的用例也算未执行：一轮都还没有发给产物。
+  for (const result of run.results) counts[result.status === "pending" && !result.judging ? "skipped" : caseConclusion(result).kind]++
   return counts
 }
 export function runPhase(run: EvalRun): RunPhase {
-  if (run.awaitingContinueAt || run.status === "stop_unconfirmed") return "aborted"
+  if (run.status === "stop_unconfirmed") return "abnormal"
+  if (run.awaitingContinueAt) return run.verifyingUntil && Date.now() < run.verifyingUntil ? "active" : "aborted"
   if (["running", "judging", "stopping"].includes(run.status)) return "active"
   return run.results.every(result => ["pass", "fail"].includes(caseConclusion(result).kind)) ? "completed" : "aborted"
 }
-/** 已中止的评测不占名额。 */
-export const occupiesSlot = (run: EvalRun) => runPhase(run) === "active"
-/** 中止原因：小字子状态 + 界面提示（源头 + 操作）。 */
+/** 进行中、异常占名额；已完成、未完成不占。异常时用例可能还在执行。 */
+export const occupiesSlot = (run: EvalRun) => ["active", "abnormal"].includes(runPhase(run))
+/**
+ * 未完成、异常的子状态和原因。提示只写原因，不写操作。
+ * 未完成只有手动停止、系统中断两个子状态；跑到最后但有用例失败时没有子状态。
+ */
 export function abortReason(run: EvalRun): { title: string; message: string } {
-  if (run.awaitingContinueAt) return { title: "评测被中断", message: "应用关闭导致评测中断。点「继续评测」。" }
-  if (run.status === "stop_unconfirmed") return { title: "执行状态未确认", message: "无法确认用例是否已停止执行。点「继续评测」重新确认。" }
-  if (run.status === "error") return { title: "模型服务不可用", message: "模型服务连续 5 分钟不可用，已中止。稍后点「继续评测」。" }
-  if (run.stopRequestedAt) return { title: "手动停止", message: "已手动停止。点「继续评测」执行剩余用例。" }
-  const counts = conclusionCounts(run)
-  const parts = [counts.error ? `${counts.error} 条用例执行失败` : "", counts.skipped ? `${counts.skipped} 条用例未执行` : ""].filter(Boolean)
-  return { title: parts.join("，") || "评测未完成", message: `${parts.join("，") || "评测未完成"}。点「继续评测」${counts.error ? "重新执行" : "执行"}。` }
+  if (run.status === "stop_unconfirmed") return run.stopRequestedAt
+    ? { title: "停止失败", message: "无法停止正在执行的用例。" }
+    : { title: "无法确认是否已停止", message: "无法确认用例是否已停止执行。" }
+  if (run.awaitingContinueAt) return { title: "系统中断", message: "应用已关闭。" }
+  if (run.status === "error") return { title: "系统中断", message: "模型服务连续 5 分钟不可用。" }
+  if (run.systemInterruption) return { title: "系统中断", message: run.systemInterruption }
+  if (run.stopRequestedAt) return { title: "手动停止", message: "" }
+  return { title: "", message: "" }
 }
-/** 进行中的子状态：执行中 x/N、评分中。正在停止等瞬时状态不展示。 */
+/** 子状态：进行中为执行中、评分中、正在停止、正在确认执行状态、等待模型服务恢复；进度只在进度条里显示。 */
 export function runSubState(run: EvalRun) {
   const phase = runPhase(run)
-  if (phase === "aborted") return abortReason(run).title
+  if (phase === "aborted" || phase === "abnormal") return abortReason(run).title
   if (phase !== "active") return ""
+  if (run.status === "stopping") return "正在停止"
+  if (run.awaitingContinueAt) return "正在确认执行状态"
+  if (run.modelRecoveringSince) return "等待模型服务恢复"
   const executed = run.results.every(result => !["pending", "running"].includes(result.status))
-  return executed ? "评分中" : `执行中 ${finishedCaseCount(run)}/${run.results.length}`
+  return executed ? "评分中" : "执行中"
 }
+/**
+ * 计入平均分的得分：有分数按实际得分；环境问题按 0 分（Foundation）；
+ * 没有分数的未通过按 0 分（Build 规则）；其他执行失败和未执行不计入。
+ */
+export function caseScore(result: EvalResult): number | undefined {
+  const total = qualityOf(result).total
+  if (total !== undefined) return total
+  return caseConclusion(result).kind === "fail" ? 0 : undefined
+}
+/** 没有分数、按 0 分计入的未通过用例。 */
+export const zeroScoredFailure = (result: EvalResult) => qualityOf(result).total === undefined && caseConclusion(result).kind === "fail"
+/** 不修改用例或产物，重新执行结果多半相同的原因；继续评测前提示。 */
+export const unchangedRetryReasons = ["需要授权", "用例中组件操作描述无法识别", "用例中 MCP 预期描述有歧义", "用例中单选追问配置了多个答案", "用例中会话变量未定义", "用户输入为空", "运行参数缺失"]
+/** 计数悬浮提示：列出每个结论包含的场景，不提分数。页面和报告共用这一份。 */
+export const conclusionScopes = {
+  fail: "以下结果视为未通过：得分低于 60 分；被测产物运行中出现：未通过组件检查、超时、内容超出模型上下文上限、追问超过 5 次、追问选项中没有预设答案。",
+  error: "以下结果视为执行失败，不代表被测产物有问题：\n手动中止时正在执行的用例；\n评测被系统中断（应用关闭、账号切换、模型服务长时间不可用等）；\n评测环境或服务出错（业务服务连接失败、工具或组件不可用、模型或评分服务出错）；\n被测产物要求登录或授权；\n用例或运行参数有误（组件操作描述无法识别、MCP 预期有歧义、会话变量未定义、运行参数未填写等）。",
+  skipped: "以下情况视为未执行：用例还在排队，或评测中止时未开始执行，未发给过被测产物。",
+} as const
 /** 总耗时只统计实际执行的时间，不含中止和等待。 */
 export function runActiveDuration(run: EvalRun, now = Date.now()) {
   const end = run.awaitingContinueAt ?? run.ended ?? (runPhase(run) === "active" ? now : undefined)
@@ -416,7 +507,7 @@ export function runCases(run: EvalRun): EvalCase[] {
     id: c.id, code: c.code, businessId: c.businessId, name: c.name, input: c.input, expected: c.expected,
     source: c.source, outcome: c.outcome, turns: c.turns, attachments: c.attachments, checks: c.checks,
     demo: c.demo, demoEvidence: c.demoEvidence, demoFailure: c.demoFailure,
-    demoJudgingFailure: c.demoJudgingFailure, demoJudgingDelayMs: c.demoJudgingDelayMs,
+    demoJudgingFailure: c.demoJudgingFailure, demoJudgingDelayMs: c.demoJudgingDelayMs, demoTurnMs: c.demoTurnMs,
   })))
 }
 export function caseVersionLabel(run: EvalRun) {
@@ -471,7 +562,7 @@ export function startRun(key: string, name: string, cases: EvalCase[], environme
     ruleSnapshot: "任一标准不通过，用例不通过；无不通过但存在无法判定，或所有标准均不适用时，用例无法判定；执行完整且所有适用标准通过，用例通过；执行异常或停止时保留已确定的不通过，否则无法判定。",
     started,
     status: "running",
-    results: cases.map(c => reviewExecution(key,c,fixes.includes(c.businessId || ""))).map(c => parameters ? resolveEvaluationCase(c, parameters.data, started, scheduling?.batchId ?? "", parameters.reuse ? source?.results.find(item => item.id === c.id) : undefined) : c).map((c) => ({ ...structuredClone(c), timing: {}, overallJudgingPoints: c.demo ? 0 : undefined, verdict: undefined, execution: undefined, checkResults: undefined, roundResults: structuredClone(turnsOf(c)).map((turn, i) => ({ ...turn, points: c.demo ? { execution: 0, judging: 0 } : undefined, checkResults: undefined, expected: i && turn.inherit ? turnsOf(c)[0].expected : turn.expected, status: "pending", responseRecorded: false, response: "", evidence: "", clarification: "" })), status: "pending", responseRecorded: false, response: "", evidence: "", tool: "" })),
+    results: cases.map(c => reviewExecution(key,c,fixes.includes(c.businessId || ""))).map(c => source && c.reviewTrace?.improveOnRerun ? { ...c, outcome: "passed" as const, reviewTrace: { ...c.reviewTrace, fixed: true } } : c).map(c => parameters ? resolveEvaluationCase(c, parameters.data, started, scheduling?.batchId ?? "", parameters.reuse ? source?.results.find(item => item.id === c.id) : undefined) : c).map((c) => ({ ...structuredClone(c), timing: {}, overallJudgingPoints: c.demo ? 0 : undefined, verdict: undefined, execution: undefined, checkResults: undefined, roundResults: structuredClone(turnsOf(c)).map((turn, i) => ({ ...turn, points: c.demo ? { execution: 0, judging: 0 } : undefined, checkResults: undefined, expected: i && turn.inherit ? turnsOf(c)[0].expected : turn.expected, status: "pending", responseRecorded: false, response: "", evidence: "", clarification: "" })), status: "pending", responseRecorded: false, response: "", evidence: "", tool: "" })),
   }
   useEvaluation.setState((s) => ({ reportSequences: { ...s.reportSequences, [key]: sequence }, runs: { ...s.runs, [key]: [run, ...records] } }))
   if (!storageWriteSucceeded) {
@@ -492,7 +583,7 @@ export function startRunBatch(key: string, name: string, cases: EvalCase[], envi
     const offsets = cases.map(c => {
       const lane = lanes.indexOf(Math.min(...lanes))
       const offset = lanes[lane]
-      lanes[lane] += (c.outcome === "blocked" ? 1 : turnsOf(c).length) * 2400 + (c.demoJudgingDelayMs ?? 100)
+      lanes[lane] += (c.outcome === "blocked" ? 1 : turnsOf(c).length) * turnMs(c) + (c.demoJudgingDelayMs ?? 100)
       return offset
     })
     const id = startRun(key, name, cases, environment, model, sourceRunId, conversationId, {batchId, concurrency, offsets, parameters})
@@ -522,8 +613,13 @@ export function recoverReviewQuality(key:string, id:string) {
   return next.id
 }
 /** 演示进程恢复后等待用户继续，不丢失已经取得的证据。 */
-export function simulateAwaitingContinue(key: string, id: string) {
-  useEvaluation.setState(s=>({runs:{...s.runs,[key]:(s.runs[key] || []).map(r=>r.id===id && ["running","judging"].includes(r.status) && !r.awaitingContinueAt ? {...r,awaitingContinueAt:Date.now()} : r)}}))
+export function simulateAwaitingContinue(key: string, id: string, verifyFails = false) {
+  const now = Date.now()
+  useEvaluation.setState(s=>({runs:{...s.runs,[key]:(s.runs[key] || []).map(r=>r.id===id && ["running","judging"].includes(r.status) && !r.awaitingContinueAt ? {...r,awaitingContinueAt:now,verifyingUntil:now + (demoSlow(r) ? 8000 : 2500),demoVerifyFails:verifyFails} : r)}}))
+}
+/** 演示模型服务异常：先「等待模型服务恢复」，约 3 秒后转为「未完成 · 系统中断」。 */
+export function simulateModelOutage(key: string, id: string) {
+  useEvaluation.setState(s=>({runs:{...s.runs,[key]:(s.runs[key] || []).map(r=>r.id===id && ["running","judging"].includes(r.status) && !r.awaitingContinueAt && !r.modelRecoveringSince ? {...r,modelRecoveringSince:Date.now()} : r)}}))
 }
 function resetForContinue(result: EvalResult): EvalResult {
   const previous = liveResultPoints(result)
@@ -532,6 +628,7 @@ function resetForContinue(result: EvalResult): EvalResult {
     ...result, status: "pending", judging: false, frozen: false, quality: undefined, verdict: undefined, execution: undefined,
     checkResults: undefined, response: "", evidence: "", tool: "", responseRecorded: false, timing: result.timing ? {} : undefined,
     pointsSnapshot: undefined, pointsStatus: undefined, pointsValueComplete: undefined, overallJudgingPoints: undefined,
+    ...(result.demoRecoverOnRetry && result.status === "blocked" ? { outcome: "passed" as const, demoFailure: undefined } : {}),
     interruptedRetries: (result.interruptedRetries || 0) + (interrupted ? 1 : 0),
     carriedPoints: { execution: (result.carriedPoints?.execution || 0) + previous.execution, judging: (result.carriedPoints?.judging || 0) + previous.judging },
     roundResults: result.roundResults?.map(turn => ({ ...turn, status: "pending", checkResults: undefined, response: "", evidence: "", clarification: "",
@@ -555,11 +652,11 @@ function rescoreResult(result: EvalResult, run: EvalRun): EvalResult {
 /**
  * 继续评测：在原报告内补完没有结论的用例。
  * 通过、未通过不变；评分失败只重新评分；执行中断、环境问题、未执行从第 1 轮重新执行。
- * 执行状态未确认时先核实（原型直接确认已停止），再按上述规则继续。
+ * 异常状态不能继续，先用 recheckRun 重新确认。
  */
 export function continueRun(key: string, id: string): string | undefined {
   const before = (useEvaluation.getState().runs[key] || []).find(r => r.id === id)
-  if (!before || runPhase(before) !== "aborted") return "评测不处于已中止状态，无法继续。"
+  if (!before || runPhase(before) !== "aborted") return "评测不处于未完成状态，无法继续。"
   if ((useEvaluation.getState().runs[key] || []).some(r => r.id !== id && occupiesSlot(r))) return "当前有评测正在进行，结束后才能继续。"
   if (isActiveRun(before)) {
     const interruptedAt = before.awaitingContinueAt
@@ -577,12 +674,29 @@ export function continueRun(key: string, id: string): string | undefined {
     if (conclusion.kind === "pass" || conclusion.kind === "fail") return { ...result, frozen: true }
     if (conclusion.reason === "评分失败") return { ...result, frozen: true, judging: true, rescoreAt: now + 1500 }
     offsets[index] = cursor
-    cursor += turnsOf(result).length * 2400 + 200
+    cursor += turnsOf(result).length * turnMs(result) + 200
     return resetForContinue(result)
   })
   useEvaluation.setState(s => ({ runs: { ...s.runs, [key]: s.runs[key].map(r => r.id === id ? {
     ...r, status: "running", ended: undefined, pausedDuration, resumedElapsed: elapsed, caseStartOffsets: offsets, results,
     stopRequestedAt: undefined, stopReason: undefined, demoStopUnconfirmed: undefined, pointsQuery: undefined,
+    verifyingUntil: undefined, demoVerifyFails: undefined, modelRecoveringSince: undefined, systemInterruption: undefined,
+  } : r) } }))
+  return undefined
+}
+/**
+ * 重新确认：只用于异常状态。停止失败时再停一次，无法确认时再核实一次；
+ * 原型直接确认已停止，转为未完成（手动停止或系统中断）。
+ */
+export function recheckRun(key: string, id: string): string | undefined {
+  const run = (useEvaluation.getState().runs[key] || []).find(r => r.id === id)
+  if (!run || runPhase(run) !== "abnormal") return "评测不处于异常状态，不需要重新确认。"
+  const interruptedAt = run.awaitingContinueAt
+  cancelRun(key, id)
+  // 确认已停止：手动停止的回到「未完成 · 手动停止」，其余回到「未完成 · 系统中断」。
+  if (!run.stopRequestedAt) useEvaluation.setState(s => ({ runs: { ...s.runs, [key]: s.runs[key].map(r => r.id === id ? {
+    ...r, awaitingContinueAt: undefined, verifyingUntil: undefined, demoVerifyFails: undefined,
+    ended: interruptedAt ?? r.ended, systemInterruption: interruptedAt ? "应用已关闭。" : "评测被系统中断。",
   } : r) } }))
   return undefined
 }
@@ -606,6 +720,7 @@ export function cancelRun(key: string, id: string, terminal: "cancelled" | "erro
                 if (c.status !== "pending" && c.status !== "running" && !c.judging) return c
                 const failed = [...(c.checkResults || []), ...(c.roundResults || []).flatMap(t => t.checkResults || [])].some(check => check.verdict === "failed")
                 return { ...c, judging: false, status: c.judging ? c.status : c.status === "pending" ? "skipped" : "cancelled", verdict: failed ? "failed" : "unknown",
+                  interruptedBy: c.status === "running" ? (r.stopRequestedAt ? "manual" as const : "system" as const) : c.interruptedBy,
                   timing: c.timing?.started !== undefined ? { ...c.timing, ended: Date.now() } : c.timing,
                   checkResults: completeStoppedChecks(c.checks || [], c.checkResults),
                   evidence: c.evidence || (c.status === "pending" ? "运行已停止，本用例未执行。" : "用户停止了本用例，已取得的证据和判定保留。"),
@@ -626,8 +741,19 @@ export function cancelRun(key: string, id: string, terminal: "cancelled" | "erro
 export function advanceRuns() {
   // 模拟执行器已停止确认；真实接入须等待确认，不得按定时器推定。
   for (const [key, runs] of Object.entries(useEvaluation.getState().runs)) {
+    for (const run of runs) {
+      // 中断后的后台确认结束：确认已停止转为未完成；确认失败转为异常。
+      if (run.verifyingUntil && Date.now() >= run.verifyingUntil) useEvaluation.setState(s => ({ runs: { ...s.runs, [key]: s.runs[key].map(r => r.id === run.id
+        ? { ...r, verifyingUntil: undefined, ...(r.demoVerifyFails ? { status: "stop_unconfirmed" as const } : {}) } : r) } }))
+      // 模型服务连续不可用（原型缩短为约 3 秒）：转为未完成 · 系统中断。
+      if (run.modelRecoveringSince && Date.now() - run.modelRecoveringSince >= (demoSlow(run) ? 8000 : 3000)) {
+        cancelRun(key, run.id, "error")
+        useEvaluation.setState(s => ({ runs: { ...s.runs, [key]: s.runs[key].map(r => r.id === run.id ? { ...r, modelRecoveringSince: undefined } : r) } }))
+      }
+    }
     for (const run of runs) if (run.status === "stopping") {
-      if (!run.demoStopUnconfirmed) cancelRun(key, run.id)
+      // 原型模拟取消需要一点时间，界面先显示「进行中 · 正在停止」。
+      if (!run.demoStopUnconfirmed) { if (Date.now() - (run.stopRequestedAt ?? Date.now()) >= (demoSlow(run) ? 6000 : 1500)) cancelRun(key, run.id) }
       else if (Date.now() - (run.stopRequestedAt ?? Date.now()) >= 1200) {
         useEvaluation.setState(s => ({ runs: { ...s.runs, [key]: s.runs[key].map(r => r.id === run.id ? { ...r, status: "stop_unconfirmed", stopReason: "尚未确认任务已终止，已转入后台核实。请稍后查看；暂不能重跑。" } : r) } }))
       }
@@ -639,7 +765,7 @@ export function advanceRuns() {
     Object.entries(state.runs).map(([key, list]) => [
       key,
       list.map((run) => {
-        if (run.awaitingContinueAt || run.status !== "running" && run.status !== "judging") return run
+        if (run.awaitingContinueAt || run.modelRecoveringSince || run.status !== "running" && run.status !== "judging") return run
         const elapsed = Date.now() - run.started - (run.pausedDuration || 0)
         let offset = 0
         let completedAt = run.started + (run.resumedElapsed || 0)
@@ -650,24 +776,30 @@ export function advanceRuns() {
           }
           const rounds = item.roundResults
           const count = rounds?.length || 1
+          const step = turnMs(item)
           const beginning = run.caseStartOffsets?.[itemIndex] ?? offset
-          offset = beginning + count * 2400
+          offset = beginning + count * step
           const fallback = item.demoEvidence?.turns[0]?.clarificationFailure ?? (item.demoFailure === "clarification_unmatched" ? "no_match" : undefined)
           const simulatedFallback = run.foundationClarificationFallback && fallback
-          let completion = item.demo && item.outcome === "blocked" && !simulatedFallback ? beginning + 2400 : offset + (item.demoJudgingDelayMs ?? 100)
+          let completion = item.demo && item.outcome === "blocked" && !simulatedFallback ? beginning + step : offset + (item.demoJudgingDelayMs ?? 100)
           if (elapsed < beginning) { completedAt = Math.max(completedAt, run.started + completion); return item }
           const timing = item.timing ? { started: item.timing.started ?? run.started + beginning, ended: elapsed >= completion ? item.timing.ended ?? run.started + completion : undefined } : undefined
           if (timing?.started !== item.timing?.started || timing?.ended !== item.timing?.ended) changed = true
-          if (item.demo && item.outcome === "blocked" && !simulatedFallback && elapsed >= beginning + 2400) {
+          if (item.demo && item.outcome === "blocked" && !simulatedFallback && elapsed >= beginning + step) {
             completedAt = Math.max(completedAt, run.started + completion)
             const issue = item.demoFailure || "tool_unavailable"
             const detail = executionIssues[issue]
             const evidence = `${detail.stage}：${detail.reason}。${detail.action}`
+            // 没有分数的未通过：产物实际执行过，保留回复、工具调用和组件轨迹，可以查看会话。
+            const executed = (["component_check_failed", "context_overflow", "clarification_limit", "clarification_invalid_option", "timeout"] as ExecutionIssue[]).includes(issue)
+            const trace0 = item.demoEvidence?.turns[0]
             if (item.status !== "blocked") changed = true
             return { ...item, timing, judging: false, status: "blocked", execution: "error", verdict: [...(item.checkResults || []), ...(rounds || []).flatMap(t => t.checkResults || [])].some(c => c.verdict === "failed") ? "failed" : "unknown", response: "", evidence, tool: "",
               checkResults: completeStoppedChecks(item.checks || [], item.checkResults, evidence),
               roundResults: rounds?.map((turn, index) => ({ ...turn, points: { execution: index ? 0 : 0.18, judging: 0 }, status: index ? "skipped" : "blocked", issue: index ? undefined : issue,
-                responseRecorded: false, response: "", tool: "", clarification: !index && issue === "clarification_unmatched" ? "实际追问：请确认查询所用的核算组织\n未找到匹配的自动回复" : "",
+                responseRecorded: !index && executed && !!trace0?.response, response: !index && executed ? trace0?.response ?? "" : "", tool: !index && executed ? trace0?.tool ?? "" : "", toolResult: !index && executed ? trace0?.toolResult : undefined,
+                componentTrace: !index && executed ? trace0?.componentTrace : undefined,
+                clarification: !index && issue === "clarification_unmatched" ? "实际追问：请确认查询所用的核算组织\n未找到匹配的自动回复" : !index && executed ? trace0?.clarification ?? "" : "",
                 evidence: index ? "前序轮次执行异常，本轮未执行" : evidence, checkResults: completeStoppedChecks(checksOf(turn), turn.checkResults, index ? "前序轮次执行异常，本轮未执行，缺少所需证据，无法判定。" : evidence) })) }
           }
           let status: EvalResult["status"] = elapsed < offset ? "running" : simulatedFallback ? "passed" : item.outcome
@@ -679,7 +811,7 @@ export function advanceRuns() {
               return { ...turn, status: "skipped", response: "", responseRecorded: false, clarification: "", tool: undefined, toolResult: undefined, points: item.demo ? { execution: 0, judging: 0 } : undefined,
                 evidence: "前序轮次硬规则不通过，本轮未执行。", checkResults: skippedChecks(checksOf(turn), "前序轮次硬规则不通过，本轮未执行。") }
             }
-            const turnStatus = elapsed < beginning + index * 2400 ? "pending" : elapsed < beginning + (index + 1) * 2400 ? "running" : simulatedFallback ? "passed" : item.outcome
+            const turnStatus = elapsed < beginning + index * step ? "pending" : elapsed < beginning + (index + 1) * step ? "running" : simulatedFallback ? "passed" : item.outcome
             if (turn.placeholderError && turnStatus !== "pending" && turnStatus !== "running") {
               if (turn.status !== "skipped") changed = true
               return { ...turn, status: "skipped", evidence: turn.placeholderError,
@@ -695,11 +827,12 @@ export function advanceRuns() {
             const trace = simulatedFallback && index === 0
               ? { response: "", files: [], judgments: [], clarification: "实际追问：请确认查询所用的核算组织", clarificationFailure: fallback }
               : recorded
-            const evaluated = finished ? evaluateChecks(checksOf(turn, index && turn.inherit ? rounds?.[0].expected : undefined), item, run.started + beginning + (index + 1) * 2400, trace, false, !!run.hardRuleStop) : undefined
+            const evaluated = finished ? evaluateChecks(checksOf(turn, index && turn.inherit ? rounds?.[0].expected : undefined), item, run.started + beginning + (index + 1) * step, trace, false, !!run.hardRuleStop) : undefined
             if (run.hardRuleStop && hasHardFailure(evaluated || [])) hardFailedAt = index
             return { ...turn, status: hardFailedAt === index ? "failed" : turnStatus,
               points: item.demo ? { execution: finished ? Number((0.36 + turn.rules.length * 0.12 + index * 0.04).toFixed(2)) : 0.12, judging: finished ? (evaluated || []).filter(c => checkKind(c) === "natural" && c.verdict !== "skipped").length * 0.08 : 0 } : undefined,
               tool: finished ? trace?.tool : undefined,
+              componentTrace: finished ? trace?.componentTrace : undefined,
               toolResult: finished ? trace?.toolResult : undefined,
               checkResults: evaluated,
               responseRecorded: finished && !!trace?.response,
@@ -713,7 +846,7 @@ export function advanceRuns() {
                 : "" }
           })
           if (hardFailedAt >= 0) {
-            offset = beginning + (hardFailedAt + 1) * 2400
+            offset = beginning + (hardFailedAt + 1) * step
             completion = offset
             status = "failed"
             if (timing) timing.ended = run.started + completion
@@ -903,7 +1036,7 @@ export function caseValidation(value: EvalCase): string {
     if (turn.rules.some(r => !r.match.trim() || !r.responses.length || r.responses.some(v => Array.isArray(v) ? !v.length || v.some(option => !option.trim()) : !v.trim()))) return `第 ${i + 1} 轮澄清追问和自动回复不能为空。`
   }
   const checks = [...(value.checks || []), ...turns.flatMap(t => checksOf(t))]
-  if (!checks.length) return "请至少添加一条评测标准。"
+  if (!checks.length && !turns.some(t => t.component?.checks.some(c => c.trim()))) return "请填写产物回复或业务组件的验收条件。"
   return checks.map(checkValidation).find(Boolean) || ""
 }
 

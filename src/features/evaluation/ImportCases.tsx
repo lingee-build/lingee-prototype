@@ -2,6 +2,7 @@ import { EvaluationSelect } from "./EvaluationSelect"
 import { CaseDetail } from "./CaseDetail"
 import { useRef, useState } from "react"
 import { Button, Icon } from "@/ui"
+import { InfoTip } from "./InfoTip"
 import { saveCases, useEvaluation, turnsOf, type EvalAttachment } from "@/services/evaluation"
 import { saveAttachment, removeEvaluationAttachments } from "@/services/evaluation-attachments"
 import type { ImportPreview } from "@/services/evaluation-import"
@@ -91,7 +92,7 @@ export function ImportCases({ objectId, close, onImported }: { objectId: string;
     <header><h3>导入用例</h3><p className="eval-import-intro">核对预览后确认导入。</p></header>
     <section className="eval-import-files" aria-label="用例文件">
       <div className="eval-import-file-heading"><h4>用例文件</h4>
-        <a className="eval-add-action" href={`${import.meta.env.BASE_URL}templates/Build评测-问题集导入模板-v1.0.0.xlsx`} download="Build评测-问题集导入模板-v1.0.0.xlsx"><Icon name="spec-download" size="small" />下载模板</a>
+        <a className="eval-add-action" href={`${import.meta.env.BASE_URL}templates/Build评测-问题集导入模板-v1.0.0.xlsx`} download="Build评测-问题集导入模板-v1.0.0.xlsx"><Icon name="spec-download" size="small" />下载模板</a><InfoTip label="模板说明" text="请用自己的用例替换模板示例。" />
       </div>
       <button type="button" className="eval-import-drop" disabled={busy} aria-describedby="eval-import-formats"
         onClick={() => workbookInput.current?.click()}
@@ -106,7 +107,6 @@ export function ImportCases({ objectId, close, onImported }: { objectId: string;
         <span id="eval-import-formats" className="eval-muted">Excel（.xlsx）或包含用例和附件的 ZIP</span>
         {workbookName && <span className="eval-import-filename">{workbookName}</span>}
       </button>
-      <p className="eval-import-template-note eval-muted">请用自己的用例替换模板示例。</p>
       <input ref={workbookInput} id="eval-import-workbook" className="eval-import-native-input" type="file" accept=".xlsx,.zip" disabled={busy} onChange={async e => {
         const file = e.target.files?.[0]; e.target.value = ""
         if (!file) return
@@ -117,7 +117,7 @@ export function ImportCases({ objectId, close, onImported }: { objectId: string;
           {!!requiredNames.length && <span role="status">已匹配 {matchedCount}/{requiredNames.length}</span>}
         </div>
         {!requiredNames.length ? <p className="eval-muted">{preview.errors.length ? "暂未解析到附件引用，请先修正文件中的校验问题。" : "此文件未引用附件"}</p> : <>
-          <p className="eval-muted">根据 Excel 中填写的文件名匹配，可一次选择多个文件。补齐全部引用附件后才能确认导入。</p>
+          <p className="eval-muted">补齐全部引用附件后才能确认导入。<InfoTip label="附件匹配说明" text="根据 Excel 中填写的文件名匹配，可一次选择多个文件。" /></p>
           <ul className="eval-import-match-list" aria-label="附件匹配状态">
             {attachmentRows.map(({ name, index, status }) => <li key={`${name}-${index}`}>
               <span className="eval-import-filename">{name}</span>

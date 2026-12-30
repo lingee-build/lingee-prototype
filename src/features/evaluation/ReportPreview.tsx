@@ -2,7 +2,7 @@ import { observeReportViewport } from './report-viewport'
 import { useEffect, useRef, useState } from 'react'
 
 /** Build 的不透明源沙箱协议；仅补充恢复键盘焦点的权限，不开放同源访问。 */
-export function ReportPreview({html,focusCaseIndex=-1,focusSession,onSession}:{html:string;focusCaseIndex?:number;focusSession?:string;onSession?:(id:string)=>void}) {
+export function ReportPreview({html,focusCaseIndex=-1,focusSession,onSession,onCase}:{html:string;focusCaseIndex?:number;focusSession?:string;onSession?:(id:string)=>void;onCase?:(index:number)=>void}) {
   const [initial]=useState(html)
   const displayed = useRef(initial)
   const frame=useRef<HTMLIFrameElement>(null)
@@ -24,8 +24,8 @@ export function ReportPreview({html,focusCaseIndex=-1,focusSession,onSession}:{h
   },[html,ready])
   useEffect(()=>{if(!ready)return;if(focusSession){if(focusCaseIndex>=0)frame.current?.contentWindow?.postMessage({type:'evaluation-focus-case',index:focusCaseIndex},'*');frame.current?.contentWindow?.postMessage({type:'evaluation-focus-session'},'*')}else if(focusCaseIndex>=0)frame.current?.contentWindow?.postMessage({type:'evaluation-focus-case',index:focusCaseIndex},'*')},[focusCaseIndex,focusSession,ready])
   useEffect(()=>{
-    const listener=(e:MessageEvent)=>{if(e.source===frame.current?.contentWindow && e.data?.type === 'evaluation-preview-applied' && e.data.updateId === updateId.current) clearTimeout(fallback.current); if(e.source===frame.current?.contentWindow && e.data?.type==='evaluation-session-open' && typeof e.data.sessionId==='string')onSession?.(e.data.sessionId)}
+    const listener=(e:MessageEvent)=>{if(e.source===frame.current?.contentWindow && e.data?.type==='evaluation-case-open' && Number.isInteger(e.data.index)){onCase?.(e.data.index);return}if(e.source===frame.current?.contentWindow && e.data?.type === 'evaluation-preview-applied' && e.data.updateId === updateId.current) clearTimeout(fallback.current); if(e.source===frame.current?.contentWindow && e.data?.type==='evaluation-session-open' && typeof e.data.sessionId==='string')onSession?.(e.data.sessionId)}
     window.addEventListener('message',listener);return()=>window.removeEventListener('message',listener)
-  },[onSession])
+  },[onSession,onCase])
   return <iframe ref={frame} className="eval-report-frame" title="评测报告" sandbox="allow-scripts" allow="focus-without-user-activation *" srcDoc={initial} onLoad={()=>setReady(true)}/>
 }

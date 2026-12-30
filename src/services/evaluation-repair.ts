@@ -3,7 +3,7 @@ import type { Session, Message } from "@/mock/types"
 import { create } from "zustand"
 import { createJSONStorage, persist } from "zustand/middleware"
 import { devStore } from "@/mock/dev-store"
-import { useEvaluation, evaluationObjectUnavailable, verdictLabel, type EvalRun } from "./evaluation"
+import { useEvaluation, evaluationObjectUnavailable, verdictLabel, occupiesSlot, type EvalRun } from "./evaluation"
 
 export type EvaluationRepairTarget = { objectType: "skill" | "agent"; objectId: string; runId: string; resultId?: string }
 type StoredRepairTarget = EvaluationRepairTarget | { skillId: string; runId: string }
@@ -70,10 +70,13 @@ export function repairPrompt(objectId: string, run: EvalRun, resultId?: string) 
 export function repairDisabledReason(objectId: string, run: EvalRun, editable: boolean, resultId?: string): string {
   if (!/^(skill|agent):/.test(objectId)) return "不支持此类型的评测对象"
   if (!editable || evaluationObjectUnavailable(objectId)) return `${objectId.startsWith("agent:") ? "智能体" : "技能"}已删除或当前不可编辑`
-  if (["running", "judging", "stopping", "stop_unconfirmed"].includes(run.status)) return "评测结束后可修复"
-  if (useEvaluation.getState().runs[objectId]?.some(r => ["running", "judging", "stopping", "stop_unconfirmed"].includes(r.status))) return "当前有活动评测，请等待结束后修复"
-  const latest = useEvaluation.getState().runs[objectId]?.find(r => !["running", "judging", "stopping", "stop_unconfirmed"].includes(r.status))
-  if (latest && latest.id !== run.id && (!run.batchId || latest.batchId !== run.batchId)) return "仅最新报告支持修复，请查看最新报告"
+  // 按报告状态判断：进行中、异常占名额，不能修复；已完成、未完成可以修复。
+  if (occupiesSlot(run)) return "评测结束后可修复"
+  if (useEvaluation.getState().runs[objectId]?.some(occupiesSlot)) return "当前有评测正在进行，结束后再修复"
+  // 与业务一致：按执行模型分别取最新一份报告（同一批次的报告视为同一份）。旧报告评测的是旧版本的产物，扣分可能已经修过。
+  const model = run.models?.execution.id
+  const latest = useEvaluation.getState().runs[objectId]?.find(r => !occupiesSlot(r) && r.models?.execution.id === model)
+  if (latest && latest.id !== run.id && (!run.batchId || latest.batchId !== run.batchId)) return "这个执行模型有更新的报告，旧报告评测的是旧版本产物"
   const result = resultId ? run.results.find(r => r.id === resultId) : undefined
   if (resultId && !result) return "未找到此用例的评测结果"
   if (result) {

@@ -438,7 +438,7 @@ function buildEvalCases(): EvalCase[] {
       ? "MO-2026-1121 的延期主要与工序卡点有关：热处理工序排队 2 天。"
       : `已按要求处理：${c.expected.replace(/^先/, "").slice(0, 40)}…`
     return ({
-      id, code: id, name: `${c.skill} · ${c.name}`, difficulty: c.level, demo: true, source: "tenant", outcome: c.fail ? "failed" : "passed",
+      id, code: id, name: `${c.skill} · ${c.name}`, demo: true, source: "tenant", outcome: c.fail ? "failed" : "passed",
       input: c.input, expected: c.expected,
       turns: [{ id: `${id}-t1`, input: c.input, expected: c.expected, attachments: [], rules: c.clarify ? [{ id: `${id}-r1`, match: c.clarify[0], responses: [c.clarify[1]] }] : [] }],
       // 质量评分（Q1–Q8，满分 100，60 分及格）：未通过用例扣在流程完整性、数据准确性上

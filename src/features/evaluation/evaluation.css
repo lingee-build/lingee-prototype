@@ -1288,3 +1288,128 @@
 .eval-variable-warnings p { margin: 2px 0; }
 .eval-abort-block { display: flex; flex-direction: column; gap: 4px; }
 .eval-report-substate { font-size: 12px; }
+
+/* 说明性提示 ⓘ */
+.eval-info-tip { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-inline-start: 4px; padding: 0; border: 0; background: none; color: var(--text-weak, #8a8f99); cursor: help; vertical-align: middle; border-radius: 50%; }
+.eval-info-tip:is(:hover, :focus-visible) { color: var(--text-base, #1f2329); }
+.eval-abort-line { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+
+/* 不可用的操作：按钮置灰保留，外层接住悬浮和聚焦来显示原因 */
+.eval-unavailable { display: inline-flex; border-radius: 8px; }
+.eval-unavailable > :disabled { pointer-events: none; }
+.eval-unavailable:focus-visible { outline: 2px solid var(--primary-600, #5558ff); outline-offset: 2px; }
+
+/* 报告列表右上角：评分标准 + 刷新 */
+.eval-date-filter .eval-report-list-tools { display: flex; align-items: center; gap: 4px; flex: none; margin-inline-start: auto; }
+.eval-date-filter .eval-report-list-tools .eval-report-refresh { margin-inline-start: 0; }
+
+/* 平均分说明 ⓘ */
+.eval-report-kpi-label { display: inline-flex; align-items: center; }
+
+/* 多模型一次开始的一批报告：在列表中短暂标出 */
+.eval-panel .eval-report-card[data-highlight] { box-shadow: 0 0 0 2px var(--primary-600, #5558ff); transition: box-shadow .3s; }
+
+/* 报告区内打开的执行会话：与报告区同大小，左侧评测对话保持可见 */
+.eval-execution-embed { display: flex; flex-direction: column; min-height: 400px; overflow: hidden; border-radius: 16px; background: var(--background-page); }
+.eval-report-surface:is(:fullscreen, :popover-open) > .eval-execution-embed { flex: 1; }
+.eval-execution-embed .eval-execution-embed-back { margin-inline-end: 8px; flex: none; }
+.eval-execution-embed > .eval-empty { margin: auto; }
+
+/* 报告卡片：四个结论计数固定一行。 */
+.eval-panel .eval-report-conclusions { flex-wrap: nowrap; white-space: nowrap; }
+/* 不可用的按钮保留边框，只置灰，不可点击。 */
+.eval-panel [data-component="button"].eval-action-disabled:disabled, .eval-panel button.eval-action-disabled:disabled { opacity: 1 !important; color: #b8bcc6 !important; border: 1px solid #dcdfe6 !important; background: #f7f8fa !important; cursor: not-allowed; }
+/* 重跑报告：「由 XX 重跑生成」，XX 可跳转到来源报告。 */
+.eval-retest-heading { display: flex; align-items: center; gap: 12px; }
+.eval-retest-origin { flex: none; font-size: 13px; }
+.eval-retest-origin .eval-retest-source-code { padding: 0; border: 0; background: none; color: var(--primary-600, #5558ff); text-decoration: underline; cursor: pointer; font: inherit; }
+.eval-retest-heading .eval-retest-disclosure { flex: 1; min-width: 0; }
+/* 追问自动回复：每行已有「预期追问 / 自动回复」标签，不再显示表头；操作按钮和说明左对齐放在答案下方。 */
+.eval-form .eval-clarification-list .eval-clarification-mobile-label { display: block; }
+.eval-clarification-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: start; }
+.eval-clarification-option > :not(.eval-clarification-option-remove):not(button) { grid-column: 1; }
+.eval-clarification-option > .eval-clarification-option-remove { grid-column: 2; grid-row: 1; width: 32px; height: 32px; margin: 0; }
+.eval-clarification-actions { display: flex; align-items: center; justify-content: flex-start; gap: 4px; flex-wrap: wrap; }
+/* 用例详情：本轮含占位符的说明和「占位符写法」抽屉。 */
+.eval-placeholder-note { margin: 6px 0 0; font-size: 12px; line-height: 20px; }
+.eval-placeholder-note .eval-link-button { margin-left: 4px; padding: 0; border: 0; background: none; color: var(--primary-600, #5558ff); cursor: pointer; font: inherit; }
+.eval-placeholder-guide-drawer { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(720px, 92vw); padding: 0; border: 0; border-left: 1px solid var(--border-weak-base, #e5e6eb); background: var(--background-base, #fff); color: var(--text-strong, #1d2129); }
+.eval-placeholder-guide-drawer::backdrop { background: rgba(0, 0, 0, .2); }
+.eval-placeholder-guide-panel { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+.eval-placeholder-guide-panel > header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid var(--border-weak-base, #e5e6eb); }
+.eval-placeholder-guide-panel > header h2 { margin: 0; font-size: 16px; }
+.eval-placeholder-guide-body { overflow: auto; padding: 16px 20px 32px; font-size: 13px; line-height: 22px; }
+.eval-placeholder-guide-body h3 { margin: 20px 0 8px; font-size: 14px; }
+.eval-placeholder-guide-body table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.eval-placeholder-guide-body th, .eval-placeholder-guide-body td { padding: 6px 8px; border: 1px solid var(--border-weak-base, #e5e6eb); text-align: left; vertical-align: top; }
+.eval-placeholder-guide-body code { padding: 0 4px; border-radius: 4px; background: var(--surface-raised-base, #f2f3f5); }
+/* 报告状态徽章。 */
+.eval-phase-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 500; line-height: 20px; white-space: nowrap; vertical-align: middle; }
+.eval-phase-badge[data-phase="active"] { color: #3341d6; background: #eef0ff; }
+.eval-phase-badge[data-phase="completed"] { color: #1f7a4d; background: #e8f6ee; }
+.eval-phase-badge[data-phase="aborted"] { color: #b25b00; background: #fff3e3; }
+.eval-phase-badge[data-phase="abnormal"] { color: #c0262d; background: #fdecec; }
+.eval-report-identity h2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.eval-report-identity h2 .eval-report-substate { font-size: 12px; font-weight: 400; }
+.eval-panel .eval-report-latest { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; color: #5c6370; background: #f2f3f5; }
+/* 进度块：进度条和已处理数同一行，图例在下方。 */
+.eval-report-progress { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 6px; align-items: center; }
+.eval-report-progress > .eval-report-progress-track { grid-column: 1; grid-row: 1; }
+.eval-report-progress > .eval-report-progress-count { grid-column: 2; grid-row: 1; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.eval-report-progress > .eval-report-progress-legend { grid-column: 1 / -1; grid-row: 2; }
+/* 业务组件交互 */
+.eval-component-edit { display: grid; gap: 6px; }
+.eval-component-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.eval-component-fields dt { color: var(--text-weak, #86909c); }
+.eval-component-fields dd { margin: 0; }
+/* SaaS 连接器「上次选择」徽标 */
+.eval-last-choice { display: inline-flex; align-items: center; height: 18px; margin-left: 8px; padding: 0 6px; border-radius: 9px; font-size: 11px; font-weight: 400; color: #3341d6; background: #eef0ff; vertical-align: middle; }
+/* 进度条和图例的颜色：未通过红、执行失败琥珀，和用例结论的颜色一致；未执行灰。 */
+.eval-panel .eval-report-progress [data-stage="pass"] { --eval-progress-stage-color: #23a26d; }
+.eval-panel .eval-report-progress [data-stage="fail"] { --eval-progress-stage-color: #d63c3c; }
+.eval-panel .eval-report-progress [data-stage="blocked"] { --eval-progress-stage-color: #d98c00; }
+.eval-panel .eval-report-progress [data-stage="judging"] { --eval-progress-stage-color: #8a95ff; }
+.eval-panel .eval-report-progress [data-stage="running"] { --eval-progress-stage-color: #4b5cff; }
+.eval-panel .eval-report-progress [data-stage="pending"] { --eval-progress-stage-color: #d9dce1; }
+/* 报告详情标题：产物名过长时省略，状态徽章始终和编号在同一行。 */
+.eval-report-identity h2 { flex-wrap: nowrap; min-width: 0; }
+.eval-report-identity h2 .eval-report-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eval-report-identity h2 > .eval-report-identity-code, .eval-report-identity h2 > .eval-phase-badge, .eval-report-identity h2 > .eval-report-substate { flex: none; white-space: nowrap; }
+.eval-report-title-group, .eval-report-identity { min-width: 0; }
+/* 追问自动回复的序号写成「追问 1」。 */
+.eval-clarification-columns, .eval-clarification-row { grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr) 32px; }
+.eval-clarification-number { white-space: nowrap; font-size: 13px; color: var(--text-weak, #86909c); }
+.eval-action-help { z-index: 2000; }
+.eval-result-reply-columns, .eval-result-reply-row { grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr); }
+@container (max-width: 520px) { .eval-result-reply-row { grid-template-columns: 48px minmax(0, 1fr); } }
+
+/* 预期结果 = 产物回复 + 业务组件 */
+.eval-expected-part { display: block; margin: 8px 0 4px; color: var(--text-weak, #86909c); font-size: 13px; }
+.eval-expected-part-row { display: flex; align-items: center; justify-content: space-between; }
+.eval-check-editor .eval-component-edit { margin-top: 4px; padding: 8px 12px 12px; border-radius: 8px; background: var(--fill-weak, #f7f8fa); }
+.eval-check-editor .eval-component-view { margin-top: 4px; }
+.eval-component-edit .eval-field-label { display: flex; align-items: center; gap: 4px; }
+
+/* 「占位符写法」等文字链接：任何位置都显示为蓝色可点 */
+.eval-link-button { padding: 0; border: 0; background: none; color: var(--primary-600, #5558ff); cursor: pointer; font: inherit; font-size: 13px; font-weight: 400; }
+.eval-link-button:hover { text-decoration: underline; }
+.eval-placeholder-note .eval-link-button { font-size: inherit; }
+.eval-placeholder-note [data-warning] { color: var(--warning-700, #b25e00); }
+/* 「上次选择」紧挨下拉箭头 */
+.eval-model-trigger .eval-last-choice { margin-left: auto; margin-right: 8px; }
+.eval-model-trigger:has(.eval-last-choice) .eval-mcp-source-name { flex: 0 1 auto; }
+
+/* 运行参数：JSON 填写入口和编辑区 */
+.eval-placeholder-links { display: inline-flex; align-items: center; gap: 16px; }
+.eval-link-button:disabled { color: var(--text-weak, #86909c); cursor: not-allowed; text-decoration: none; }
+.eval-json-pane { display: grid; gap: 6px; }
+.eval-json-toolbar { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
+.eval-json-pane .eval-json-editor-content { min-height: 160px; max-height: 320px; overflow: auto; }
+
+/* 运行参数标题右侧：「以 JSON 格式填写」按钮 + 带提示图标的「占位符写法」 */
+.eval-placeholder-links { gap: 12px; }
+.eval-json-toggle { font-size: 12px; }
+.eval-link-button[data-with-icon] { display: inline-flex; align-items: center; gap: 4px; }
+
+/* 「以 JSON 格式填写」紧跟在「运行参数」标题后 */
+.eval-placeholder-title { display: inline-flex; align-items: center; gap: 12px; }

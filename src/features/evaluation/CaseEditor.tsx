@@ -2,8 +2,9 @@ import { AttachmentRow } from "./AttachmentRow"
 import { createPortal, flushSync } from "react-dom"
 import { TurnCard } from "./TurnCard"
 import { saveAttachment, downloadAttachment } from "@/services/evaluation-attachments"
-import { useCallback, useEffect, useId, useRef, useState, useLayoutEffect, type TextareaHTMLAttributes } from "react"
+import { useCallback, useEffect, useId, useRef, useState, useLayoutEffect, type TextareaHTMLAttributes, type ReactNode } from "react"
 import { Button, BrandButton, Icon, Tooltip, ConfirmDialog, useDialog } from "@/ui"
+import { InfoTip } from "./InfoTip"
 import { caseValidation, checkKind, checkValidation, checkDescription, checksOf, turnsOf, type EvalCheck, type EvalCase, type EvalTurn, type EvalAttachment } from "@/services/evaluation"
 
 function useDeleteConfirmation() {
@@ -50,25 +51,28 @@ function StandardInput(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
 function simplifyCheck(check: EvalCheck): EvalCheck {
   return { ...check, kind: checkKind(check), text: !check.kind || check.kind === "natural" ? checkDescription(check) : check.text, condition: undefined, reference: undefined, files: [] }
 }
-function ExpectedAnswer({ label, checks, onChange }: {
+function ExpectedAnswer({ label, checks, onChange, children, withComponent = false }: {
   label: string
   checks: EvalCheck[]
   onChange: (value: EvalCheck[]) => void
+  children?: ReactNode
+  withComponent?: boolean
 }) {
   checks = checks.map(simplifyCheck)
   const natural = checks.filter(check => !check.kind || check.kind === "natural")
   const legacy = checks.filter(check => check.kind && check.kind !== "natural")
   const answer = natural.map(check => check.text).filter(text => text.trim()).join("\n")
   return <section className="eval-check-editor" aria-label={label}>
-    <h3 className="eval-section-title">{label}</h3>
-    <p className="eval-muted">填写预期结果，多项要求可分行填写。</p>
+    <h3 className="eval-section-title">{label}<InfoTip label="预期结果说明" text="产物回复（有业务组件交互时叫产物表现）和业务组件交互至少填写一项。前者由评分模型评分；预期结果里只能用运行参数占位符，日期、随机数和会话变量请改为文字描述，多项要求可分行填写；业务组件交互的验收条件由评测直接检查，不满足时判为未通过。" /></h3>
+    <span className="eval-field-label eval-expected-part">{withComponent ? "产物表现" : "产物回复"}</span>
     <div className="eval-standard-field" data-kind="natural">
-      <StandardInput rows={3} aria-label={label} value={answer} onChange={event => {
+      <StandardInput rows={3} aria-label={withComponent ? "产物表现" : "产物回复"} placeholder={withComponent ? "例如：填好物料和数量后提交，回复中给出单号" : "例如：回复中给出提交后的单号"} value={answer} onChange={event => {
         const text = event.target.value
         onChange(text.trim() ? [{ id: natural[0]?.id ?? crypto.randomUUID(), kind: "natural", text, required: true, files: [] }, ...legacy] : legacy)
       }} />
     </div>
     {legacy.map(check => <p key={check.id} className="eval-muted">{checkDescription(check)}</p>)}
+    {children}
   </section>
 }
 export function CaseEditor({ draft, update, save, cancel, editing }: { draft: EvalCase; update: (c: EvalCase) => void; save: (c: EvalCase) => void; cancel: () => void; editing: boolean }) {
@@ -177,8 +181,8 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
       firstInvalid.focus({ preventScroll: true })
       return
     }
-    if (!(draft.checks?.length || turns.some(t => t.checks.length))) {
-      flushSync(() => { setErrors({ ...nextErrors, checks: "请至少添加一个检查点。" }); setExpanded(prev => ({ ...prev, [turns[0].id]: true })) })
+    if (!(draft.checks?.length || turns.some(t => t.checks.length || t.component?.checks.some(c => c.trim())))) {
+      flushSync(() => { setErrors({ ...nextErrors, checks: "请填写产物回复或业务组件的验收条件。" }); setExpanded(prev => ({ ...prev, [turns[0].id]: true })) })
       formRef.current?.querySelector<HTMLElement>(".eval-check-editor")?.scrollIntoView({ block: "center" })
       formRef.current?.querySelector<HTMLTextAreaElement>(".eval-check-editor textarea")?.focus()
       return
@@ -199,28 +203,39 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
       </div>
       <div className="eval-paired-actions eval-editor-actions"><BrandButton type="button" variant="secondary" disabled={uploadingCount > 0} onClick={cancel}>取消</BrandButton><BrandButton type="submit" variant="primary" disabled={uploadingCount > 0}>保存</BrandButton></div>
     </header>
-    {(draft.sourceProject || draft.difficulty !== undefined) && <div className="eval-case-identity">{draft.sourceProject && <label>来源项目<input readOnly value={draft.sourceProject}/></label>}{draft.difficulty !== undefined && <label>难度<input aria-label="难度" value={draft.difficulty} onChange={e=>update({...draft,difficulty:e.target.value})}/>{/^(L?4|专家)$/i.test(draft.difficulty) && <small>L4 专家难度按原值保留，不改变八维标尺。</small>}</label>}</div>}
+    {(draft.sourceProject || draft.difficulty !== undefined) && <details className="eval-optional-section eval-case-more"><summary className="eval-optional-summary"><Icon name="chevron-down" size="small" /><span>更多信息</span><span className="eval-muted">导入的用例才有：来源项目、难度</span></summary><div className="eval-case-identity">{draft.sourceProject && <label>来源项目<input readOnly value={draft.sourceProject}/></label>}{draft.difficulty !== undefined && <label>难度<input aria-label="难度" value={draft.difficulty} onChange={e=>update({...draft,difficulty:e.target.value})}/>{/^(L?4|专家)$/i.test(draft.difficulty) && <small>L4 专家难度按原值保留，不改变八维标尺。</small>}</label>}</div></details>}
     {turns.map((turn, index) => <TurnCard key={turn.id} turnId={turn.id} number={index + 1} input={turn.input}
       reorder={{index,compact:!!drag,active:drag?.index===index,target:drag?.target===index&&drag.index!==index}}
       handle={<span className="eval-turn-grip" aria-disabled={uploadingCount > 0 || turns.length < 2} title={turns.length < 2 ? "添加对话轮次后可拖动调整顺序" : "拖动调整轮次顺序"} onPointerDown={event=>{if(event.button!==0 || !event.isPrimary || uploadingCount > 0 || turns.length < 2)return;pointerStart.current={id:event.pointerId,index,x:event.clientX,y:event.clientY,width:Math.min(400,formRef.current?.clientWidth ?? 400)};formRef.current?.setPointerCapture(event.pointerId)}}><span className="eval-grip-dots" aria-hidden="true"/></span>}
-      meta={(expanded[turn.id] ?? true) ? "" : [turn.attachments.length && `附件 ${turn.attachments.length}`, turn.rules.length && `追问自动回复 ${turn.rules.length}`, turn.checks.length && "已填写预期结果"].filter(Boolean).join(" · ")}
+      meta={(expanded[turn.id] ?? true) ? "" : [turn.attachments.length && `附件 ${turn.attachments.length}`, turn.rules.length && `追问自动回复 ${turn.rules.length}`, (turn.checks.length || turn.component) && "已填写预期结果"].filter(Boolean).join(" · ")}
       status={!(expanded[turn.id] ?? true) && hasTurnErrors(turn) ? <span className="eval-field-error">有未填项</span> : null}
       open={expanded[turn.id] ?? true} toggle={() => setExpanded(prev => ({ ...prev, [turn.id]: !(prev[turn.id] ?? true) }))}
       actions={turns.length > 1 ? <><Button variant="ghost" className="eval-turn-move" aria-disabled={!index} aria-label="上移" title="上移" onClick={() => {if(index)move(index,-1)}}><Icon name="arrow-up" size="small"/></Button><Button variant="ghost" className="eval-turn-move" data-direction="down" aria-disabled={index === turns.length - 1} aria-label="下移" title="下移" onClick={() => {if(index<turns.length-1)move(index,1)}}><Icon name="arrow-up" size="small"/></Button>{turns.length > 1 && <Button variant="ghost" icon="trash-16" aria-label="删除轮次" title="删除轮次" onClick={() => confirmDelete(`删除第 ${index + 1} 轮对话？`, "将移除本轮输入、附件、追问自动回复及预期结果，保存用例后生效。", () => { const next = turnsOf(currentDraft.current).filter(t => t.id !== turn.id); if (next.length) { next[0] = { ...next[0], inherit: false }; update({ ...currentDraft.current, turns: next }) } })}></Button>}</> : undefined}>
       <AttachmentInput onUploadingChange={onUploadingChange} label="附件" files={index === 0 ? [...draft.attachments ?? [],...turn.attachments] : turn.attachments} onChange={attachments => { const i = turnsOf(currentDraft.current).findIndex(t => t.id === turn.id); if (i >= 0) update({...currentDraft.current,attachments: i === 0 ? [] : currentDraft.current.attachments,turns:turnsOf(currentDraft.current).map((item,n)=>n===i?{...item,attachments}:item)}) }}>
         <StandardInput className="eval-user-input" rows={2} {...fieldProps(`${turn.id}-input`, "用户输入", `请填写第 ${index + 1} 轮的用户输入，不能仅包含空格。`)} required value={turn.input} onChange={e => setTurn(index, { input: e.target.value })} />{fieldError(`${turn.id}-input`)}
       </AttachmentInput>
-      {Object.entries(turn.sourceFields||{}).map(([key,value])=><label className="eval-source-field" key={key}><span>{key}{/^(turn|session):/.test(key) && <small>来源字段仅作预期材料，需要核对的要求请写入预期结果。</small>}</span><StandardInput aria-label={key} value={value} onChange={e=>setTurn(index,{sourceFields:{...turn.sourceFields,[key]:e.target.value}})}/></label>)}
+      {Object.keys(turn.sourceFields||{}).length > 0 && <details className="eval-optional-section"><summary className="eval-optional-summary"><Icon name="chevron-down" size="small" /><span>参考材料</span><InfoTip label="参考材料说明" text="导入时带进来的材料，评分时会和预期结果一起发给评分模型作参考。必须满足的要求请写进预期结果。" /><span className="eval-muted">{Object.keys(turn.sourceFields||{}).length} 项</span></summary>
+      {Object.entries(turn.sourceFields||{}).map(([key,value])=><label className="eval-source-field" key={key}><span>{key}</span><StandardInput aria-label={key} value={value} onChange={e=>setTurn(index,{sourceFields:{...turn.sourceFields,[key]:e.target.value}})}/></label>)}</details>}
       {/* 必填项在前：用户输入、预期结果；选填的追问自动回复默认收起，填了内容自动展开。 */}
-      <ExpectedAnswer label="预期结果" checks={turn.checks} onChange={checks => turns.length === 1 ? update({ ...currentDraft.current, checks: [], turns: [{ ...turn, checks, inherit: false }] }) : setTurn(index, { checks, inherit: false })} />
+      <ExpectedAnswer label="预期结果" checks={turn.checks} onChange={checks => turns.length === 1 ? update({ ...currentDraft.current, checks: [], turns: [{ ...turn, checks, inherit: false }] }) : setTurn(index, { checks, inherit: false })} withComponent={!!turn.component}>
+        {turn.component ? <section className="eval-component-edit" aria-label="业务组件交互">
+          <div className="eval-expected-part-row"><span className="eval-field-label eval-expected-part">业务组件交互</span><Tooltip value="移除业务组件交互"><button type="button" className="eval-standard-delete" aria-label="移除业务组件交互" onClick={() => setTurn(index, { component: undefined })}><Icon name="trash-16" size="small" /></button></Tooltip></div>
+          <label className="eval-field-label" htmlFor={`${prefix}-${turn.id}-component`}>组件</label>
+          <StandardInput id={`${prefix}-${turn.id}-component`} value={turn.component.name} placeholder="例如：采购单" onChange={e => setTurn(index, { component: { ...turn.component!, name: e.target.value } })} />
+          <label className="eval-field-label" htmlFor={`${prefix}-${turn.id}-actions`}>模拟用户操作<InfoTip label="组件操作写法" text="每行一条，用固定写法：点击「按钮名」、回传字段 a.b 为 X。不要写否定句，例如「不要点取消」，系统无法识别。" /></label>
+          <StandardInput id={`${prefix}-${turn.id}-actions`} rows={2} value={turn.component.actions.join("\n")} placeholder={"例如：点击「提交」"} onChange={e => setTurn(index, { component: { ...turn.component!, actions: e.target.value.split("\n") } })} />
+          <label className="eval-field-label" htmlFor={`${prefix}-${turn.id}-checks`}>验收条件<InfoTip label="验收条件说明" text="每行一条，例如：卡片显示「提交成功」。不满足时这条用例直接判为未通过，不进入评分。" /></label>
+          <StandardInput id={`${prefix}-${turn.id}-checks`} rows={2} value={turn.component.checks.join("\n")} placeholder={"例如：卡片显示「提交成功」"} onChange={e => setTurn(index, { component: { ...turn.component!, checks: e.target.value.split("\n") } })} />
+        </section>
+        : <div className="eval-clarification-actions"><Button variant="ghost" icon="plus-small" onClick={() => setTurn(index, { component: { name: "", actions: [], checks: [] } })}>添加业务组件交互</Button><InfoTip label="业务组件交互说明" text="产物要打开业务组件时填写：组件、模拟用户操作和验收条件。" /></div>}
+      </ExpectedAnswer>
       <details className="eval-optional-section" open={turn.rules.length > 0 || undefined}>
-      <summary className="eval-optional-summary"><Icon name="chevron-down" size="small" /><span>追问自动回复</span><span className="eval-muted">选填{turn.rules.length > 0 ? ` · 已填写 ${turn.rules.length} 条` : " · 技能会追问时再填写"}</span></summary>
+      <summary className="eval-optional-summary"><Icon name="chevron-down" size="small" /><span>追问自动回复</span><span className="eval-muted">选填{turn.rules.length > 0 ? ` · 已填写 ${turn.rules.length} 条` : " · 产物会追问时再填写"}</span></summary>
       <section className="eval-clarification-section eval-clarification-edit"><div className="eval-toolbar"><div className="eval-field-heading"><h3 className="eval-section-title">追问自动回复{turn.rules.length > 0 && <span className="eval-section-count">（{turn.rules.length}）</span>}</h3></div><Button variant="ghost" className="eval-add-action eval-clarification-add" icon="plus-small" onClick={() => setTurn(index, { rules: [...turn.rules, { id: crypto.randomUUID(), match: "", responses: [""] }] })}>添加自动回复</Button></div>
       <div className="eval-clarification-hint"><Icon name="info" size="small"/><span>如果模型提出了对应的追问，评测会按顺序发送这里填写的答案。</span></div>
       {turn.rules.length > 0 && <div className="eval-clarification-list">
-        <div className="eval-clarification-columns" aria-hidden="true"><span /><span>预期追问</span><span>自动回复</span><span /></div>
         {turn.rules.map((rule, ruleIndex) => <section className="eval-clarification-row" key={rule.id} aria-label={`自动回复 ${ruleIndex + 1}`}>
-          <span className="eval-clarification-number">{ruleIndex + 1}</span>
+          <span className="eval-clarification-number">追问 {ruleIndex + 1}</span>
           <div className="eval-clarification-cell eval-clarification-prompt">
             <label className="eval-clarification-mobile-label" htmlFor={`${prefix}-${rule.id}-match`}>预期追问</label>
             <StandardInput {...fieldProps(`${rule.id}-match`, "预期追问", `请填写第 ${index + 1} 轮自动回复的预期追问，不能仅包含空格。`)} required value={rule.match} placeholder="例如：需要查询哪个核算组织？" onChange={e => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, match: e.target.value } : r) })} />
@@ -232,20 +247,19 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
               {rule.responses.length > 1 && <span className="eval-muted">问题 {answerIndex + 1} 的答案</span>}
               {(Array.isArray(response) ? response : [response]).map((option, optionIndex) => {
                 const key = `${rule.id}-response-${answerIndex}-${optionIndex}`
-                return <div key={key}>
+                return <div key={key} className="eval-clarification-option">
                   <StandardInput {...fieldProps(key, `自动回复 ${answerIndex + 1} · ${optionIndex + 1}`, "请填写自动回复，不能仅包含空格。")} required value={option} placeholder="例如：华东公司" onChange={e => {
                     const text = e.target.value
                     setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: r.responses.map((v, n) => n !== answerIndex ? v : Array.isArray(v) ? v.map((x, k) => k === optionIndex ? text : x) : text) } : r) })
                   }} />
                   {fieldError(key)}
-                  {Array.isArray(response) && response.length > 1 && <Button variant="ghost" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: r.responses.map((v, n) => n === answerIndex ? (response.length === 2 ? response[1 - optionIndex] : response.filter((_, k) => k !== optionIndex)) : v) } : r) })}>移除此选项</Button>}
+                  {Array.isArray(response) && response.length > 1 && <Tooltip value="移除此选项"><button type="button" className="eval-standard-delete eval-clarification-option-remove" aria-label="移除此选项" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: r.responses.map((v, n) => n === answerIndex ? (response.length === 2 ? response[1 - optionIndex] : response.filter((_, k) => k !== optionIndex)) : v) } : r) })}><Icon name="trash-16" size="small" /></button></Tooltip>}
                 </div>
               })}
-              <Button variant="ghost" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: r.responses.map((v, n) => n === answerIndex ? [...(Array.isArray(v) ? v : [v]), ""] : v) } : r) })}>为此题添加选项</Button>
-              {rule.responses.length > 1 && <Button variant="ghost" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: r.responses.filter((_, n) => n !== answerIndex) } : r) })}>删除此答案</Button>}
+              <div className="eval-clarification-actions"><Button variant="ghost" icon="plus-small" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: r.responses.map((v, n) => n === answerIndex ? [...(Array.isArray(v) ? v : [v]), ""] : v) } : r) })}>添加多选项</Button><InfoTip label="多选项说明" text="产物给出多选题时，同时选中这些选项。单选题只能填一项。" />
+              {rule.responses.length > 1 && <Button variant="ghost" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: r.responses.filter((_, n) => n !== answerIndex) } : r) })}>删除此答案</Button>}</div>
             </div>)}
-            <Button variant="ghost" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: [...r.responses, ""] } : r) })}>添加答案</Button>
-            <p className="eval-muted">一次提出多个问题时，按问题顺序分别填写答案。</p>
+            <div className="eval-clarification-actions"><Button variant="ghost" icon="plus-small" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: [...r.responses, ""] } : r) })}>添加答案</Button><InfoTip label="答案说明" text="产物一次提出多个问题时，按问题顺序分别填写答案。" /></div>
           </div>
           <div className="eval-clarification-remove-slot"><Tooltip value="删除自动回复"><button type="button" className="eval-standard-delete eval-clarification-remove" aria-label={`删除自动回复 ${ruleIndex + 1}`} onClick={() => confirmDelete(`删除自动回复 ${ruleIndex + 1}？`, "将移除这组预期追问和自动回复，保存用例后生效。", () => setTurn(index, { rules: turn.rules.filter(r => r.id !== rule.id) }), !!(rule.match.trim() || rule.responses.flat().some(v => v.trim())))}><Icon name="trash-16" size="small" /></button></Tooltip></div>
         </section>)}

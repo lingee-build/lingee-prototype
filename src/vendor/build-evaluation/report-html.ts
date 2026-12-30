@@ -4,7 +4,7 @@ import { reportRuntime, runtimeIntegrity } from "./foundation-report-runtime"
 import { foundationReportStyle } from "./foundation-report-style"
 import {exportText} from "./export-text"
 import {qualitySections,type Quality,type Observation} from "./quality-report"
-import { caseOutcome, outcomeLabels, scoringLabels, scoringStatus } from "./outcome"
+import { averageQuality, caseOutcome, outcomeLabels, scoringLabels, scoringStatus } from "./outcome"
 import { evaluationDuration, evaluationTime, evaluationCaseTitle, evaluationCaseCode, evaluationExecutionReason, isEvaluationClarificationAuthBlocked } from "./presentation"
 import { evidenceFields, unexpectedClarificationText } from "./evidence-fields"
 import type { Criterion, EvaluationReportData } from "./contracts"
@@ -28,8 +28,16 @@ export type ReportHtmlData = {
   endedAt?: number
   /** 中止和等待的时长，总耗时不计入。 */
   pausedMs?: number
-  /** 已中止时的原因与提示。 */
-  abort?: { title: string; message: string }
+  /** 未完成、异常时的原因（只写原因）。 */
+  abort?: { title: string; message: string; phase?: string }
+  /** 评测状态（进行中 / 已完成 / 未完成 / 异常）、用例集版本、重跑来源。 */
+  phaseLabel?: string
+  /** 子状态，例如系统中断、正在确认执行状态；只用于头部状态展示。 */
+  subStateLabel?: string
+  caseSetLabel?: string
+  rerunOf?: string
+  /** 未通过、执行失败、未执行三个计数的悬浮提示；与页面共用一份文字。 */
+  conclusionScopes?: { fail: string; error: string; skipped: string }
   lastActivityAt?: number
   executionModel: { name: string }
   judgeModel: { name: string }
@@ -38,8 +46,8 @@ export type ReportHtmlData = {
   attachmentNames?: Record<string, string>
   cases: {
     code: string
-    /** 用例结论：通过 / 未通过 / 执行失败 / 未执行，带原因和"源头 + 操作"提示。 */
-    conclusion?: { kind: string; label: string; reason?: string; hint?: string }
+    /** 用例结论：通过 / 未通过 / 执行失败 / 未执行，带原因；提示只写原因，执行失败以来源开头。 */
+    conclusion?: { kind: string; label: string; reason?: string; hint?: string; source?: string }
     retries?: number
     sessionId?: string
     state: string
@@ -62,6 +70,7 @@ export type ReportHtmlData = {
         attachments: string[]
         criteria: Criterion[]
         clarifications: { question: string; answers: (string | string[])[] }[]
+        component?: { name: string; actions: string[]; checks: string[] }
       }[]
     }
     evidence: {
@@ -74,6 +83,7 @@ export type ReportHtmlData = {
       endReason?: string
       error?: string
       input?: string
+      componentTrace?: { step: string; expected: string; actual: string; ok: boolean | null }[]
       records: { id: string; kind: string; value: unknown }[]
     }[]
   }[]
@@ -92,7 +102,7 @@ const reportMarkdown = new Marked({
 })
 const labels: Record<string, string> = {
   ended: "已处理",
-  pending: "排队中",
+  pending: "未执行",
   running: "执行中",
   judging: "评分中",
 }
@@ -116,14 +126,14 @@ export function evaluationReportPreviewHtml(
 ) {
   const translate = translator ?? evaluationReportText(language)
   const live = run.state !== "ended"
-  const completed = run.cases.filter(item => item.state === "ended").length
   const stage = (item: ReportHtmlData["cases"][number]) =>
     item.state === "judging" && item.quality?.status === "pending" ? "评分中" : labels[item.state] ?? item.state
   const t = (value: string) => escape(translate(value))
+  const tip = (text: string) => `<span class="info-tip" tabindex="0" role="note" title="${t(text)}" aria-label="${t(text)}">ⓘ</span>`
   const outcomeTag = (item: ReportHtmlData["cases"][number]) => {
     if (item.conclusion && item.conclusion.kind !== "active") {
       const css = ({pass:"pass",fail:"fail",error:"env",skipped:"neutral"} as Record<string,string>)[item.conclusion.kind] ?? "neutral"
-      return `<span class="case-status case-status-${css}" title="${escape(item.conclusion.hint ?? "")}">${t(item.conclusion.label)}${item.conclusion.reason ? " · " + t(item.conclusion.reason) : ""}</span>`
+      return `<span class="case-status case-status-${css}">${t(item.conclusion.label)}</span>${item.conclusion.reason ? `<small class="case-reason">${t(item.conclusion.reason)}</small>` : ""}`
     }
     const outcome = caseOutcome(item.quality)
     if (outcome === "unscored") {
@@ -136,17 +146,28 @@ export function evaluationReportPreviewHtml(
     }
     return `<span class="case-status case-status-${outcome === "blocked" ? "env" : outcome}">${t(outcomeLabels[outcome])}</span>`
   }
-  const blockBanner = (item: ReportHtmlData["cases"][number]) => {
-    if (item.quality?.status !== "complete" || !item.quality.blocked) return ""
-    return `<div class="env-block-banner"><div class="env-block-banner-title">${t("执行失败 · 环境问题")}</div><div class="env-block-reason">${t(
-      item.quality.dimensions[0]?.reason ?? "",
-    )}</div><div class="env-block-hint">${t("评测环境异常，本条按 0 分计入，不代表技能有问题。修复后点「继续评测」，用真实得分替换 0 分。")}</div></div>`
+  // 用例原因只出现两次：标题里的小字和用例开头的提示框。
+  // 没有分数的用例：原因和"未进入评分"合成一句，按「因为……所以……」写，放在对话记录上方；不写分数。
+  const hintBox = (item: ReportHtmlData["cases"][number]) => {
+    const c = item.conclusion
+    if (!c?.hint || c.kind === "active") return ""
+    const cause = (c.source && c.hint.startsWith(c.source + "：") ? c.hint.slice(c.source.length + 1) : c.hint).replace(/。$/, "")
+    const unscoredFail = c.kind === "fail" && item.quality?.status === "complete" && item.quality.zeroed
+    const text = unscoredFail ? `${t("因为")}${cause}，${t("所以判为未通过，未进入评分。")}`
+      : c.kind === "error" ? `${t("因为")}${cause}${c.source ? `（${t(c.source)}）` : ""}，${t(c.reason === "评分失败" ? "所以未完成评分。" : "所以执行失败，未进入评分。")}`
+      : t(c.hint)
+    return `<div class="case-hint" role="status">${escape(text)}</div>`
   }
+  /** 标题里的分数：有真实得分，或没有分数、按 0 分计入的未通过；执行失败和未执行不显示。 */
+  const headerScore = (item: ReportHtmlData["cases"][number]) =>
+    item.quality?.status === "complete" && !item.quality.blocked && item.conclusion?.kind !== "error"
+      ? `<span class="case-score-num">${item.quality.score}</span><span class="grade grade-${escape(item.quality.grade)}">${escape(item.quality.grade)}</span>` : ""
   const attachments = (ids: string[], label: string) =>
     ids.length
       ? `<p class="muted">${t(label)} · ${ids.map((id, index) => escape(run.attachmentNames?.[id] ?? `${translate("附件")} ${index + 1}`)).join("、")}</p>`
       : ""
-  const quality = qualitySections(run.cases,t,escape,translate,language)
+  const phase = run.phaseLabel ?? (live ? "进行中" : "")
+  const quality = qualitySections(run.cases,t,escape,translate,language,{phaseLabel:run.phaseLabel,scopes:run.conclusionScopes})
   const tocLink = (id: string, label: string) =>
     `<a class="toc-link" href="#${id}" title="${label}">${label}</a>`
   const tocItem = (id: string, label: string, children = "") =>
@@ -155,17 +176,13 @@ export function evaluationReportPreviewHtml(
     `<details open><summary>${tocLink(id, t(label))}</summary><ul class="toc-sub">${children.join("")}</ul></details>`
   const toc = [
     tocSection("conclusion", "一、评测结论", [
-      tocItem("assessment", t("1.1 结论")),
-      tocItem("issues", t("1.2 问题清单")),
-      tocItem("dimensions", t("1.3 各维度得分")),
+      tocItem("issues", t("1.1 问题清单")),
+      tocItem("dimensions", t("1.2 各维度平均得分")),
     ]),
     tocSection("details", "二、逐例结果", run.cases.map((item, index) =>
       tocItem(`case-${index}`, escape(`${evaluationCaseCode(item)} ${item.content.name}`)),
     )),
-    tocSection("appendix", "附录", [
-      tocItem("metrics", quality.performanceTitle),
-      ...(placement === "embedded" ? [] : [tocItem("rules", t("附录 B 评分标准（Foundation M2R1）"))]),
-    ]),
+    tocSection("appendix", "附录", [tocItem("metrics", t("附录 A 执行性能")), tocItem("rules", t("附录 B 评分标准"))]),
   ].join("")
   const ticking = live && run.endedAt === undefined && placement === "embedded"
   const end = run.endedAt ?? (ticking ? Date.now() : run.lastActivityAt)
@@ -174,42 +191,123 @@ export function evaluationReportPreviewHtml(
   const totalDuration = ticking
     ? `<span data-elapsed-since="${escape(run.startedAt + (run.pausedMs ?? 0))}">${duration(elapsed ?? 0)}</span>`
     : duration(elapsed)
-  const credits = (value?: number | null) => value?.toFixed(2) ?? t("未记录或未结算")
-  const incomplete = `<small>${t("统计未完整")}</small>`
-  const stageCredits = (stage: "execution" | "judgment") => {
-    const settled = run.billing.breakdown?.[stage]
-    const known = run.billing.knownBreakdown?.[stage]
-    return settled === undefined && known !== undefined ? credits(known) + incomplete : credits(settled)
-  }
+  const pointsPending = run.billing.knownTotal === null || !run.billing.complete
+  const settling = run.endedAt === undefined
+  const missing = settling ? t("统计中") : t("未记录")
+  const credits = (value?: number | null) => value === undefined || value === null ? missing : value.toFixed(2)
   const field = (label: string, value: string | number) =>
     `<div><dt>${t(label)}</dt><dd>${value}</dd></div>`
-  const totalTime = `<div title="${t("只统计实际执行的时间，不含中止和等待")}"><dt>${t("总耗时")}</dt><dd>${totalDuration}</dd></div>`
-  const partialTotal = run.billing.knownTotal !== null && !run.billing.complete
-  const totalCredits = field(partialTotal ? "已统计点数" : "总点数", credits(run.billing.knownTotal) + (partialTotal ? incomplete : ""))
-  const executionCredits = field("执行点数", stageCredits("execution"))
-  const judgmentCredits = field("判定点数", stageCredits("judgment"))
+  const totalCreditsValue = pointsPending ? (run.billing.knownTotal !== null ? `${run.billing.knownTotal.toFixed(2)}${settling ? ` <small>${t("统计中")}</small>` : tip("部分用例的点数未记录")}` : missing) : credits(run.billing.knownTotal)
+  // 报告头部：运行设置、运行情况、点数各一行，每行前面是分类标签，最多三行。
+  const item = (label: string, value: string | number) => `<span class="context-item">${t(label)} ${value}</span>`
+  const contextLine = (label: string, items: string[]) => `<p class="context-line"><span class="context-label">${t(label)}：</span>${items.filter(Boolean).join('<span class="context-sep">、</span>')}</p>`
   const targetType = run.targetKind ? t(run.targetKind === "skill" ? "技能" : "智能体") : ""
   const generatedAt = escape(evaluationTime(run.generatedAt ?? Date.now()))
-  const metadata = `<div class="subtitle">${t("报告编号")}：${escape(run.code)} ｜ ${t("生成时间")}：${generatedAt} ｜ ${t("场景业务质量100分制（通用执行性能仅记录不评分）")}</div>
+  const headScore = averageQuality(run.cases)
+  const headPass = run.cases.filter(item => item.conclusion ? item.conclusion.kind === "pass" : caseOutcome(item.quality) === "pass").length
+  // 综合得分、等级、通过数和状态只在这里出现；计分规则写在综合得分的 ⓘ 里。
+  // 不展示「剔除环境问题后均分」，计分逻辑不变。
+  const scoreTip = tip("综合得分是除未执行和执行失败（环境问题除外）外，所有用例得分的平均值；环境问题和没有分数的未通过按 0 分计入。")
+  // 状态在页面标题行用徽章显示；下载的报告没有标题行，徽章放在头部开头。还没有分数时不显示等级和综合得分。
+  const phaseKey = ({"进行中":"active","已完成":"completed","未完成":"aborted","异常":"abnormal"} as Record<string,string>)[run.phaseLabel ?? ""] ?? "completed"
+  const phaseBadge = placement !== "embedded" && run.phaseLabel ? `<span class="phase-badge" data-phase="${phaseKey}">${escape(run.phaseLabel)}</span>${run.subStateLabel ? `<span class="phase-sub">${escape(run.subStateLabel)}</span>` : ""}` : ""
+  const hasScore = headScore.score !== null && headScore.score !== undefined
+  const headline = `<div class="report-headline">${hasScore ? `<span class="grade grade-lg ${headScore.grade ? "grade-" + headScore.grade : "grade-none"}">${escape(headScore.grade ?? "—")}</span>` : ""}<div><div class="report-headline-main">${phaseBadge}${hasScore ? `${t("综合得分")} ${headScore.score}${scoreTip}` : ""}</div><div class="report-headline-counts">${quality.countsLine}</div>${run.rerunOf && placement !== "embedded" ? `<div class="report-headline-sub">${t("由")} ${escape(run.rerunOf)} ${t("重跑生成")}</div>` : ""}</div></div>`
+  const metadata = `${placement === "embedded" ? "" : `<div class="subtitle">${t("报告编号")}：${escape(run.code)}</div>`}${headline}
 <div class="report-context">
-  <dl class="report-fields">
-    ${field("类型", targetType || "—")}
-    ${field("并发数", run.concurrency ?? 1)}
-    ${field("执行模型", escape(run.executionModel.name))}
-    ${field("评分模型", escape(run.judgeModel.name))}
-    ${totalTime}${totalCredits}
-    ${field("评分标准", "Foundation M2R1")}
-  </dl>
-  <details class="rule-section report-cost-detail"><summary>${t("耗时与点数明细")}</summary><dl class="report-fields">${executionCredits}${judgmentCredits}</dl></details>
+  ${contextLine("运行设置", [
+    item("执行模型", escape(run.executionModel.name)),
+    item("评分模型", escape(run.judgeModel.name)),
+    item("评分标准", t("系统默认")),
+    item("并发数", run.concurrency ?? 1),
+    targetType ? item("类型", targetType) : "",
+  ])}
+  ${contextLine("运行情况", [
+    run.caseSetLabel ? item("用例", escape(run.caseSetLabel)) : "",
+    item("开始时间", escape(evaluationTime(run.startedAt))),
+    item("生成时间", generatedAt),
+    `<span class="context-item">${t("总耗时")} ${totalDuration}${tip("只统计实际执行的时间，不含中止和等待")}</span>`,
+  ])}
+  ${contextLine("点数", [
+    `<span class="context-item">${t("总点数")} ${totalCreditsValue}</span>`,
+    item("执行点数", credits(run.billing.breakdown?.execution ?? run.billing.knownBreakdown?.execution)),
+    item("评分点数", credits(run.billing.breakdown?.judgment ?? run.billing.knownBreakdown?.judgment)),
+  ])}
 </div>
-${run.abort && placement !== "embedded" ? `<div class="env-block-banner report-abort-block" role="status"><div class="env-block-banner-title">${t("已中止")} · ${escape(run.abort.title)}</div><div class="env-block-reason">${escape(run.abort.message)}</div><div class="env-block-hint">${t("没有结论的用例")} ${run.cases.filter(item => ["error","skipped"].includes(item.conclusion?.kind ?? "")).length} ${t("条")}</div></div>` : ""}`
+${run.abort && placement !== "embedded" ? `<div class="env-block-banner report-abort-block" role="status"><div class="env-block-banner-title">${escape(run.abort.phase ?? t("未完成"))}：${escape(run.abort.title)}。${escape(run.abort.message)}</div></div>` : ""}`
+  // 「评测进行中」只在状态为进行中时出现；有执行问题时不写「本次未发现问题」。
+  const issueList = quality.issues
+    ? `${phase === "进行中" ? `<p class="muted" role="status">${t("评测进行中，问题清单持续更新")}</p>` : ""}${quality.issues}`
+    : `<p class="card muted">${t(phase === "进行中" ? "评测进行中，问题清单持续更新"
+      : !run.cases.some(item => item.quality?.status === "complete") ? "暂无可用于分析的评分"
+      : run.cases.some(item => item.conclusion?.kind === "fail") ? "没有可归并的扣分问题，未通过的原因见逐例结果" : "本次未发现问题")}</p>`
+  // 逐例标题栏：执行耗时和执行点数，没有记录时不显示。
+  const caseMetricsText = (index: number) => {
+    const m = quality.caseMetrics(index)
+    return [m.elapsed && m.elapsed !== "—" ? `${t("耗时")} ${m.elapsed}` : "", m.credits ? `${t("执行点数")} ${m.credits}` : ""].filter(Boolean).join(" · ")
+  }
   const reportHeading = [name.trim(), translate("评测报告")].filter(Boolean).join(" ")
   const title = `${reportHeading} ${run.code}`
   return `<!doctype html><html lang="${escape(language)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src ${evaluationReportScriptHashes}"><title>${escape(title)}</title><style>
 ${foundationReportStyle}
 .main,.grid-2>* {min-width:0}
 .main h1 {overflow-wrap:anywhere}
-.report-context {margin-bottom:24px}
+body.embedded .sidebar {display:none !important}
+.report-context {margin-bottom:24px;display:grid;gap:4px}
+.phase-badge {display:inline-flex;align-items:center;height:22px;margin-right:8px;padding:0 10px;border-radius:11px;font-size:13px;font-weight:500;vertical-align:middle}
+.phase-badge[data-phase="active"] {color:#3341d6;background:#eef0ff}
+.phase-badge[data-phase="completed"] {color:#1f7a4d;background:#e8f6ee}
+.phase-badge[data-phase="aborted"] {color:#b25b00;background:#fff3e3}
+.phase-badge[data-phase="abnormal"] {color:#c0262d;background:#fdecec}
+.phase-sub {margin-right:8px;font-size:13px;font-weight:400;color:var(--muted,#888)}
+.priority-badge.priority-fail {color:#c0262d;background:#fdecec}
+.report-headline-counts {display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:6px;font-size:14px;color:var(--text)}
+.report-headline-counts > span {display:inline-flex;align-items:center;gap:2px;white-space:nowrap}
+.case-losses > summary {list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px}
+.case-losses > summary::-webkit-details-marker {display:none}
+.case-losses > summary::after {content:"收起";font-size:12px;color:var(--primary,#5558ff)}
+.case-losses:not([open]) > summary::after {content:"展开"}
+.case-losses > summary h4 {margin:12px 0 8px}
+.case-analysis {margin:4px 0 10px}
+.priority-badge {white-space:nowrap;flex:none}
+.component-trace {margin-top:10px}
+.component-trace table {width:100%;border-collapse:collapse;margin-top:6px;font-size:13px}
+.component-trace th,.component-trace td {padding:6px 8px;border:1px solid var(--border);text-align:left;vertical-align:top}
+.component-trace tr[data-ok="false"] .trace-verdict {color:#c0262d}
+.component-trace tr[data-ok="true"] .trace-verdict {color:#1f7a4d}
+.trace-tech {margin-top:6px;font-size:12px}
+.trace-tech pre {white-space:pre-wrap}
+.context-line {margin:0;font-size:13px;line-height:22px;color:var(--text-secondary,#555)}
+.context-label {color:var(--text);font-weight:500}
+.context-sep {margin:0 2px}
+.case-metrics {color:var(--muted,#888);font-size:12px}
+.case-actions {display:inline-flex;gap:6px;flex:none}
+.turn-label-row {display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.turn-label-row > .io-label {margin-bottom:0}
+.evidence-inline {margin-top:8px}
+.evidence-text {margin:4px 0 0;padding:8px 10px;border-radius:6px;background:var(--surface-muted,#f7f8fa);font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto}
+.evidence-button {display:inline-flex;align-items:center;height:22px;padding:0 8px;border:1px solid var(--border);border-radius:4px;font-size:12px;cursor:pointer;color:var(--primary);background:#fff}
+.evidence-body {display:none;margin:8px 0 0;padding:8px 10px;border-radius:6px;background:var(--surface,#f7f8fa);white-space:pre-wrap;font-size:12px}
+${[1,2,3,4,5].map(n => `.evidence-toggle:nth-of-type(${n}):checked ~ .evidence-body:nth-of-type(${n}) {display:block}`).join("\n")}
+.turn-actual:has(.evidence-toggle:checked) .evidence-button {background:var(--primary-bg,#eef2ff)}
+.turn-block {margin:10px 0;padding:10px 12px;border:1px solid var(--border);border-radius:8px}
+.turn-block > .io-label {display:block;margin-bottom:6px}
+.turn-tools {font-size:12px;color:var(--text-secondary);margin:0 0 6px}
+.turn-losses {margin:8px 0 0;font-size:13px}
+.turn-config {margin:6px 0 12px;font-size:13px}
+.turn-config > summary {cursor:pointer;color:var(--text-secondary)}
+.io-long > summary {cursor:pointer;color:var(--text);list-style:none}
+.io-long-more,.io-long-less {color:var(--primary)}
+.io-long-less,.io-long[open] > summary :is(.io-long-preview,.io-long-more) {display:none}
+.io-long[open] > summary .io-long-less {display:inline}
+.case-reason {margin-inline-start:6px;font-size:12px;color:var(--text-secondary)}
+.case-hint {margin:0 0 12px;padding:8px 12px;border-radius:6px;background:var(--bg);color:var(--text);font-size:13px;line-height:1.6}
+.issue-group-title {margin:16px 0 4px;font-size:13px;color:var(--text-secondary)}
+.priority-exec,.chip-exec {background:transparent;color:var(--text-secondary)}
+.execution-issue-cases {margin:0;padding-left:18px}
+.report-headline {display:flex;align-items:center;gap:14px;margin:4px 0 14px}
+.report-headline-main {font-size:18px;font-weight:600;color:var(--text)}
+.report-headline-sub {font-size:13px;color:var(--text-secondary);margin-top:2px}
 .report-fields {display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0}
 .report-fields > div {
   display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;box-sizing:border-box;max-width:100%;min-width:0;
@@ -230,6 +328,9 @@ ${foundationReportStyle}
 .summary-metrics .summary-performance b {color:inherit;font-weight:400}
 .summary-metrics .summary-pass {color:var(--success)}
 .summary-note {font-size:12px;color:var(--text-secondary)}
+.info-tip {display:inline-flex;align-items:center;justify-content:center;margin-inline-start:4px;font-size:12px;font-weight:400;color:var(--text-secondary);cursor:help;vertical-align:baseline}
+.info-tip:is(:hover,:focus-visible) {color:var(--primary);outline:none}
+.stage-credits {margin-bottom:12px}
 .summary-status {color:var(--text-secondary);font-size:13px}
 .summary-pending {color:var(--text);font-weight:600}
 .summary-findings {padding-left:20px}
@@ -315,36 +416,53 @@ body {padding-bottom:36px}
   .report-toc-fab[aria-expanded="false"] + .toc-sections {display:none}
 }
 @media print{.report-source{position:static;margin-top:24px}body{padding-bottom:0}.sidebar{display:none}.main{margin-left:0}}
-</style></head><body class="${placement === "archive" ? "standalone" : placement} report-grade-theme"${placement === "embedded" && focusSession ? ` data-report-focus-session="${escape(focusSession)}"` : ""}><nav class="sidebar" aria-label="${t("报告目录")}"><div class="sidebar-title">${t("报告目录")}</div><button class="report-toc-fab" type="button" aria-expanded="false" aria-controls="report-toc-sections"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 4h7M6 8h7M6 12h7M3 4h.1M3 8h.1M3 12h.1"/></svg>${t("目录")}</button><div class="toc-sections" id="report-toc-sections">${toc}</div></nav><main class="main">${placement === "standalone" ? `<h1>${escape(reportHeading)}</h1>` : ""}${metadata}<section id="conclusion"><h2>${t("一、评测结论")}</h2><h3 id="assessment">${t("1.1 结论")}</h3>${live ? `<p role="status">${t("已完成")} ${completed} / ${run.cases.length}${run.cases.filter(item => ["running", "judging"].includes(item.state)).map(item => ` · ${escape(evaluationCaseCode(item))} ${t(stage(item))}`).join("")}</p>` : ""}${quality.summary}</section><section id="issues"><h3>${t("1.2 问题清单")}</h3>${quality.issues || `<p class="card muted">${t(live ? "评测进行中，问题清单持续更新" : run.cases.some(item => item.quality?.status === "complete") ? "本次未发现问题" : "暂无可用于分析的质量评分")}</p>`}</section>${quality.qualityOverview}</section><section id="details"><h2>${t("二、逐例结果")}</h2>${run.cases
+</style></head><body class="${placement === "archive" ? "standalone" : placement} report-grade-theme"${placement === "embedded" && focusSession ? ` data-report-focus-session="${escape(focusSession)}"` : ""}><nav class="sidebar" aria-label="${t("报告目录")}"><div class="sidebar-title">${t("报告目录")}</div><button class="report-toc-fab" type="button" aria-expanded="false" aria-controls="report-toc-sections"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 4h7M6 8h7M6 12h7M3 4h.1M3 8h.1M3 12h.1"/></svg>${t("目录")}</button><div class="toc-sections" id="report-toc-sections">${toc}</div></nav><main class="main">${placement === "standalone" ? `<h1>${escape(reportHeading)}</h1>` : ""}${metadata}<section id="conclusion"><h2>${t("一、评测结论")}</h2></section><section id="issues"><h3>${t("1.1 问题清单")}</h3>${issueList}</section>${quality.qualityOverview}</section><section id="details"><h2>${t("二、逐例结果")}</h2>${run.cases
     .map(
       (item, i) => {
         const stopped = item.evidence.find(evidence => evidence.endReason === "unexpected_clarification")
         const stopNote = stopped && (
           item.content.turns.length === 1
-            ? item.quality?.status === "complete" && !item.quality.blocked
-              ? t("第 1 轮，模型发起追问。本用例仅评测首轮，已根据追问内容和工具记录完成评分。")
-              : t("第 1 轮，模型发起追问。本用例仅评测首轮。")
+            ? t("第 1 轮，模型发起追问。本用例仅评测首轮。")
             : t(stopped.turn + 1 < item.content.turns.length
-              ? "第 {round} 轮，模型发起追问。用例未配置应答，后续轮次未执行。补充应答后可重跑该用例。"
-              : "第 {round} 轮，模型发起追问。用例未配置应答，本轮对话停在追问。补充应答后可重跑该用例。"
+              ? "第 {round} 轮，模型发起追问。用例未配置应答，后续轮次未执行。"
+              : "第 {round} 轮，模型发起追问。用例未配置应答，本轮对话停在追问。"
             ).replace("{round}", String(stopped.turn + 1))
         )
+        const conclusion = item.conclusion
+        // 没有证据的轮次：用例未执行、执行中断，或在停止轮之后，写「本轮未执行」。
+        const caseNotExecuted = conclusion?.kind === "skipped" || (conclusion?.kind === "error" && conclusion.reason === "执行中断")
+        const stopTurn = item.evidence.find(evidence => ["unexpected_clarification", "error"].includes(evidence.endReason ?? ""))?.turn
         const turnCount = item.content.turns.length
         const turnLabel = turnCount === 1 ? t("1 轮对话") : t("{count} 轮对话").replace("{count}", String(turnCount))
-        return `<details class="case-card" id="case-${i}"><summary class="case-header"><span class="case-id">${escape(evaluationCaseCode(item))}</span>${item.sessionId && placement === "embedded" ? `<button type="button" class="case-session case-session-link" data-eval-session="${escape(item.sessionId)}" title="${escape(item.sessionId)}">${t("查看会话")}</button>` : ""}<span class="case-category">${turnLabel}</span><span class="case-query">${escape(item.evidence.find(evidence => evidence.turn === 0)?.input ?? item.content.turns[0]?.input ?? item.content.name)}</span><span class="case-score-area">${outcomeTag(item)}${item.quality?.status === "complete" ? `<span class="case-score-num">${item.quality.score}</span><span class="grade grade-${escape(item.quality.grade)}">${escape(item.quality.grade)}</span>` : ""}</span></summary><div class="case-body">${blockBanner(item)}<h4>① ${t("对话记录")}（${turnLabel}）${item.retries ? ` · ${t("含")} ${item.retries} ${t("次中断重试")}` : ""}</h4>${stopNote ? `<p>${stopNote}</p>` : item.reason && (!item.reason.startsWith("Error: EVALUATION_EXECUTION_FAILED") || item.evidence.length >= item.content.turns.length) ? `<p>${escape(evaluationExecutionReason(item.reason, translate))}</p>` : ""}${attachments(item.content.attachments, "会话附件")}${item.content.turns
+        const caseButtons = placement === "embedded" ? `<span class="case-actions">${item.sessionId ? `<button type="button" class="case-session case-session-link" data-eval-session="${escape(item.sessionId)}" title="${escape(item.sessionId)}">${t("查看会话")}</button>` : ""}<button type="button" class="case-session case-session-link" data-eval-case="${i}">${t("查看用例")}</button></span>` : ""
+        return `<details class="case-card" id="case-${i}"><summary class="case-header"><span class="case-id">${escape(evaluationCaseCode(item))}</span><span class="case-category">${turnLabel}</span><span class="case-query case-metrics">${caseMetricsText(i)}</span><span class="case-score-area">${outcomeTag(item)}${headerScore(item)}</span>${caseButtons}</summary><div class="case-body">${hintBox(item)}<h4>${t("对话记录")}（${turnLabel}）${item.retries ? ` · ${t("含")} ${item.retries} ${t("次中断重试")}` : ""}</h4>${stopNote ? `<p>${stopNote}</p>` : !conclusion && item.reason && (!item.reason.startsWith("Error: EVALUATION_EXECUTION_FAILED") || item.evidence.length >= item.content.turns.length) ? `<p>${escape(evaluationExecutionReason(item.reason, translate))}</p>` : ""}${attachments(item.content.attachments, "会话附件")}${item.content.turns
           .map((turn, index) => {
             const evidence = item.evidence.find((e) => e.turn === index)
             const question = unexpectedClarificationText(evidence)
+            // 只展示实际发生的澄清：实际追问、匹配的自动回复规则和自动回复；不写空的自动回复。
             const clarification = evidence?.records.map((record, recordIndex) => {
               if (record.kind !== "clarification") return ""
-              const fields = evidenceFields(record.kind, record.value)
+              const value = record.value as { questions?: { rule?: string }[]; note?: string } | undefined
               const anchor = `record-${i}-${index}-${recordIndex}`
+              let asked = -1
+              const fields = evidenceFields(record.kind, record.value).flatMap(field => {
+                if (field.label === "实际追问") { asked++; return [field] }
+                if (field.label !== "自动回复") return [field]
+                if (!field.text.trim()) return []
+                const rule = value?.questions?.[asked]?.rule
+                return rule ? [{ label: "匹配规则", text: rule }, field] : [field]
+              })
+              if (value?.note) fields.push({ label: "匹配规则", text: value.note })
               if (!fields.length) return `<span id="${anchor}"></span>`
               return `<dl class="io-clarification" id="${anchor}">${fields.map(
-                (field) => `<dt>${t(field.label)}</dt><dd>${escape(field.text || translate("（空回复）"))}</dd>`,
+                (field) => `<dt>${t(field.label)}</dt><dd>${escape(field.text)}</dd>`,
               ).join("")}</dl>`
             }).join("") ?? ""
-            const artifacts = evidence?.artifacts?.map((a,n)=>`<details id="artifact-${i}-${index}-${n}"><summary>${escape(a.path)}</summary><pre>${escape(a.text ?? a.reason)}</pre></details>`).join("") ?? ""
+            // 执行证据等附带材料：直接显示在「产物的表现」里，不另设按钮。
+            const artifactList = evidence?.artifacts ?? []
+            const artifactToggles = ""
+            const artifactButtons = ""
+            const artifacts = artifactList.map((a,n)=>`<div class="evidence-inline" id="artifact-${i}-${index}-${n}"><strong class="io-subtitle">${escape(a.path.replace(/（原型模拟）$/, ""))}</strong><pre class="evidence-text">${escape(a.text ?? a.reason)}</pre></div>`).join("")
             const executionFailure = index === item.evidence.length && item.reason?.startsWith("Error: EVALUATION_EXECUTION_FAILED")
               ? item.reason.slice("Error: ".length)
               : undefined
@@ -356,13 +474,15 @@ body {padding-bottom:36px}
               : auditTimedOut
               ? escape(evaluationExecutionReason("EVALUATION_INPUT_AUDIT_TIMEOUT", translate))
               : evidence?.endReason === "placeholder_error"
-              ? escape(translate("本轮未执行") + " · " + evidence.error)
+              ? escape(translate("本轮未执行") + (evidence.error ? " · " + evidence.error : ""))
               : executionFailure
               ? escape(executionFailure)
               : question && !reply?.trim()
                 ? ""
                 : reportMarkdown.parse(exportText(reply?.trim() ? reply : translate(
-                    stopped && index > stopped.turn ? "本轮未执行" : evidence?.reply == null ? "回复未记录" : "（空回复）",
+                    caseNotExecuted || evidence?.endReason === "not_executed" || (stopTurn !== undefined && index > stopTurn) ? "本轮未执行"
+                      : conclusion?.kind === "active" && !evidence ? "等待执行"
+                      : evidence?.reply == null ? "回复未记录" : "（空回复）",
                   )), { async: false })
             const hasClarification = clarification.includes('<dl class="io-clarification"')
             const actual = hasClarification
@@ -386,7 +506,37 @@ body {padding-bottom:36px}
             const materials = Object.entries(turn.sourceFields ?? {})
               .filter(([key]) => /^(session|turn):/.test(key))
               .map(([key, value]) => escape(key + " · " + value))
-            const body = `<div class="round-title">${escape(evaluationRoundTitle(index + 1, language))}</div><div class="io-grid"><div class="io-block full-width"><strong class="io-label" id="record-${i}-${index}-${evidence?.records.findIndex(r=>r.kind==="input") ?? "input"}">${t("用户输入（对话脚本）")}</strong><div class="io-text">${escape(evidence?.input ?? turn.input)}</div></div>${expected.length ? `<div class="report-standard"><strong>${t("预期结果")}</strong><div class="io-text">${expected.join("\n")}</div></div>` : ""}${rules}${materials.length ? `<div class="io-block full-width"><strong class="io-label">${t("预期材料")}</strong><div class="io-text">${materials.join("\n")}</div></div>` : ""}${attachments(turn.attachments, "本轮附件")}<div class="io-block full-width"><strong class="io-label actual"${evidence?.records.some(r=>r.kind==="reply") ? ` id="record-${i}-${index}-${evidence.records.findIndex(r=>r.kind==="reply")}"` : ""}>${t("灵基实际输出")}（${escape(evaluationRoundTitle(index + 1, language))}）</strong><div class="io-text md-rendered">${actual}</div></div></div>${artifacts}`
+            // 每一轮固定三块：发送 → 产物的表现 → 对照；本轮的用例配置收进折叠区。
+            const inputIndex = evidence?.records.findIndex(r=>r.kind==="input") ?? -1
+            const inputId = inputIndex >= 0 ? `record-${i}-${index}-${inputIndex}` : `input-${i}-${index}`
+            const replyId = evidence?.records.some(r=>r.kind==="reply") ? ` id="record-${i}-${index}-${evidence.records.findIndex(r=>r.kind==="reply")}"` : ""
+            const tools = [...new Set((evidence?.records ?? []).filter(r => r.kind === "tool").map(r => (r.value as { tool?: string } | undefined)?.tool).filter(Boolean))]
+            const toolLine = tools.length ? `<p class="turn-tools">${t("调用工具")}：${tools.map(name => `<code>${escape(name)}</code>`).join("、")}</p>` : ""
+            // 业务组件轨迹：默认只显示步骤、期望和实际、结论；原始记录收进「技术详情」。
+            const trace = evidence?.componentTrace ?? []
+            const componentTrace = trace.length ? `<div class="component-trace"><strong class="io-subtitle">${t("业务组件轨迹")}${turn.component ? ` · ${escape(turn.component.name)}` : ""}</strong><table><thead><tr><th>${t("步骤")}</th><th>${t("期望")}</th><th>${t("实际")}</th><th>${t("结论")}</th></tr></thead><tbody>${trace.map(row => `<tr data-ok="${row.ok}"><td>${escape(row.step)}</td><td>${escape(row.expected)}</td><td>${escape(row.actual)}</td><td class="trace-verdict">${row.ok === null ? "— " + t("未执行") : row.ok ? "✓ " + t("符合") : "✗ " + t("不符合")}</td></tr>`).join("")}</tbody></table><details class="trace-tech"><summary>${t("技术详情")}</summary><pre>${escape(JSON.stringify(trace, null, 2))}</pre></details></div>` : ""
+            const plain = exportText(reply ?? "").trim()
+            const shown = plain.length > 600
+              ? `<details class="io-long"><summary><span class="io-long-preview">${escape(plain.slice(0, 280))}… </span><span class="io-long-more">${t("展开全文")}</span><span class="io-long-less">${t("收起")}</span></summary><div class="io-text md-rendered">${actual}</div></details>`
+              : `<div class="io-text md-rendered">${actual}</div>`
+            const turnEvidenceIds = new Set([evidence?.id, ...(evidence?.records.map(r => r.id) ?? []), ...(evidence?.artifacts?.map(a => a.id) ?? [])].filter(Boolean))
+            const losses = item.quality?.status === "complete" ? item.quality.dimensions.flatMap(d => d.deductions) : []
+            const turnLosses = losses.filter(loss => loss.evidenceRefs.some(ref => turnEvidenceIds.has(ref))).length
+            const unlinked = losses.filter(loss => !loss.evidenceRefs.length).length
+            // 只给跳转链接，不写扣分数和分数；没有扣分时不显示。
+            const lossLine = turnLosses || (index === item.content.turns.length - 1 && unlinked)
+              ? `<p class="turn-losses"><a href="#case-${i}-losses">${t("查看本轮扣分项")}</a></p>` : ""
+            const componentExpected = turn.component ? `<div class="report-standard"><strong>${t("业务组件交互")}</strong><div class="io-text">${escape(t("组件"))}：${escape(turn.component.name)}\n${escape(t("模拟用户操作"))}：${turn.component.actions.map(escape).join("；")}\n${escape(t("验收条件"))}：${turn.component.checks.map(escape).join("；")}</div></div>` : ""
+            const replyExpected = expected.length
+              ? `<div class="report-standard">${turn.component ? `<strong>${t("产物表现")}</strong>` : ""}<div class="io-text">${expected.join("\n")}</div></div>` : ""
+            const expectedBlock = replyExpected || componentExpected ? replyExpected + componentExpected : `<p class="muted">${t("本轮没有填写预期结果")}</p>`
+            const config = rules || materials.length
+              ? `<details class="turn-config"><summary>${t("本轮用例配置")}</summary>${rules}${materials.length ? `<div class="report-standard"><strong>${t("参考材料")}${tip("评分时会参考")}</strong><div class="io-text">${materials.join("\n")}</div></div>` : ""}</details>` : ""
+            const body = `<div class="round-title">${escape(evaluationRoundTitle(index + 1, language))}</div>`
+              + `<div class="turn-block"><strong class="io-label" id="${inputId}">① ${t("发送")}</strong><div class="io-text">${escape(evidence?.input ?? turn.input)}</div>${attachments(turn.attachments, "附件")}</div>`
+              + `<div class="turn-block turn-actual">${artifactToggles}<div class="turn-label-row"><strong class="io-label actual"${replyId}>② ${t("产物的表现")}</strong>${artifactButtons}</div>${toolLine}${shown}${componentTrace}${artifacts}</div>`
+              + `<div class="turn-block"><strong class="io-label">③ ${t("预期结果")}</strong>${expectedBlock}${lossLine}</div>`
+              + config
             return `<div class="case-round" id="turn-${i}-${index}">${body}</div>`
           })
           .join("")}${quality.detail(i)}</div></details>`
@@ -394,5 +544,5 @@ body {padding-bottom:36px}
     )
     .join(
       "",
-    )}</section><section id="appendix"><h2>${t("附录")}</h2><details class="rule-section" id="metrics"><summary>${quality.performanceTitle}</summary>${quality.performance}</details>${placement === "embedded" ? "" : `<details class="rule-section"><summary id="rules">${t("附录 B 评分标准（Foundation M2R1）")}</summary>${quality.rules}</details>`}</section></main><footer class="report-source"><span>${t("本报告由")}</span><strong>灵基Build${typeof run.sourceAppVersion === "string" && run.sourceAppVersion.trim() ? ` V${escape(run.sourceAppVersion.trim().replace(/^[vV]/, ""))}` : ""}</strong><span>${t("生成")}</span></footer><script type="text/javascript">${chartLibrary.source}</script><script type="text/javascript">${reportRuntime}</script></body></html>`
+    )}</section>${placement === "embedded" ? "" : `<section id="appendix"><h2>${t("附录")}</h2><details class="rule-section"><summary id="metrics-title">${t("附录 A 执行性能")}${tip("口径沿用 Foundation，只记录，不参与评分")}</summary>${quality.performance}</details><details class="rule-section"><summary id="rules">${t("附录 B 评分标准")}</summary>${quality.rules}</details></section>`}</main><footer class="report-source"><span>${t("本报告由")}</span><strong>灵基Build${typeof run.sourceAppVersion === "string" && run.sourceAppVersion.trim() ? ` V${escape(run.sourceAppVersion.trim().replace(/^[vV]/, ""))}` : ""}</strong><span>${t("生成")}</span></footer><script type="text/javascript">${chartLibrary.source}</script><script type="text/javascript">${reportRuntime}</script></body></html>`
 }

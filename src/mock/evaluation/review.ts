@@ -9,7 +9,7 @@ const agent = [{ id: 'SCM-001', name: '导出库存明细', level: 'L2', turns: 
 const source = (key: string) => key === diceKey ? dice : key === agentKey ? agent : []
 export function reviewCases(key: string): EvalCase[] {
   return source(key).map(s => ({
-    id: crypto.randomUUID(), businessId: s.id, name: s.name, difficulty: s.level, input: s.turns[0].input, expected: '', source: 'none', outcome: 'passed', checks: [], attachments: [],
+    id: crypto.randomUUID(), businessId: s.id, name: s.name, input: s.turns[0].input, expected: '', source: 'none', outcome: 'passed', checks: [], attachments: [],
     turns: s.turns.map(t => ({ id: crypto.randomUUID(), input: t.input, expected: t.expected, attachments: [], rules: t.rules.map(r => ({id:crypto.randomUUID(),match:r.matchDescription,responses:[r.response]})), checks:[{id:crypto.randomUUID(),kind:'natural',text:t.expected,required:true,files:[]}] })),
   }))
 }

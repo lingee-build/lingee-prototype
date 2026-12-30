@@ -24,7 +24,7 @@ export function DownloadReportDialog({ code, zipUnavailable, onDownload, close }
 export function ContinueUnavailableDialog({ message, onNewRun, close }: { message: string; onNewRun: () => void; close: () => void }) {
   return <Dialog title="无法继续评测" width="min(440px, 100vw - 32px)" fit className="eval-download-dialog" onClose={close}><div className="eval-download-dialog-body">
     <p>{message}</p>
-    <p className="eval-download-hint">报告保持已中止，已有结果保留。一份报告只使用一套模型和连接器，换用其他模型需要运行新的评测。</p>
+    <p className="eval-download-hint">报告保持未完成，已有结果保留。一份报告只使用一套模型和 SaaS 连接器，换用其他模型或连接器需要运行新的评测。</p>
     <div className="eval-paired-actions eval-download-footer">
       <button type="button" className="eval-dialog-cancel" onClick={close}>关闭</button>
       <Button variant="primary" onClick={() => { close(); onNewRun() }}>运行评测</Button>
@@ -35,7 +35,7 @@ export function ContinueUnavailableDialog({ message, onNewRun, close }: { messag
 /** 评分标准：所有报告共用 Foundation M2R1，在报告列表和报告头部集中查看，内容不改。 */
 export function ScoringStandardDialog({ close }: { close: () => void }) {
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>${foundationReportStyle}body{padding:16px}</style></head><body class="embedded report-grade-theme"><main class="main" style="margin:0">${renderFoundationQualityScale("zh-CN")}</main></body></html>`
-  return <Dialog title="评分标准 · Foundation M2R1" width="min(880px, 100vw - 32px)" fit className="eval-download-dialog" onClose={close}><div className="eval-download-dialog-body">
+  return <Dialog title="评分标准：系统默认" width="min(880px, 100vw - 32px)" fit className="eval-download-dialog" onClose={close}><div className="eval-download-dialog-body">
     <p className="eval-download-hint">所有评测报告都按这套标准评分：八个维度、权重、计分标准和等级评定。下载和归档的报告仍附带这份标准。</p>
     <iframe title="评分标准" sandbox="" srcDoc={html} style={{ width: "100%", height: "min(70vh, 640px)", border: "1px solid var(--border-weak-base, #ddd)", borderRadius: 8 }} />
   </div></Dialog>

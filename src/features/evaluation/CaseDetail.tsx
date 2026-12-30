@@ -5,8 +5,9 @@ import { useState } from "react"
 import { BrandButton, Button, Icon, showToast } from "@/ui"
 import { checkKind, checkDescription, checkOperators, checksOf, turnsOf, type EvalCase, type EvalCheck } from "@/services/evaluation"
 import { downloadAttachment } from "@/services/evaluation-attachments"
-import type { EvalAttachment } from "@/services/evaluation"
+import type { EvalAttachment, EvalComponent } from "@/services/evaluation"
 import { TurnCard } from "./TurnCard"
+import { PlaceholderNote } from "./PlaceholderGuide"
 
 
 type ReportCase = ReportHtmlData["cases"][number]
@@ -17,17 +18,21 @@ function reportCheck(criterion: ReportCriterion): EvalCheck {
 }
 
 const names = { natural: "语义判断", keyword: "关键词匹配", regex: "正则匹配", file: "文件存在性" }
-function Standards({ checks }: { checks: EvalCheck[] }) {
-  if (!checks.length) return null
+function Standards({ checks, component }: { checks: EvalCheck[]; component?: EvalComponent }) {
+  if (!checks.length && !component) return null
   const answer = checks.filter(check => checkKind(check) === "natural").map(checkDescription).filter(text => text.trim()).join("\n")
   return <section className="eval-check-editor">
     <h3 className="eval-section-title">预期结果</h3>
-    {answer && <div className="eval-readonly-field">{answer}</div>}
+    {component && <span className="eval-field-label eval-expected-part">产物表现</span>}
+    {answer ? <div className="eval-readonly-field">{answer}</div> : component && <p className="eval-muted">未填写</p>}
     {checks.filter(check => checkKind(check) !== "natural").map(check => {
       const kind = checkKind(check)
       const method = checkOperators[check.operator || (kind === "file" ? "exists" : kind === "regex" ? "regex" : "all")]
       return <p key={check.id} className="eval-muted">{names[kind]} · {method} {check.text}</p>
     })}
+    {component && <div className="eval-component-view"><span className="eval-field-label eval-expected-part">业务组件交互</span>
+      <dl className="eval-component-fields"><dt>组件</dt><dd>{component.name}</dd><dt>模拟用户操作</dt><dd>{component.actions.map(action => <div key={action}>{action}</div>)}</dd><dt>验收条件</dt><dd>{component.checks.map(check => <div key={check}>{check}</div>)}</dd></dl>
+    </div>}
   </section>
 }
 function Attachments({ files, label }: { files: EvalAttachment[]; label: string }) {
@@ -62,10 +67,10 @@ export function CaseDetail({ value, history, embedded = false, edit, editLabel =
         id: `${turn.id}-${index}`, match: rule.question, responses: rule.answers,
       })) ?? turn.rules
       return <TurnCard key={turn.id} turnId={turn.id} number={i + 1} input={input} meta="" status={null} open={!collapsed.includes(turn.id)} toggle={() => setCollapsed(ids => ids.includes(turn.id) ? ids.filter(id => id !== turn.id) : [...ids, turn.id])}>
-      <section className="eval-input-group"><h3 className="eval-section-title">{unsent ? "模板" : history ? "实际发送的问题" : "用户输入"}</h3>{unsent && <p className="eval-muted">本轮未发送 · {reason}</p>}<div className="eval-readonly-field">{input}</div></section>
+      <section className="eval-input-group"><h3 className="eval-section-title">{unsent ? "模板" : history ? "实际发送的问题" : "用户输入"}</h3>{unsent && <p className="eval-muted">本轮未发送 · {reason}</p>}<div className="eval-readonly-field">{input}</div>{(!history || unsent) && <PlaceholderNote text={[turn.input, ...checks.map(check => check.text)].join("\n")} earlier={rounds.slice(0, i).map(round => [round.input, ...checksOf(round).map(check => check.text)].join("\n"))} expected={[...checks.map(check => check.text), ...(turn.component ? [...turn.component.actions, ...turn.component.checks] : [])].join("\n")} />}</section>
       <Attachments files={turn.attachments} label="本轮附件" />
       {!!rules.length && <section className="eval-clarification-section"><h3 className="eval-section-title">追问自动回复 <span className="eval-section-count">（{rules.length}）</span></h3><ClarificationReplies rules={rules} readOnlyField /></section>}
-      <Standards checks={checks} />
+      <Standards checks={checks} component={turn.component} />
       {!history && turn.sourceFields?.["运行参数示例"] && <details className="eval-input-group">
         <summary className="eval-section-title">运行参数示例</summary>
         <pre className="eval-readonly-field">{turn.sourceFields["运行参数示例"]}</pre>

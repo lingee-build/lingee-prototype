@@ -194,6 +194,12 @@ document.addEventListener("click", event => {
   else scheduleTocPosition();
 });
 document.addEventListener("click", event => {
+  const caseEntry = event.target.closest("[data-eval-case]");
+  if (caseEntry) {
+    event.preventDefault();
+    if (window.parent !== window) window.parent.postMessage({type:"evaluation-case-open", index: Number(caseEntry.dataset.evalCase)},"*");
+    return;
+  }
   const entry = event.target.closest("[data-eval-session]");
   if (!entry) return;
   // 入口位于用例卡 summary 内，必须阻止默认行为，否则回看会顺带折叠该用例。
@@ -376,4 +382,4 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderChar
 renderCharts();
 scheduleTocPosition();`
 
-export const runtimeIntegrity = "sha256-JZHIyPYl75j/2bLSo/cSpO+QdenyAEb+T1ACxL+c174="
+export const runtimeIntegrity = "sha256-x3ZqKzLk8IVx2KGmfBx5f7UbZD+TcD68foVCthVgKd0="

@@ -33,6 +33,8 @@ export type Content = {
     attachments: string[]
     clarifications: { question: string; answers: (string | string[])[] }[]
     criteria: Criterion[]
+    /** 业务组件交互：组件名、模拟用户操作、验收条件。 */
+    component?: { name: string; actions: string[]; checks: string[] }
   }[]
 }
 
@@ -88,6 +90,8 @@ export type EvaluationReportData = {
       complete: boolean
       endReason?: string
       error?: string
+      /** 业务组件轨迹：每一步的期望、实际和结论。 */
+      componentTrace?: { step: string; expected: string; actual: string; ok: boolean | null }[]
       environmentDigest?: string
       deliveredAttachments?: { id: string; digest: string; scope: "session" | "turn" }[]
       artifacts?: { id?: string; path: string; text?: string; reason?: string }[]

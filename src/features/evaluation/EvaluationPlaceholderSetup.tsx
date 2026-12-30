@@ -1,6 +1,8 @@
+import { useState } from "react"
+import { PlaceholderGuideLink } from "./PlaceholderGuide"
 import { EvaluationJsonEditor } from "./EvaluationJsonEditor"
-import { useRef, useState } from "react"
-import { Icon } from "@/ui"
+import { Button, Icon } from "@/ui"
+import { InfoTip } from "./InfoTip"
 import { checksOf, turnsOf, type EvalCase } from "@/services/evaluation"
 import { previewEvaluationCase, usesEvaluationPlaceholders, type EvaluationParameters } from "@/services/evaluation-placeholders"
 import { customPlaceholderReferences, parsePlaceholderData } from "@/vendor/build-evaluation/placeholders"
@@ -39,102 +41,109 @@ const writeField = (data: Record<string, unknown>, field: string, text: string) 
   node[path.at(-1)!] = text
   return next
 }
-import { EvaluationPlaceholderHelp } from "./EvaluationPlaceholderHelp"
-
 export function useEvaluationPlaceholderSetup(cases: EvalCase[], sourceData?: EvaluationParameters["data"]) {
-  const [text, setText] = useState(() => sourceData ? JSON.stringify(sourceData, null, 2) : "")
+  const [data, setData] = useState<EvaluationParameters["data"]>(() => sourceData ? structuredClone(sourceData) : {})
+  // JSON 填写：和逐项填写共用同一份数据；JSON 无效时不能开始评测，也不能切回逐项填写。
+  const [mode, setMode] = useState<"form" | "json">("form")
+  const [text, setTextState] = useState("")
+  const [jsonInvalid, setJsonInvalid] = useState(false)
+  const setText = (value: string) => {
+    setTextState(value)
+    try { setData(parsePlaceholderData(value)); setJsonInvalid(false) } catch { setJsonInvalid(true) }
+  }
   const affected = cases.filter(usesEvaluationPlaceholders)
-  let data: EvaluationParameters["data"] | undefined
-  try { data = parsePlaceholderData(text) } catch { /* 编辑时允许暂时无效的 JSON */ }
-  const previews = data ? affected.map(item => ({ item, ...previewEvaluationCase(item, data) })) : []
+  const previews = affected.map(item => ({ item, ...previewEvaluationCase(item, data) }))
   const errors = [...new Set(previews.flatMap(item => item.turns.flatMap(turn => [...turn.errors, ...turn.expectedErrors])))]
-  const missing = errors.flatMap(error => error.match(/^\{\{diyJson\.?(.*?)\}\}：字段不存在$/)?.[1] || [])
-  const otherErrors = errors.filter(error => !/^\{\{diyJson\.?(.*?)\}\}：字段不存在$/.test(error))
+  const missingPattern = /^\{\{diyJson\.?(.*?)\}\}：字段不存在$/
+  // 预期结果里只能用运行参数：日期、随机数、会话变量要到发送前才有值，开始评测前无法确定预期结果。
+  const expectedOnlyPattern = /^(\{\{.+?\}\})：预期答案仅支持静态 diyJson$/
+  const expectedOnly = previews.flatMap(({ item, turns }) => turns.flatMap((turn, index) => {
+    const tokens = [...new Set(turn.expectedErrors.flatMap(error => error.match(expectedOnlyPattern)?.[1] ?? []))]
+    return tokens.length ? [`用例「${item.name || item.code}」第 ${index + 1} 轮的预期结果用了 ${tokens.join("、")}。预期结果里只能用运行参数，日期、随机数和会话变量请改为文字描述，例如"与第 1 轮的单号一致"。`] : []
+  }))
+  const missing = errors.flatMap(error => error.match(missingPattern)?.[1] || [])
+  const otherErrors = [...expectedOnly, ...errors.filter(error => !missingPattern.test(error) && !expectedOnlyPattern.test(error))]
   const fields = [...new Map(affected.flatMap(item => turnsOf(item).flatMap(turn =>
     [turn.input, ...checksOf(turn).map(check => check.text), ...Object.values(turn.sourceFields ?? {})].flatMap(value => customPlaceholderReferences(value))
       .map(ref => [ref.field, item.id] as const)))).keys()]
   const usage = (field: string) => affected.filter(item => turnsOf(item).some(turn => [turn.input, ...checksOf(turn).map(check => check.text), ...Object.values(turn.sourceFields ?? {})].some(value => customPlaceholderReferences(value).some(ref => ref.field === field)))).length
+  const emptyFields = fields.filter(field => !readField(data, field).trim())
   const variableWarnings = sessionVariableWarnings(cases)
   return {
-    affected, text, setText, previews, data, missing, otherErrors, fields, usage, variableWarnings,
-    setField: (field: string, value: string) => setText(JSON.stringify(writeField(data ?? {}, field, value), null, 2)),
-    valid: !!data && !errors.length,
-    parameters: data && (affected.length || text.trim()) ? { data } : undefined,
+    affected, previews, data, missing, otherErrors, fields, usage, emptyFields, variableWarnings,
+    mode, text, setText, jsonInvalid, expectedOnlyPattern,
+    toJson: () => { setTextState(JSON.stringify(data, null, 2)); setJsonInvalid(false); setMode("json") },
+    toForm: () => { if (!jsonInvalid) setMode("form") },
+    format: () => { if (!jsonInvalid) setTextState(JSON.stringify(data, null, 2)) },
+    setField: (field: string, value: string) => setData(current => writeField(current, field, value)),
+    valid: !jsonInvalid && !errors.length && !emptyFields.length,
+    parameters: affected.length || Object.keys(data).length ? { data } : undefined,
   }
 }
 
-export function EvaluationPlaceholderSetup({ setup, attempted, fullscreen, onFullscreen }: { setup: ReturnType<typeof useEvaluationPlaceholderSetup>; attempted: boolean; fullscreen: boolean; onFullscreen: () => void }) {
-  const help = useRef<HTMLDialogElement>(null)
-  const invalid = !setup.data || (attempted && !setup.valid)
-  if (!setup.affected.length && !setup.variableWarnings.length && !setup.text.trim()) return null
-  return <details className="eval-placeholder-card" open={!!setup.affected.length || !!setup.variableWarnings.length}>
-    <summary><strong id="evaluation-placeholder-label">运行参数</strong><Icon name="chevron-down" size="small" /></summary>
+/** 运行参数：逐项填写用例里引用的参数。重跑时沿用来源报告的值，只读展示。 */
+export function EvaluationPlaceholderSetup({ setup, attempted, locked }: { setup: ReturnType<typeof useEvaluationPlaceholderSetup>; attempted: boolean; locked?: boolean }) {
+  if (!setup.affected.length && !setup.variableWarnings.length) return null
+  const sendHint = locked ? "这一轮的用户输入缺少运行参数，无法发送。" : "这一轮的用户输入缺少运行参数，无法发送。请在上方补充。"
+  const expectedHint = locked ? "这一轮的预期结果缺少运行参数，无法评分。" : "这一轮的预期结果缺少运行参数，无法评分。请在上方补充。"
+  const expectedOnlyHint = "这一轮的预期结果里只能用运行参数，请修改用例。"
+  const json = setup.mode === "json" && !locked
+  return <section className="eval-placeholder-card" aria-labelledby="evaluation-placeholder-label">
+    <h3 id="evaluation-placeholder-label" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: 44, margin: 0, fontSize: "inherit" }}><span className="eval-placeholder-title">运行参数{!locked && !!setup.fields.length && (json
+      ? <Button size="small" className="eval-json-toggle" disabled={setup.jsonInvalid} title={setup.jsonInvalid ? "JSON 有误，修正后才能切回" : undefined} onClick={setup.toForm}>逐项填写</Button>
+      : <Button size="small" icon="code-lines" className="eval-json-toggle" onClick={setup.toJson}>以 JSON 格式填写</Button>)}</span><PlaceholderGuideLink section="运行参数" icon /></h3>
     <div className="eval-placeholder-setup">
-      <div className="eval-json-surface" data-fullscreen={fullscreen ? "" : undefined}>
-        <div className="eval-placeholder-toolbar">
-          {fullscreen && <strong>运行参数 · JSON</strong>}
-          <div className="eval-placeholder-actions">
-            <button type="button" disabled={!setup.text.trim() || !setup.data} onClick={() => setup.setText(JSON.stringify(setup.data, null, 2))}><Icon name="code-lines" size="small" />格式化</button>
-            <button type="button" aria-label={fullscreen ? "退出全屏" : "全屏"} onClick={onFullscreen}>
-              <Icon name={fullscreen ? "fullscreen-exit" : "fullscreen-enter"} className="eval-fullscreen-icon" size="small" />{fullscreen ? "退出全屏" : "全屏"}
-            </button>
-          </div>
+      {!!setup.variableWarnings.length && <div className="eval-notice eval-variable-warnings" role="status">{setup.variableWarnings.map(warning => <p key={warning}>{warning}</p>)}<p className="eval-muted">这只是提示，仍然可以开始评测。</p></div>}
+      {json && <div className="eval-json-pane">
+        <div className="eval-json-toolbar"><span className="eval-muted">全部运行参数，按 JSON 填写</span><button type="button" className="eval-link-button" disabled={setup.jsonInvalid} onClick={setup.format}>格式化</button></div>
+        <div className="eval-json-editor" data-invalid={setup.jsonInvalid || (attempted && !!setup.emptyFields.length)}>
+          <EvaluationJsonEditor value={setup.text} invalid={setup.jsonInvalid} onChange={setup.setText} />
         </div>
-        <div className="eval-placeholder-guide"><Icon name="info" size="small" /><p><span id="evaluation-placeholder-hint">逐项填写用例里引用的运行参数，例如单号、商品名。日期、随机数等会在发送前自动生成。</span>{" "}
-          <button type="button" className="eval-placeholder-syntax-link" onClick={() => help.current?.showModal()}>参数写法</button></p></div>
-        {!!setup.variableWarnings.length && <div className="eval-notice eval-variable-warnings" role="status">{setup.variableWarnings.map(warning => <p key={warning}>{warning}</p>)}<p className="eval-muted">这只是提示，仍然可以开始评测。</p></div>}
-        {!!setup.fields.length && <div className="eval-parameter-form" role="group" aria-label="运行参数">
-          {setup.fields.map(field => {
-            const value = readField(setup.data, field)
-            return <label key={field} className="eval-parameter-row" data-missing={!value || undefined}>
-              <span className="eval-parameter-name">{field}<small className="eval-muted">{setup.usage(field)} 条用例引用</small></span>
-              <input className="eval-parameter-input" value={value} disabled={!setup.data} placeholder="请填写" onChange={event => setup.setField(field, event.target.value)} />
-              {attempted && !value && <small className="eval-field-error">请填写这个参数</small>}
-            </label>
-          })}
-        </div>}
-        <details className="eval-json-advanced" open={!setup.data || undefined}>
-        <summary className="eval-muted">高级：用 JSON 编辑全部参数</summary>
-        <div className="eval-json-pane">
-          <div className="eval-json-editor" data-invalid={invalid}>
-            <EvaluationJsonEditor value={setup.text} invalid={invalid} onChange={setup.setText} />
-          </div>
-          {!setup.data && <p className="eval-field-error" role="alert">请输入有效的 JSON 对象。</p>}
-          <div className="eval-placeholder-diagnostics" id="evaluation-placeholder-diagnostics" role="status">
-            {!!setup.missing.length && <span className="sr-only">缺少 {setup.missing.length} 个运行参数</span>}
-            {setup.otherErrors.map(error => <p key={error} className="eval-field-error">{error}</p>)}
-          </div>
-
-        </div>
-        </details>
-        <EvaluationPlaceholderHelp drawer={help} />
-        {!!setup.previews.length && <details className="eval-placeholder-preview">
-          <summary className="eval-preview-heading"><Icon name="chevron-down" size="small" />预览发送内容</summary>
-          {setup.previews.map(({ item, turns }) =>
-            <details key={item.id} open>
-              <summary>
-                <Icon name="chevron-down" size="small" />
-                <span className="eval-preview-name" title={item.name}>{item.name || "预览发送内容"}</span>
-                <span className="eval-preview-code">{item.businessId || item.code}</span>
-              </summary>
-              {turns.map((turn, index) => {
-                const fields = Object.entries(turn.sourceFields ?? {}).filter(([key]) => /^(session|turn):/.test(key))
-                return <section key={index} className="eval-placeholder-round">
-                  <strong>第 {index + 1} 轮</strong>
-                  <div><b>用户输入</b><p>{turn.value}</p></div>
-                  {!!turn.errors.length && <p className="eval-field-error">这一轮的用户输入缺少运行参数，无法发送。请在上方补充。</p>}
-                  <PreviewAnswer criteria={turn.expected} />
-                  {!!fields.length && <div><b>预期材料</b>{fields.map(([key, value]) => <p key={key}>{key} · {value}</p>)}</div>}
-                  {!!turn.expectedErrors.length && <p className="eval-field-error">这一轮的预期结果缺少运行参数，无法评分。请在上方补充。</p>}
-                  {!!turn.dynamic.length && <p className="eval-muted">发送前生成 · {[...new Set(turn.dynamic)].join("、")}</p>}
-                </section>
-              })}
-            </details>
-          )}
-        </details>}
-      </div>
+        {setup.jsonInvalid && <p className="eval-field-error" role="alert">请输入有效的 JSON 对象。</p>}
+        {!setup.jsonInvalid && !!setup.emptyFields.length && <p className={attempted ? "eval-field-error" : "eval-muted"}>还没填写：{setup.emptyFields.join("、")}</p>}
+      </div>}
+      {!json && !!setup.fields.length && <div className="eval-parameter-form" role="group" aria-labelledby="evaluation-placeholder-label">
+        {setup.fields.map(field => {
+          const value = readField(setup.data, field)
+          const empty = !value.trim()
+          return <label key={field} className="eval-parameter-row" data-missing={!locked && empty || undefined}>
+            <span className="eval-parameter-name">{field}<small className="eval-muted">{setup.usage(field)} 条用例引用</small></span>
+            <input className="eval-parameter-input" data-parameter-field={field} value={value} readOnly={locked}
+              placeholder={locked ? undefined : "请填写"} aria-invalid={!locked && attempted && empty || undefined}
+              onChange={event => setup.setField(field, event.target.value)} />
+            {!locked && attempted && empty && <small className="eval-field-error">请填写这个参数</small>}
+          </label>
+        })}
+      </div>}
+      {!locked && !!setup.otherErrors.length && <div className="eval-placeholder-diagnostics" id="evaluation-placeholder-diagnostics" role="status">
+        {setup.otherErrors.map(error => <p key={error} className="eval-field-error">{error}</p>)}
+      </div>}
+      {!!setup.previews.length && <details className="eval-placeholder-preview">
+        <summary className="eval-preview-heading"><Icon name="chevron-down" size="small" />预览发送内容</summary>
+        {setup.previews.map(({ item, turns }) =>
+          <details key={item.id} open>
+            <summary>
+              <Icon name="chevron-down" size="small" />
+              <span className="eval-preview-name" title={item.name}>{item.name || "预览发送内容"}</span>
+              <span className="eval-preview-code">{item.businessId || item.code}</span>
+            </summary>
+            {turns.map((turn, index) => {
+              const fields = Object.entries(turn.sourceFields ?? {}).filter(([key]) => /^(session|turn):/.test(key))
+              return <section key={index} className="eval-placeholder-round">
+                <strong>第 {index + 1} 轮</strong>
+                <div><b>用户输入</b><p>{turn.value}</p></div>
+                {!!turn.errors.length && <p className="eval-field-error">{sendHint}</p>}
+                <PreviewAnswer criteria={turn.expected} />
+                {!!fields.length && <div><b>预期材料</b>{fields.map(([key, value]) => <p key={key}>{key} · {value}</p>)}</div>}
+                {!!turn.expectedErrors.length && <p className="eval-field-error">{turn.expectedErrors.some(error => setup.expectedOnlyPattern.test(error)) ? expectedOnlyHint : expectedHint}</p>}
+                {!!turn.dynamic.length && <p className="eval-muted">发送前生成 · {[...new Set(turn.dynamic)].join("、")}</p>}
+              </section>
+            })}
+          </details>
+        )}
+      </details>}
     </div>
-  </details>
+  </section>
 }
 
 function PreviewAnswer({ criteria }: { criteria: { description?: string }[] }) {

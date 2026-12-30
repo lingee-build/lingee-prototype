@@ -1,5 +1,5 @@
 import { qualityOf, qualitySummary } from "@/services/evaluation-quality"
-import { finishedCaseCount, isActiveRun, verdictLabel, unsuccessfulRunResults, runPhase, runPhaseLabels, runSubState, conclusionCounts, abortReason, type EvalRun } from '@/services/evaluation'
+import { unsuccessfulRunResults, runPhase, runPhaseLabels, runSubState, conclusionCounts, abortReason, type EvalRun } from '@/services/evaluation'
 
 export function evaluationIntent(raw: string) {
   const text = raw.replace(/^\/(?:evaluation-builder|evaluation-assistant|evaluation-case-designer)\s*/, "").trim()
@@ -27,18 +27,19 @@ export function reportConversationText(run?: EvalRun) {
   const qs=qualitySummary(run.results)
   const counts = `通过 ${c.pass} 条，未通过 ${c.fail} 条，执行失败 ${c.error} 条，未执行 ${c.skipped} 条`
   const finding=run.results.find(r=>qualityOf(r).issue)
-  return `${scope}${phase === 'aborted' ? abortReason(run).message : ''}${counts}。平均分 ${qs.mean ?? "—"}，基于 ${qs.count}/${run.results.length} 条有评分的用例。${finding ? (finding.code || finding.name)+"："+qualityOf(finding).issue : ""}\n\n本地原型按已记录结果展示摘要，详细结论与证据请查看右侧报告。可以继续说“修复这次评测的问题”或“重跑未通过或未评分用例”。`
+  // 建议与界面一致：未完成先继续评测；异常先重新确认，不建议重跑；已完成有未通过时可修复或重跑。
+  const next = phase === 'abnormal' ? '请先在右侧报告顶部点「重新确认」，确认用例已停止后报告转为未完成，再继续评测。'
+    : phase === 'aborted' ? '没有结论的用例可以在右侧报告顶部点「继续评测」处理；也可以说“修复这次评测的问题”。'
+    : c.fail ? '可以继续说“修复这次评测的问题”或“重跑未通过的用例”。' : ''
+  return `${scope}${abortReason(run).message}${counts}。平均分 ${qs.mean ?? "—"}，基于 ${qs.count}/${run.results.length} 条计入平均分的用例。${finding ? (finding.code || finding.name)+"："+qualityOf(finding).issue : ""}\n\n本地原型按已记录结果展示摘要，详细结论与证据请查看右侧报告。${next}`
 }
 
 export function reportRerunPrompt(run: EvalRun, unsuccessful: boolean) {
   const results = unsuccessful ? unsuccessfulRunResults(run) : run.results
-  const q=qualitySummary(results)
-  const counts = unsuccessful ? `（共 ${results.length} 条没有通过）` : ''
-  return `请重跑「${run.name}」评测报告 ${run.code || run.id} 中的${unsuccessful ? '未通过和执行失败的用例' : '本次全部用例'}，共 ${results.length} 条${counts}。使用该报告保存的用例和最新已保存的对象内容，生成新的评测报告。`
+  return `请重跑「${run.name}」评测报告 ${run.code || run.id} 中的${unsuccessful ? '未通过、执行失败和未执行的用例' : '本次全部用例'}，共 ${results.length} 条。使用该报告保存的用例和最新的产物，生成新的评测报告。`
 }
+/** 重跑范围与界面一致：未通过、执行失败、未执行（unsuccessfulRunResults），不按分数挑选。 */
 export function reportRerunIds(run: EvalRun, text: string) {
-  const failed = /未通过|不通过|失败/.test(text)
-  const unknown = /无法判定|未评分/.test(text)
-  if (!failed && !unknown) return undefined
-  return run.results.filter(c => (failed && qualityOf(c).total != null && qualityOf(c).state !== '质量通过') || (unknown && qualityOf(c).total == null)).map(c => c.id)
+  if (!/未通过|不通过|失败|未执行|无法判定|未评分/.test(text)) return undefined
+  return unsuccessfulRunResults(run).map(c => c.id)
 }

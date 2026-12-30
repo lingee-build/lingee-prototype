@@ -4,7 +4,7 @@ import type { Quality } from "./quality-report"
 export const passLine = 60
 export type CaseOutcome = "pass" | "fail" | "blocked" | "unscored"
 
-/** 用例级结论只由八维评分决定；环境阻塞已被强制归零，仍单列展示以免与能力缺陷混同。 */
+/** 用例级结论只由八维评分决定；环境问题已被强制归零，仍单列展示以免与能力缺陷混同。 */
 export function caseOutcome(quality?: Quality) {
   if (quality?.status !== "complete") return "unscored" as const
   if (quality.blocked) return "blocked" as const
@@ -24,7 +24,7 @@ export function outcomeCounts(cases: { quality?: Quality }[]) {
   return counts
 }
 
-/** 环境阻塞用例按 0 分照常计入分母，与评测 skill 的通过率口径一致。 */
+/** 环境问题用例按 0 分照常计入分母，与评测 skill 的通过率口径一致。 */
 export function passRate(cases: { quality?: Quality }[]) {
   const counts = outcomeCounts(cases)
   const scored = counts.pass + counts.fail + counts.blocked

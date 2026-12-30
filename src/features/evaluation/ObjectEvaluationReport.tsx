@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router"
-import { loadSalesEvaluationDemo, useEvaluation, runPhase, runPhaseLabels, conclusionCounts, continueRun } from "@/services/evaluation"
-import { resolveRerunModels } from "@/services/evaluation-models"
-import { useSync } from "@/stores/sync"
-import { averageQuality } from "@/vendor/build-evaluation/outcome"
+import { loadSalesEvaluationDemo, useEvaluation, runPhase, runPhaseLabels, runSubState, conclusionCounts, recheckRun } from "@/services/evaluation"
+import { qualitySummary } from "@/services/evaluation-quality"
 import { Button } from "@/ui"
 import { buildReportData } from "./report-document"
 import "./evaluation.css"
@@ -27,28 +25,36 @@ export function ObjectEvaluationReport({ objectId, open }: { objectId: string; o
   const report = run && buildReportData(run)
   const counts = run ? conclusionCounts(run) : undefined
   const reportUrl = run ? `${base}?tab=reports&run=${encodeURIComponent(run.id)}&view=report` : base
-  /** 已中止时在概览里直接继续；模型不可用时打开报告，由报告页给出提示。 */
-  function resume() {
+  const [notice, setNotice] = useState("")
+  const phase = run ? runPhase(run) : undefined
+  const subState = run ? runSubState(run) : ""
+  const summary = run ? qualitySummary(run.results) : undefined
+  const status = phase ? runPhaseLabels[phase] : "已结束"
+  /** 异常：重新确认用例是否已停止，确认后转为未完成。 */
+  function recheck() {
     if (!run) return
-    if (resolveRerunModels(run.models, useSync.getState().models)) continueRun(objectId, run.id)
-    ;(open || navigate)(reportUrl)
+    const error = recheckRun(objectId, run.id)
+    setNotice(error ?? "已确认用例已停止。")
   }
-  const status = run ? runPhaseLabels[runPhase(run)] : "已结束"
   return <section className="eval-overview" aria-label="评测" aria-busy={loading}>
     <div className="eval-overview-summary">
       <div className="eval-overview-heading">
         <h3>最近一次评测</h3>
         {run && <span className="eval-status" data-status={report?.state}>{status}</span>}
+        {(phase === "aborted" || phase === "abnormal") && subState && <span className="eval-muted eval-report-substate">{subState}</span>}
         <span className="eval-overview-case-count">用例数 <strong>{loading ? "—" : count}</strong></span>
       </div>
       <div className="eval-overview-meta">{run ? run.code : loading ? "—" : "暂无评测报告"}</div>
       {report && <dl className="eval-overview-metrics">
-        <div><dt>平均分</dt><dd>{averageQuality(report.cases).score ?? "—"}</dd></div>
+        <div><dt>平均分</dt><dd>{summary?.mean ?? "—"}</dd></div>
         <div><dt>通过</dt><dd>{counts ? `${counts.pass}/${run!.results.length}` : "—"}</dd></div>
       </dl>}
+      {notice && <p className="eval-muted" role="status">{notice}</p>}
     </div>
     <div className="eval-overview-actions">
-      {run && runPhase(run) === "aborted" && <Button variant="secondary" size="large" onClick={resume}>继续评测</Button>}
+      {/* 继续评测在报告页确认：报告页负责确认弹窗、模型和名额检查。 */}
+      {phase === "aborted" && <Button variant="secondary" size="large" onClick={() => (open || navigate)(reportUrl)}>继续评测</Button>}
+      {phase === "abnormal" && <Button variant="secondary" size="large" onClick={recheck}>重新确认</Button>}
       {run && <Button variant="text" size="large" onClick={() => (open || navigate)(reportUrl)}>查看报告</Button>}
       <Button variant="primary" size="large" onClick={() => (open || navigate)(base)}>进入评测</Button>
     </div>
