@@ -691,7 +691,7 @@ export const evaluation = {
   "evaluation.prototype61": "运行信息",
   "evaluation.prototype62": "运行状态",
   "evaluation.runSetup.multiSelect": "多选",
-  "evaluation.runSetup.testedArtifact": "被测产物",
+  "evaluation.runSetup.testedArtifact": "被测物",
   "evaluation.runSetup.caseCount": "执行用例数",
   "evaluation.runSetup.currentScoringCriteria": "评分使用当前已保存的用例标准。",
   "evaluation.runSetup.selectedCaseCodes": "已选用例 {{codes}}",

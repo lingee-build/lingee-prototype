@@ -103,10 +103,10 @@ export function RunEvaluationDialog({ objectId, qualityOnly, cases, sourceRun, n
         <form className="eval-run-setup" onSubmit={start} aria-busy={starting}>
           <div className="eval-run-scroll">
           <dl className="eval-run-context">
-            <div><dt>被测产物</dt><dd>{name}</dd></div>
+            <div><dt>被测物</dt><dd>{name}</dd></div>
             <div><dt>执行用例数</dt><dd>{!sourceRun && count === totalCaseCount ? "全量用例" : `${qualityOnly ? "待补评用例" : scope} · ${count} 条用例`}</dd></div>
           </dl>
-          {(qualityOnly || rerun) && <p className="eval-run-note">{qualityOnly ? "沿用原业务证据，只为缺少有效分数的用例补评。" : <>重跑沿用来源报告的用例、运行参数、模型、评分标准和 SaaS 连接器，只换成最新的产物，不能修改。改了用例或要换设置，请用「运行评测」。</>}</p>}
+          {(qualityOnly || rerun) && <p className="eval-run-note">{qualityOnly ? "沿用原业务证据，只为缺少有效分数的用例补评。" : <>重跑沿用来源报告的用例、运行参数、模型、评分标准和 SaaS 连接器，只换成最新的被测物，不能修改。改了用例或要换设置，请用「运行评测」。</>}</p>}
           {!!missingCount && <p className="eval-run-note" role="status">{t("proto.eval.models.deletedCases", { count: missingCount })}</p>}
           <div className="eval-run-settings">
           {rerun ? (["execution", "judging"] as const).map(role => <div className="eval-model-field" key={role}>
@@ -119,7 +119,7 @@ export function RunEvaluationDialog({ objectId, qualityOnly, cases, sourceRun, n
             defaultId={defaults[role]} defaultLabel={t(`proto.eval.models.${role}Default`)}
             error={modelError(selection[role])}
             onChange={id => { modelSelectionEdited.current=true; setSelection(current => ({ ...current, [role]: id })); setError("") }} />)}
-          <div className="eval-model-field eval-concurrency-field"><label htmlFor="eval-concurrency">并发数<InfoTip label="并发数说明" text="同时执行的用例条数，最多 5 条。调大能更快跑完，但被测产物和业务服务的压力也更大。" /></label><div className="eval-concurrency-stepper"><button type="button" aria-label="减少并发数" disabled={starting||concurrency<=1} onClick={()=>setConcurrency(n=>n-1)}>−</button><input id="eval-concurrency" aria-label="并发数" inputMode="numeric" value={concurrency} disabled={starting} onChange={e=>setConcurrency(Math.max(1,Math.min(5,Math.trunc(Number(e.target.value))||1)))}/><button type="button" aria-label="增加并发数" disabled={starting||concurrency>=5} onClick={()=>setConcurrency(n=>n+1)}>+</button></div></div>
+          <div className="eval-model-field eval-concurrency-field"><label htmlFor="eval-concurrency">并发数<InfoTip label="并发数说明" text="同时执行的用例条数，最多 5 条。调大能更快跑完，但被测物和业务服务的压力也更大。" /></label><div className="eval-concurrency-stepper"><button type="button" aria-label="减少并发数" disabled={starting||concurrency<=1} onClick={()=>setConcurrency(n=>n-1)}>−</button><input id="eval-concurrency" aria-label="并发数" inputMode="numeric" value={concurrency} disabled={starting} onChange={e=>setConcurrency(Math.max(1,Math.min(5,Math.trunc(Number(e.target.value))||1)))}/><button type="button" aria-label="增加并发数" disabled={starting||concurrency>=5} onClick={()=>setConcurrency(n=>n+1)}>+</button></div></div>
 
           </div>
           {(additional.length > 0 || !rerun && selection.judging === selection.execution) && <div className="eval-run-model-notice"><Icon name="info-fill" size="small" /><div>{additional.length > 0 && <p>将生成 {additional.length + 1} 份报告。<InfoTip label="多模型说明" text={`已选 ${additional.length + 1} 个执行模型，每个模型各运行一次，共享本次评测的并发上限。`} /></p>}{!rerun && selection.judging === selection.execution && <p id="evaluation-model-judge-hint">执行与评分使用同一模型，可能有相似的判断偏差。建议换用其他模型评分。</p>}</div></div>}
@@ -142,7 +142,7 @@ export function RunEvaluationDialog({ objectId, qualityOnly, cases, sourceRun, n
               </DropdownMenu.Content></DropdownMenu.Portal>
             </DropdownMenu>}
             <p id="evaluation-mcp-source-hint" role="status" className={attempted && sources.length > 1 && !mcpSource ? "eval-field-error" : "eval-muted"}>
-              {!sources.length ? "当前沙箱没有适用于此产物的 SaaS 连接器。" : attempted && !mcpSource ? "请选择 SaaS 连接器" : ""}
+              {!sources.length ? "当前沙箱没有适用于此被测物的 SaaS 连接器。" : attempted && !mcpSource ? "请选择 SaaS 连接器" : ""}
             </p>
           </div>}
           {!qualityOnly && <EvaluationPlaceholderSetup locked={rerun} setup={placeholders} attempted={attempted} />}

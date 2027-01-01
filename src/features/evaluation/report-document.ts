@@ -1,4 +1,4 @@
-import { type EvalRun, type EvalCheck, type EvalResult, type EvalTurnResult, checksOf, turnsOf, isActiveRun, resultIssueSummary, executionIssues, caseConclusion, conclusionScopes, runPhase, abortReason, runPhaseLabels, runSubState, useEvaluation, zeroScoredFailure } from '@/services/evaluation'
+import { badgeSubState, type EvalRun, type EvalCheck, type EvalResult, type EvalTurnResult, checksOf, turnsOf, isActiveRun, resultIssueSummary, executionIssues, caseConclusion, conclusionScopeDetails, runPhase, abortReason, runPhaseLabels, runSubState, useEvaluation, zeroScoredFailure } from '@/services/evaluation'
 import { qualityOf } from '@/services/evaluation-quality'
 import { runPoints, casePoints, pointsComplete } from '@/services/evaluation-points'
 import { evaluationModelText } from '@/services/evaluation-models'
@@ -54,7 +54,7 @@ function caseQuality(r: EvalResult): Quality | undefined {
         const deducted = !blocked && q.scores![j] < max
         const problem = q.issue || '本维度未达满分'
         return {id, score:q.scores![j], reason:blocked ? '环境问题' : deducted ? problem : '本维度未扣分',
-          deductions:deducted && !r.reviewTrace?.noDeductions ? [{points:max-q.scores![j], problem, cause:'原型模拟评分，依据本次执行记录。', suggestion:'对照预期结果修改产物。', severity:'low', evidenceRefs:[]}] : []}
+          deductions:deducted && !r.reviewTrace?.noDeductions ? [{points:max-q.scores![j], problem, cause:'原型模拟评分，依据本次执行记录。', suggestion:'对照预期结果修改被测物。', severity:'low', evidenceRefs:[]}] : []}
       }),
     }
   }
@@ -69,16 +69,16 @@ function caseQuality(r: EvalResult): Quality | undefined {
 }
 
 // 报告头部的状态：状态 + 子状态（正在停止只显示在按钮上）。
-const reportSubState = (run: EvalRun) => run.status !== "stopping" ? runSubState(run) || undefined : undefined
+const reportSubState = (run: EvalRun) => badgeSubState(run) || undefined
 export function buildReportData(run: EvalRun): ReportHtmlData {
-  if (run.buildReport) return { ...run.buildReport, phaseLabel:runPhaseLabels[runPhase(run)], subStateLabel:reportSubState(run), caseSetLabel:`${run.results.length} 条`, conclusionScopes, rerunOf:run.sourceRunId?objectRuns(run)?.find(item=>item.id===run.sourceRunId)?.code:undefined }
+  if (run.buildReport) return { ...run.buildReport, phaseLabel:runPhaseLabels[runPhase(run)], subStateLabel:reportSubState(run), caseSetLabel:`${run.results.length} 条`, conclusionScopes:conclusionScopeDetails, rerunOf:run.sourceRunId?objectRuns(run)?.find(item=>item.id===run.sourceRunId)?.code:undefined }
   const points = runPoints(run)
   const complete = pointsComplete(points)
   return {
     code:run.code || run.id, state:run.awaitingContinueAt?'awaiting_continue':run.status==='stop_unconfirmed'?'verifying':isActiveRun(run)?run.status:'ended',
     revision:1, sourceRunId:run.sourceRunId, mode:run.recovery?'rejudge':'execution',
     datasetName:'本次选定用例（原型模拟）', sourceAppVersion:'原型模拟', targetKind:run.objectType || 'skill',
-    generatedAt:run.ended || run.started, startedAt:run.started, endedAt:run.ended ?? run.awaitingContinueAt, pausedMs:run.pausedDuration, abort:['aborted','abnormal'].includes(runPhase(run))&&abortReason(run).message?{...abortReason(run),phase:runPhaseLabels[runPhase(run)]}:undefined, phaseLabel:runPhaseLabels[runPhase(run)], subStateLabel:reportSubState(run), caseSetLabel:`${run.results.length} 条`, conclusionScopes, rerunOf:run.sourceRunId?objectRuns(run)?.find(item=>item.id===run.sourceRunId)?.code:undefined, concurrency:run.concurrency||1,
+    generatedAt:run.ended || run.started, startedAt:run.started, endedAt:run.ended ?? run.awaitingContinueAt, pausedMs:run.pausedDuration, abort:['aborted','abnormal'].includes(runPhase(run))&&abortReason(run).message?{...abortReason(run),phase:runPhaseLabels[runPhase(run)]}:undefined, phaseLabel:runPhaseLabels[runPhase(run)], subStateLabel:reportSubState(run), caseSetLabel:`${run.results.length} 条`, conclusionScopes:conclusionScopeDetails, rerunOf:run.sourceRunId?objectRuns(run)?.find(item=>item.id===run.sourceRunId)?.code:undefined, concurrency:run.concurrency||1,
     executionModel:{name:evaluationModelText(run.models?.execution)}, judgeModel:{name:evaluationModelText(run.models?.judging)},
     lastActivityAt: run.ended ?? run.started, intervals:[], billing:{knownTotal:points.recorded?points.execution+points.judging:null,complete,breakdown:complete?{execution:points.execution,judgment:points.judging}:undefined,knownBreakdown:points.recorded?{execution:points.execution,judgment:points.judging}:undefined},
     attachmentNames:Object.fromEntries(run.results.flatMap(r=>[...(r.attachments||[]),...turnsOf(r).flatMap(t=>t.attachments)].map(a=>[a.id,a.name]))),

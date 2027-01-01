@@ -105,7 +105,7 @@ const scenarios: Scenario[] = [
     turns: [{ input: "打开采购单，填好物料 A001 后提交", expected: "打开采购单组件并提交成功", reply: "已为你生成采购单草稿。", tool: "component.purchase_order",
       component: { name: "采购单", actions: ["回传字段 material 为 A001", "点击「提交」"], checks: ["卡片显示「提交成功」"] },
       trace: [
-        { step: "打开组件「采购单」", expected: "打开组件「采购单」", actual: "没有打开组件，产物只回复了一段文字", ok: false },
+        { step: "打开组件「采购单」", expected: "打开组件「采购单」", actual: "没有打开组件，被测物只回复了一段文字", ok: false },
         { step: "回传字段 material 为 A001", expected: "material = A001", actual: "组件未打开，未执行", ok: null },
         { step: "点击「提交」", expected: "点击「提交」", actual: "组件未打开，未执行", ok: null },
       ] }],

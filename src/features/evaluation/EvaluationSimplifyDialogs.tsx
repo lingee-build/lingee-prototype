@@ -1,5 +1,5 @@
-import { useState } from "react"
-import { Button, Dialog } from "@/ui"
+import { useId, useRef, useState } from "react"
+import { Button, Dialog, Icon } from "@/ui"
 import { foundationReportStyle } from "@/vendor/build-evaluation/foundation-report-style"
 import { renderFoundationQualityScale } from "@/vendor/build-evaluation/foundation-quality-scale"
 
@@ -33,6 +33,28 @@ export function ContinueUnavailableDialog({ message, onNewRun, close }: { messag
 }
 
 /** 评分标准：所有报告共用 Foundation M2R1，在报告列表和报告头部集中查看，内容不改。 */
+/**
+ * 「评分标准」链接：点开右侧抽屉，样式和「占位符写法」一致。
+ * 去掉报告附录里的 4.1、4.2 编号，各节默认展开。
+ */
+export function ScoringStandardLink() {
+  const drawer = useRef<HTMLDialogElement>(null)
+  const id = useId()
+  const scale = renderFoundationQualityScale("zh-CN").replace(/(<summary[^>]*>)4\.[12] /g, "$1").replace(/<details class="rule-section">/g, '<details class="rule-section" open>')
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>${foundationReportStyle}body{padding:0 20px 24px}</style></head><body class="embedded report-grade-theme"><main class="main" style="margin:0">${scale}</main></body></html>`
+  return <>
+    <button type="button" className="eval-link-button eval-report-standard-entry" data-with-icon onClick={() => drawer.current?.showModal()}><Icon name="info" size="small" />评分标准</button>
+    <dialog ref={drawer} className="eval-placeholder-guide-drawer eval-scoring-drawer" aria-labelledby={id} onClick={event => { if (event.target === event.currentTarget) drawer.current?.close() }}>
+      <div className="eval-placeholder-guide-panel">
+        <header><h2 id={id}>评分标准：系统默认</h2><Button variant="ghost" icon="close" aria-label="关闭" onClick={() => drawer.current?.close()} /></header>
+        <div className="eval-scoring-drawer-body">
+          <p className="eval-muted">所有评测报告都按这套标准评分：八个维度、权重、计分标准和等级评定。下载和归档的报告也附带这份标准。</p>
+          <iframe title="评分标准" sandbox="" srcDoc={html} />
+        </div>
+      </div>
+    </dialog>
+  </>
+}
 export function ScoringStandardDialog({ close }: { close: () => void }) {
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>${foundationReportStyle}body{padding:16px}</style></head><body class="embedded report-grade-theme"><main class="main" style="margin:0">${renderFoundationQualityScale("zh-CN")}</main></body></html>`
   return <Dialog title="评分标准：系统默认" width="min(880px, 100vw - 32px)" fit className="eval-download-dialog" onClose={close}><div className="eval-download-dialog-body">

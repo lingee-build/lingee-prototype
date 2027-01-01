@@ -1413,3 +1413,48 @@
 
 /* 「以 JSON 格式填写」紧跟在「运行参数」标题后 */
 .eval-placeholder-title { display: inline-flex; align-items: center; gap: 12px; }
+
+/* 结论计数的说明浮层：一句话加分类列表，类别名单独一列 */
+.eval-info-text { cursor: help; }
+.eval-info-text:focus-visible { outline: 2px solid var(--primary-300, #b3baff); outline-offset: 2px; border-radius: 4px; }
+.eval-scope-tip { font-size: 12px; line-height: 18px; }
+.eval-scope-tip p { margin: 0; }
+.eval-scope-tip dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 8px 0 0; }
+.eval-scope-tip dt { font-weight: 600; white-space: nowrap; }
+.eval-scope-tip dd { margin: 0; }
+
+/* 进度条图例前的行标题，和报告状态区分开 */
+.eval-report-progress-title { margin-inline-end: 4px; color: var(--text-weak, #86909c); }
+.eval-report-progress-legend > .eval-report-progress-title::before { content: none; display: none; }
+.eval-scoring-drawer .eval-placeholder-guide-panel { height: 100%; min-height: 0; }
+.eval-scoring-drawer .eval-scoring-drawer-body { height: 100%; overflow: hidden; }
+.eval-scoring-drawer .eval-scoring-drawer-body > iframe { min-height: 0; height: 100%; }
+.eval-scoring-drawer .eval-scoring-drawer-body { display: flex; flex-direction: column; width: 100%; box-sizing: border-box; }
+.eval-scoring-drawer .eval-scoring-drawer-body > p { flex: none; }
+.eval-scoring-drawer .eval-scoring-drawer-body > iframe { flex: 1 1 auto; width: 100%; height: auto; display: block; }
+.eval-scoring-drawer .eval-scoring-drawer-body > p { padding: 0 20px; margin: 0; }
+
+/* 进度下拉框：按图例阶段分组，组标题带同色圆点和条数，用例可点击跳转 */
+.eval-report-progress-tooltip.eval-report-progress-tooltip { width: min(var(--radix-popover-trigger-width), calc(100vw - 32px)); max-height: min(360px, var(--radix-popover-content-available-height)); padding: 6px 0; overflow: hidden auto; border: 1px solid var(--border-weak, #e5e6eb); }
+.eval-report-progress-group { padding: 6px 6px; }
+.eval-report-progress-group-title { padding-inline-start: 6px; }
+.eval-report-progress-group + .eval-report-progress-group { border-top: 1px solid var(--border-weak, #f0f1f3); }
+.eval-report-progress-group[data-stage="pass"] { --eval-progress-stage-color: #23a26d; }
+.eval-report-progress-group[data-stage="fail"] { --eval-progress-stage-color: #d63c3c; }
+.eval-report-progress-group[data-stage="blocked"] { --eval-progress-stage-color: #d98c00; }
+.eval-report-progress-group[data-stage="judging"] { --eval-progress-stage-color: #8a95ff; }
+.eval-report-progress-group[data-stage="running"] { --eval-progress-stage-color: #4b5cff; }
+.eval-report-progress-group[data-stage="pending"] { --eval-progress-stage-color: #c9cdd4; }
+.eval-report-progress-group-title { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--text-strong); }
+.eval-report-progress-group-title::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--eval-progress-stage-color); flex: none; }
+.eval-report-progress-group-count { color: var(--text-weak, #86909c); font-weight: 400; font-variant-numeric: tabular-nums; }
+.eval-report-progress-group .eval-report-progress-cases { margin: 0; padding: 0; list-style: none; }
+.eval-report-progress-group .eval-report-progress-cases > li { display: block; padding: 0; }
+.eval-report-progress-group .eval-report-progress-cases button { display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0; padding: 4px 6px 4px 13px; box-sizing: border-box; border: 0; border-radius: 4px; background: none; color: var(--text-base); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.eval-report-progress-group .eval-report-progress-cases button:hover, .eval-report-progress-group .eval-report-progress-cases button:focus-visible { background: var(--surface-hover, rgba(0,0,0,.04)); color: var(--eval-brand, #4b5cff); outline: none; }
+.eval-report-progress-case-code { flex: none; color: var(--text-weak, #86909c); font-variant-numeric: tabular-nums; }
+.eval-report-progress-group .eval-report-progress-cases button:hover .eval-report-progress-case-code { color: inherit; }
+.eval-report-progress-case-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 徽章里的子状态：和主状态同色，常规字重 */
+.eval-phase-badge-sub { font-weight: 400; }

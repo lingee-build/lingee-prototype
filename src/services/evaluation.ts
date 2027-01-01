@@ -259,7 +259,7 @@ export function caseConclusion(result: EvalResult): CaseConclusion {
   const failed = (source: ConclusionSource, reason: string, detail: string): CaseConclusion => ({ kind: "error", label: "执行失败", reason, source, hint: `${source}：${detail}` })
   if (result.status === "skipped") return placeholder && rounds.every(turn => turn.placeholderError)
     ? placeholderConclusion(placeholder, rounds)
-    : { kind: "skipped", label: "未执行", hint: "还没有发给产物。" }
+    : { kind: "skipped", label: "未执行", hint: "还没有发给被测物。" }
   if (result.status === "cancelled") return result.interruptedBy === "system"
     ? failed("评测被系统中断", "执行中断", "中断时这条用例正在执行。")
     : failed("手动中止执行", "执行中断", "中止时这条用例正在执行。")
@@ -278,7 +278,12 @@ export function caseConclusion(result: EvalResult): CaseConclusion {
     clarification_limit: "追问次数过多", clarification_invalid_option: "追问选项不符",
   }
   if (issue && unscoredFailures[issue]) return { kind: "fail", label: "未通过", reason: unscoredFailures[issue], hint: issue === "timeout" ? "执行超过等待时间，未取得完整回复。" : `${executionIssues[issue].reason}。` }
-  if (issue === "clarification_unmatched") return { kind: "fail", label: "未通过", reason: "追问未匹配", hint: "产物的追问没有匹配到用例配置的自动回复。" }
+  // 现在追问没有匹配到自动回复时会提交空答案继续执行并照常评分；只有旧版本运行中因此中止的多轮用例会走到这里，按用例问题显示。
+  if (issue === "clarification_unmatched" && turnsOf(result).length > 1) {
+    const at = rounds.findIndex(turn => turn.issue === "clarification_unmatched")
+    const asked = rounds[at]?.clarification?.match(/实际追问：(.+)/)?.[1]?.trim()
+    return failed("用例或运行参数有问题", "用例未配置追问的自动回复", `第 ${at + 1} 轮被测物追问了「${asked ?? "…"}」，用例没有配置对应的自动回复。`)
+  }
   if (quality.total !== undefined) return quality.total >= 60 ? { kind: "pass", label: "通过" }
     : { kind: "fail", label: "未通过", reason: "得分不足", hint: quality.issue ? quality.issue : "未达到预期结果。" }
   if (result.demoQualityFailure || result.demoJudgingFailure) return failed("评测环境或服务出错", "评分失败", "评分服务超时，执行结果已保留。")
@@ -321,9 +326,8 @@ export function abortReason(run: EvalRun): { title: string; message: string } {
   if (run.status === "stop_unconfirmed") return run.stopRequestedAt
     ? { title: "停止失败", message: "无法停止正在执行的用例。" }
     : { title: "无法确认是否已停止", message: "无法确认用例是否已停止执行。" }
-  if (run.awaitingContinueAt) return { title: "系统中断", message: "应用已关闭。" }
-  if (run.status === "error") return { title: "系统中断", message: "模型服务连续 5 分钟不可用。" }
-  if (run.systemInterruption) return { title: "系统中断", message: run.systemInterruption }
+  // 系统中断不区分具体原因，界面统一提示。
+  if (run.awaitingContinueAt || run.status === "error" || run.systemInterruption) return { title: "系统中断", message: "评测被系统中断。" }
   if (run.stopRequestedAt) return { title: "手动停止", message: "" }
   return { title: "", message: "" }
 }
@@ -338,6 +342,11 @@ export function runSubState(run: EvalRun) {
   const executed = run.results.every(result => !["pending", "running"].includes(result.status))
   return executed ? "评分中" : "执行中"
 }
+/** 徽章里「主状态 · 子状态」的子状态：执行中、评分中由进度条图例表达，不写进徽章；正在停止写进徽章，停止按钮只置灰。 */
+export function badgeSubState(run: EvalRun) {
+  const sub = runSubState(run)
+  return sub === "执行中" || sub === "评分中" ? "" : sub
+}
 /**
  * 计入平均分的得分：有分数按实际得分；环境问题按 0 分（Foundation）；
  * 没有分数的未通过按 0 分（Build 规则）；其他执行失败和未执行不计入。
@@ -350,12 +359,31 @@ export function caseScore(result: EvalResult): number | undefined {
 /** 没有分数、按 0 分计入的未通过用例。 */
 export const zeroScoredFailure = (result: EvalResult) => qualityOf(result).total === undefined && caseConclusion(result).kind === "fail"
 /** 不修改用例或产物，重新执行结果多半相同的原因；继续评测前提示。 */
-export const unchangedRetryReasons = ["需要授权", "用例中组件操作描述无法识别", "用例中 MCP 预期描述有歧义", "用例中单选追问配置了多个答案", "用例中会话变量未定义", "用户输入为空", "运行参数缺失"]
-/** 计数悬浮提示：列出每个结论包含的场景，不提分数。页面和报告共用这一份。 */
+export const unchangedRetryReasons = ["需要授权", "用例中组件操作描述无法识别", "用例中 MCP 预期描述有歧义", "用例中单选追问配置了多个答案", "用例未配置追问的自动回复", "用例中会话变量未定义", "用户输入为空", "运行参数缺失"]
+/** 计数悬浮提示：一句话说明结论的意思，下面按类别列出包含的情况；只写原因，不提分数。页面、报告和下载的报告共用这一份。 */
+export interface ConclusionScope { summary: string; items: [string, string][] }
+export const conclusionScopeDetails: Record<"fail" | "error" | "skipped", ConclusionScope> = {
+  fail: { summary: "被测物的表现没有达到要求。", items: [
+    ["得分不足", "得分低于 60 分"],
+    ["业务组件", "没有打开或检查未通过、调用工具的方式不符合要求、重复打开或一轮打开超过 5 个"],
+    ["追问", "超过 5 次、选项中没有预设答案"],
+    ["其他", "执行超时、内容超出模型上下文上限"],
+  ] },
+  error: { summary: "评测没能完成这条用例，不代表被测物有问题。", items: [
+    ["手动中止执行", "中止时这条用例正在执行"],
+    ["评测被系统中断", "应用关闭、账号切换、模型服务长时间不可用等"],
+    ["评测环境或服务出错", "业务服务连接失败、工具或组件不可用、组件加载或回传超时、模型或评分服务出错"],
+    ["执行过程未授权", "被测物要求登录或授权"],
+    ["用例或运行参数有问题", "组件操作描述无法识别、MCP 预期有歧义、会话变量未定义、缺少组件弹窗步骤、运行参数未填写等"],
+  ] },
+  skipped: { summary: "用例还在排队，或评测中止时未开始执行，没有发给过被测物。", items: [] },
+}
+/** 读屏用的纯文本。 */
+export const conclusionScopeText = (scope: ConclusionScope) => [scope.summary, ...scope.items.map(([label, text]) => `${label}：${text}。`)].join("")
 export const conclusionScopes = {
-  fail: "以下结果视为未通过：得分低于 60 分；被测产物运行中出现：未通过组件检查、超时、内容超出模型上下文上限、追问超过 5 次、追问选项中没有预设答案。",
-  error: "以下结果视为执行失败，不代表被测产物有问题：\n手动中止时正在执行的用例；\n评测被系统中断（应用关闭、账号切换、模型服务长时间不可用等）；\n评测环境或服务出错（业务服务连接失败、工具或组件不可用、模型或评分服务出错）；\n被测产物要求登录或授权；\n用例或运行参数有误（组件操作描述无法识别、MCP 预期有歧义、会话变量未定义、运行参数未填写等）。",
-  skipped: "以下情况视为未执行：用例还在排队，或评测中止时未开始执行，未发给过被测产物。",
+  fail: conclusionScopeText(conclusionScopeDetails.fail),
+  error: conclusionScopeText(conclusionScopeDetails.error),
+  skipped: conclusionScopeText(conclusionScopeDetails.skipped),
 } as const
 /** 总耗时只统计实际执行的时间，不含中止和等待。 */
 export function runActiveDuration(run: EvalRun, now = Date.now()) {
@@ -1036,7 +1064,7 @@ export function caseValidation(value: EvalCase): string {
     if (turn.rules.some(r => !r.match.trim() || !r.responses.length || r.responses.some(v => Array.isArray(v) ? !v.length || v.some(option => !option.trim()) : !v.trim()))) return `第 ${i + 1} 轮澄清追问和自动回复不能为空。`
   }
   const checks = [...(value.checks || []), ...turns.flatMap(t => checksOf(t))]
-  if (!checks.length && !turns.some(t => t.component?.checks.some(c => c.trim()))) return "请填写产物回复或业务组件的验收条件。"
+  if (!checks.length && !turns.some(t => t.component?.checks.some(c => c.trim()))) return "请填写被测物回复或业务组件的验收条件。"
   return checks.map(checkValidation).find(Boolean) || ""
 }
 

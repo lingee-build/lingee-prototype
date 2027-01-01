@@ -139,7 +139,11 @@ export function renderPlaceholders(text: string, options:
     if (!recognized(body)) return raw
     try {
       if (options.mode === "send") return resolve(body, options.context)
-      if (staticToken.test(body)) return staticValue(body, options.data)
+      if (staticToken.test(body)) {
+        // 预览时运行参数还没填：原样显示参数名，用户能看出这里要填什么。发送前没填的参数会被拦住，不会发出原文。
+        const filled = staticValue(body, options.data)
+        return filled === "" ? raw : filled
+      }
       if (options.mode === "expected") throw new Error("预期答案仅支持静态 diyJson")
       const expression = body.match(assignment)?.[2] ?? body
       if (!expression.startsWith("var.")) {

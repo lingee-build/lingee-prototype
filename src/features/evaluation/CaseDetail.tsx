@@ -23,7 +23,7 @@ function Standards({ checks, component }: { checks: EvalCheck[]; component?: Eva
   const answer = checks.filter(check => checkKind(check) === "natural").map(checkDescription).filter(text => text.trim()).join("\n")
   return <section className="eval-check-editor">
     <h3 className="eval-section-title">预期结果</h3>
-    {component && <span className="eval-field-label eval-expected-part">产物表现</span>}
+    {component && <span className="eval-field-label eval-expected-part">被测物表现</span>}
     {answer ? <div className="eval-readonly-field">{answer}</div> : component && <p className="eval-muted">未填写</p>}
     {checks.filter(check => checkKind(check) !== "natural").map(check => {
       const kind = checkKind(check)
@@ -67,7 +67,7 @@ export function CaseDetail({ value, history, embedded = false, edit, editLabel =
         id: `${turn.id}-${index}`, match: rule.question, responses: rule.answers,
       })) ?? turn.rules
       return <TurnCard key={turn.id} turnId={turn.id} number={i + 1} input={input} meta="" status={null} open={!collapsed.includes(turn.id)} toggle={() => setCollapsed(ids => ids.includes(turn.id) ? ids.filter(id => id !== turn.id) : [...ids, turn.id])}>
-      <section className="eval-input-group"><h3 className="eval-section-title">{unsent ? "模板" : history ? "实际发送的问题" : "用户输入"}</h3>{unsent && <p className="eval-muted">本轮未发送 · {reason}</p>}<div className="eval-readonly-field">{input}</div>{(!history || unsent) && <PlaceholderNote text={[turn.input, ...checks.map(check => check.text)].join("\n")} earlier={rounds.slice(0, i).map(round => [round.input, ...checksOf(round).map(check => check.text)].join("\n"))} expected={[...checks.map(check => check.text), ...(turn.component ? [...turn.component.actions, ...turn.component.checks] : [])].join("\n")} />}</section>
+      <section className="eval-input-group"><h3 className="eval-section-title">用户输入</h3>{unsent && <p className="eval-muted">本轮未发送 · {reason}</p>}<div className="eval-readonly-field">{input}</div>{(!history || unsent) && <PlaceholderNote text={[turn.input, ...checks.map(check => check.text)].join("\n")} earlier={rounds.slice(0, i).map(round => [round.input, ...checksOf(round).map(check => check.text)].join("\n"))} expected={[...checks.map(check => check.text), ...(turn.component ? [...turn.component.actions, ...turn.component.checks] : [])].join("\n")} />}</section>
       <Attachments files={turn.attachments} label="本轮附件" />
       {!!rules.length && <section className="eval-clarification-section"><h3 className="eval-section-title">追问自动回复 <span className="eval-section-count">（{rules.length}）</span></h3><ClarificationReplies rules={rules} readOnlyField /></section>}
       <Standards checks={checks} component={turn.component} />

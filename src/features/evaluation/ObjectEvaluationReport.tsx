@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router"
-import { loadSalesEvaluationDemo, useEvaluation, runPhase, runPhaseLabels, runSubState, conclusionCounts, recheckRun } from "@/services/evaluation"
+import { loadSalesEvaluationDemo, useEvaluation, runPhase, runPhaseLabels, badgeSubState, conclusionCounts, recheckRun } from "@/services/evaluation"
 import { qualitySummary } from "@/services/evaluation-quality"
 import { Button } from "@/ui"
 import { buildReportData } from "./report-document"
@@ -27,7 +27,7 @@ export function ObjectEvaluationReport({ objectId, open }: { objectId: string; o
   const reportUrl = run ? `${base}?tab=reports&run=${encodeURIComponent(run.id)}&view=report` : base
   const [notice, setNotice] = useState("")
   const phase = run ? runPhase(run) : undefined
-  const subState = run ? runSubState(run) : ""
+  const subState = run ? badgeSubState(run) : ""
   const summary = run ? qualitySummary(run.results) : undefined
   const status = phase ? runPhaseLabels[phase] : "已结束"
   /** 异常：重新确认用例是否已停止，确认后转为未完成。 */
@@ -40,8 +40,7 @@ export function ObjectEvaluationReport({ objectId, open }: { objectId: string; o
     <div className="eval-overview-summary">
       <div className="eval-overview-heading">
         <h3>最近一次评测</h3>
-        {run && <span className="eval-status" data-status={report?.state}>{status}</span>}
-        {(phase === "aborted" || phase === "abnormal") && subState && <span className="eval-muted eval-report-substate">{subState}</span>}
+        {run && <span className="eval-status" data-status={report?.state}>{status}{subState && <span className="eval-phase-badge-sub"> · {subState}</span>}</span>}
         <span className="eval-overview-case-count">用例数 <strong>{loading ? "—" : count}</strong></span>
       </div>
       <div className="eval-overview-meta">{run ? run.code : loading ? "—" : "暂无评测报告"}</div>

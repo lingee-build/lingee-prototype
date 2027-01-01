@@ -103,12 +103,12 @@ export function PlaceholderNote({ text, earlier = [], expected = "" }: { text: s
     kinds.params.length ? `本轮含运行参数：${kinds.params.join("、")}，将在运行评测时填写。` : "",
     kinds.defines.length ? `本轮定义会话变量：${kinds.defines.join("、")}，后面的轮次可以引用。` : "",
     found.length ? `本轮含会话变量：${found.join("、")}，将从${[...byRound.keys()].length > 1 ? [...byRound].map(([round, names]) => `${round}（${names.join("、")}）`).join("、") : [...byRound.keys()][0]}的定义中取值。` : "",
-    missing.length ? `本轮含会话变量：${missing.join("、")}，前面的轮次没有定义，运行时这条用例会执行失败。` : "",
+    missing.length ? `本轮引用了会话变量 ${missing.join("、")}，但前面的轮次没有定义，运行时这条用例会执行失败。` : "",
     kinds.auto ? "本轮含日期、随机数等占位符，将在发送前自动生成。" : "",
-    expectedTokens.length ? `预期结果用了 ${expectedTokens.join("、")}。预期结果里只能用运行参数，运行评测时会被拦住，请改为文字描述。` : "",
+    expectedTokens.length ? `预期结果用了 ${expectedTokens.join("、")}，这里只能用运行参数，否则无法开始评测。请改为文字描述。` : "",
   ].filter(Boolean)
   if (!lines.length) return null
   return <div className="eval-placeholder-note eval-muted">
-    {lines.map((line, index) => <div key={index} data-warning={line.includes("执行失败") || line.includes("会被拦住") || undefined}>{line}{index === lines.length - 1 && <PlaceholderGuideLink />}</div>)}
+    {lines.map((line, index) => <div key={index} data-warning={line.includes("执行失败") || line.includes("无法开始评测") || undefined}>{line}{index === lines.length - 1 && <PlaceholderGuideLink />}</div>)}
   </div>
 }

@@ -8,18 +8,18 @@ export function resolveReportContext(text: string, runs: EvalRun[], currentId?: 
   const sorted = [...runs].sort((a, b) => b.started - a.started)
   const select = (ids: string[], source: string): ReportContextSelection => {
     const found = ids.map(id => runs.find(run => run.id === id))
-    return found.some(run => !run) ? { runs: [], source, error: '引用的报告已不存在，请重新指定当前产物的报告。' } : { runs: found as EvalRun[], source }
+    return found.some(run => !run) ? { runs: [], source, error: '引用的报告已不存在，请重新指定当前被测物的报告。' } : { runs: found as EvalRun[], source }
   }
   if (codes.length) {
     const found = codes.map(code => runs.find(run => run.code === code))
     const missing = codes.filter((_, i) => !found[i])
-    return missing.length ? { runs: [], source: '指定报告', error: `未找到评测报告 ${missing.join('、')}，请确认当前产物的报告编码。` } : { runs: found as EvalRun[], source: '指定报告' }
+    return missing.length ? { runs: [], source: '指定报告', error: `未找到评测报告 ${missing.join('、')}，请确认当前被测物的报告编码。` } : { runs: found as EvalRun[], source: '指定报告' }
   }
-  if (/全部报告|所有报告/.test(text)) return { runs: sorted, source: '全部报告', ...(!sorted.length ? { error: '当前产物还没有评测报告。' } : {}) }
+  if (/全部报告|所有报告/.test(text)) return { runs: sorted, source: '全部报告', ...(!sorted.length ? { error: '当前被测物还没有评测报告。' } : {}) }
   const count = text.match(/(?:最新|最近|上次)\s*([两二三四五六七八九十]|\d+)\s*(?:份|次)/)
   if (count || /最新|最近|上次/.test(text)) {
     const amount = count ? (/^\d+$/.test(count[1]) ? Number(count[1]) : count[1] === '两' ? 2 : '一二三四五六七八九十'.indexOf(count[1]) + 1) : 1
-    if (amount < 1 || sorted.length < amount) return { runs: [], source: '最近报告', error: `当前产物只有 ${sorted.length} 份报告，请调整查询范围。` }
+    if (amount < 1 || sorted.length < amount) return { runs: [], source: '最近报告', error: `当前被测物只有 ${sorted.length} 份报告，请调整查询范围。` }
     return { runs: sorted.slice(0, amount), source: '最近报告' }
   }
   if (/当前(?:打开的)?报告|右侧(?:这份)?报告/.test(text)) return currentId ? select([currentId], '当前页面') : { runs: [], source: '当前页面', error: '当前未打开具体报告，请指定 ER 编码或打开一份报告。' }

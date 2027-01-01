@@ -8,6 +8,8 @@ import { previewEvaluationCase, usesEvaluationPlaceholders, type EvaluationParam
 import { customPlaceholderReferences, parsePlaceholderData } from "@/vendor/build-evaluation/placeholders"
 const placeholderFieldPath = (field: string): string[] => field.replace(/^\[(\d+)\]/, "$1").replace(/\[(\d+)\]/g, ".$1").split(".")
 
+/** 提示里的用例名：去掉演示用例名末尾的「（…场景）」说明。 */
+const caseLabel = (item: EvalCase) => (item.name || item.code || "").replace(/[（(][^（()）]*场景[)）]$/u, "")
 /** 会话变量：某一轮用 {{名称=...}} 定义，后面的轮次用 {{var.名称}} 引用。只提示，不拦截运行。 */
 export function sessionVariableWarnings(cases: EvalCase[]) {
   return cases.flatMap(item => {
@@ -21,7 +23,7 @@ export function sessionVariableWarnings(cases: EvalCase[]) {
         if (assigned) { defined.add(assigned[1]); continue }
         if (body.startsWith("var.") && !defined.has(body.slice(4))) missing.push(body.slice(4))
       }
-      return [...new Set(missing)].map(name => `用例「${item.name || item.code}」第 ${index + 1} 轮引用的变量「${name}」在前面的轮次中没有定义，运行时这一轮会执行失败。请先在前面的轮次用 {{${name}=...}} 定义。`)
+      return [...new Set(missing)].map(name => `用例「${caseLabel(item)}」第 ${index + 1} 轮引用了会话变量「${name}」，但前面的轮次没有定义，运行时这条用例会执行失败。请用 {{${name}=…}} 先定义。`)
     })
   })
 }
@@ -41,11 +43,16 @@ const writeField = (data: Record<string, unknown>, field: string, text: string) 
   node[path.at(-1)!] = text
   return next
 }
+/** 用例里引用的全部运行参数字段。 */
+const parameterFields = (cases: EvalCase[]) => [...new Set(cases.filter(usesEvaluationPlaceholders).flatMap(item => turnsOf(item).flatMap(turn =>
+  [turn.input, ...checksOf(turn).map(check => check.text), ...Object.values(turn.sourceFields ?? {})].flatMap(value => customPlaceholderReferences(value)).map(ref => ref.field))))]
 export function useEvaluationPlaceholderSetup(cases: EvalCase[], sourceData?: EvaluationParameters["data"]) {
-  const [data, setData] = useState<EvaluationParameters["data"]>(() => sourceData ? structuredClone(sourceData) : {})
+  // 默认用 JSON 填写：预填所有运行参数的骨架，用户只需要填值；没有值的字段写成空字符串。
+  const [data, setData] = useState<EvaluationParameters["data"]>(() => parameterFields(cases).reduce(
+    (current, field) => readField(current, field) ? current : writeField(current, field, ""), sourceData ? structuredClone(sourceData) : {}))
   // JSON 填写：和逐项填写共用同一份数据；JSON 无效时不能开始评测，也不能切回逐项填写。
-  const [mode, setMode] = useState<"form" | "json">("form")
-  const [text, setTextState] = useState("")
+  const [mode, setMode] = useState<"form" | "json">("json")
+  const [text, setTextState] = useState(() => JSON.stringify(data, null, 2))
   const [jsonInvalid, setJsonInvalid] = useState(false)
   const setText = (value: string) => {
     setTextState(value)
@@ -59,7 +66,7 @@ export function useEvaluationPlaceholderSetup(cases: EvalCase[], sourceData?: Ev
   const expectedOnlyPattern = /^(\{\{.+?\}\})：预期答案仅支持静态 diyJson$/
   const expectedOnly = previews.flatMap(({ item, turns }) => turns.flatMap((turn, index) => {
     const tokens = [...new Set(turn.expectedErrors.flatMap(error => error.match(expectedOnlyPattern)?.[1] ?? []))]
-    return tokens.length ? [`用例「${item.name || item.code}」第 ${index + 1} 轮的预期结果用了 ${tokens.join("、")}。预期结果里只能用运行参数，日期、随机数和会话变量请改为文字描述，例如"与第 1 轮的单号一致"。`] : []
+    return tokens.length ? [`用例「${caseLabel(item)}」第 ${index + 1} 轮的预期结果用了 ${tokens.join("、")}，这里只能用运行参数。请改为文字描述，例如"与第 1 轮的单号一致"。`] : []
   }))
   const missing = errors.flatMap(error => error.match(missingPattern)?.[1] || [])
   const otherErrors = [...expectedOnly, ...errors.filter(error => !missingPattern.test(error) && !expectedOnlyPattern.test(error))]
@@ -93,7 +100,7 @@ export function EvaluationPlaceholderSetup({ setup, attempted, locked }: { setup
       ? <Button size="small" className="eval-json-toggle" disabled={setup.jsonInvalid} title={setup.jsonInvalid ? "JSON 有误，修正后才能切回" : undefined} onClick={setup.toForm}>逐项填写</Button>
       : <Button size="small" icon="code-lines" className="eval-json-toggle" onClick={setup.toJson}>以 JSON 格式填写</Button>)}</span><PlaceholderGuideLink section="运行参数" icon /></h3>
     <div className="eval-placeholder-setup">
-      {!!setup.variableWarnings.length && <div className="eval-notice eval-variable-warnings" role="status">{setup.variableWarnings.map(warning => <p key={warning}>{warning}</p>)}<p className="eval-muted">这只是提示，仍然可以开始评测。</p></div>}
+      {!!setup.variableWarnings.length && <div className="eval-notice eval-variable-warnings" role="status">{setup.variableWarnings.map(warning => <p key={warning}>{warning}</p>)}</div>}
       {json && <div className="eval-json-pane">
         <div className="eval-json-toolbar"><span className="eval-muted">全部运行参数，按 JSON 填写</span><button type="button" className="eval-link-button" disabled={setup.jsonInvalid} onClick={setup.format}>格式化</button></div>
         <div className="eval-json-editor" data-invalid={setup.jsonInvalid || (attempted && !!setup.emptyFields.length)}>

@@ -13,9 +13,12 @@ export function ReportProgress({run,onCase,inList=false,container}:{run:EvalRun;
  return <Popover.Root open={open} onOpenChange={setOpen}><Popover.Trigger className={inList ? "eval-report-progress eval-report-list-progress" : "eval-report-progress"} aria-label={`评测进度，${completion}`}>
  <span className="eval-report-progress-track" role="progressbar" aria-label="评测进度" aria-valuemin={0} aria-valuemax={run.results.length} aria-valuenow={finishedCaseCount(run)}>{stages.map(s=><span key={s.key} className="eval-report-progress-segment" data-stage={s.key} style={{flexGrow:s.count}}/>)}</span>
  <span className="eval-report-progress-count">{finishedCaseCount(run)}/{run.results.length}</span>
- <span className="eval-report-progress-legend">{stages.map(s=><span key={s.key} data-stage={s.key}>{s.label} {s.count}</span>)}</span>
+ <span className="eval-report-progress-legend"><span className="eval-report-progress-title">用例进度</span>{stages.map(s=><span key={s.key} data-stage={s.key}>{s.label} {s.count}</span>)}</span>
  </Popover.Trigger><Popover.Portal container={container ?? undefined}><Popover.Content className="eval-report-progress-tooltip" sideOffset={6} align="start" aria-label="评测进度" onOpenAutoFocus={e=>e.preventDefault()}>
- <dl className="eval-report-progress-counts"><div><dt>已处理</dt><dd>{finishedCaseCount(run)}/{run.results.length}</dd></div>{stages.filter(s=>['judging','running','pending'].includes(s.key)).map(s=><div key={s.key}><dt>{s.label}</dt><dd>{s.count}</dd></div>)}</dl>
- <ul className="eval-report-progress-cases">{run.results.map(r=><li key={r.id}><button onClick={()=>{setOpen(false);onCase(r.id)}}><span>{r.code} {r.name}</span><strong className="eval-status" data-status={stage(r)}>{labels[stage(r)]}</strong></button></li>)}</ul>
+ {/* 下拉框按图例的阶段和顺序分组，不再重复列计数；组标题和图例同色同字。 */}
+ <div className="eval-report-progress-groups">{stages.map(s=><section key={s.key} className="eval-report-progress-group" data-stage={s.key}>
+ <h4 className="eval-report-progress-group-title"><span>{s.label}</span><span className="eval-report-progress-group-count">{s.count}</span></h4>
+ <ul className="eval-report-progress-cases">{run.results.filter(r=>stage(r)===s.key).map(r=><li key={r.id}><button type="button" title={`${r.code} ${r.name}`} onClick={()=>{setOpen(false);onCase(r.id)}}><span className="eval-report-progress-case-code">{r.code}</span><span className="eval-report-progress-case-name">{r.name}</span></button></li>)}</ul>
+ </section>)}</div>
  </Popover.Content></Popover.Portal></Popover.Root>
 }

@@ -9,8 +9,8 @@ import { caseContentKey } from "@/services/evaluation"
 import { demoScenarioCases, demoSlowCase } from "@/services/evaluation-demo-scenarios"
 import { reportGradeStyle } from "@/vendor/build-evaluation/report-grade-style"
 import { reviewCases, reviewPrompt } from '@/mock/evaluation/review'
-import { startRunBatch, simulateAwaitingContinue, simulateModelOutage, continueRun, recheckRun, caseConclusion, unchangedRetryReasons, conclusionCounts, conclusionScopes, runPhase, runPhaseLabels, runSubState, abortReason, occupiesSlot, runActiveDuration } from '@/services/evaluation'
-import { DownloadReportDialog, ContinueUnavailableDialog, ScoringStandardDialog } from './EvaluationSimplifyDialogs'
+import { badgeSubState, startRunBatch, simulateAwaitingContinue, simulateModelOutage, continueRun, recheckRun, caseConclusion, unchangedRetryReasons, conclusionCounts, conclusionScopes, conclusionScopeDetails, runPhase, runPhaseLabels, runSubState, abortReason, occupiesSlot, runActiveDuration } from '@/services/evaluation'
+import { DownloadReportDialog, ContinueUnavailableDialog, ScoringStandardLink } from './EvaluationSimplifyDialogs'
 import { qualityOf, qualitySummary } from "@/services/evaluation-quality"
 import { db } from "@/mock/db"
 import type { Message } from "@/mock/types"
@@ -44,7 +44,7 @@ import { ReportProgress } from "./ReportProgress"
 import { ReportPreview } from "./ReportPreview"
 import { buildReportData, buildReportDocument } from "./report-document"
 import { useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from "react"
-import { InfoTip } from "./InfoTip"
+import { ConclusionScopeTip, InfoTip } from "./InfoTip"
 import { MessageTimeline } from "@/pages/session/timeline/MessageTimeline"
 import { hydrateExecutionSession } from "@/services/evaluation-execution-session"
 import { Empty, SegmentedControl, Button, IconButton, ConfirmDialog, Tooltip, DropdownMenu, Icon, useDialog } from "@/ui"
@@ -97,15 +97,9 @@ function Unavailable({ reason, container, children }: { reason?: string; contain
     <HelpTooltip.Portal container={container ?? undefined}><HelpTooltip.Content className="eval-action-help" side="top" sideOffset={6} collisionPadding={8}>{reason}</HelpTooltip.Content></HelpTooltip.Portal>
   </HelpTooltip.Root>
 }
-/** 报告状态徽章：进行中 / 已完成 / 未完成 / 异常。 */
-function PhaseBadge({ phase }: { phase: ReturnType<typeof runPhase> }) {
-  return <span className="eval-phase-badge" data-phase={phase}>{runPhaseLabels[phase]}</span>
-}
-/** 徽章后的子状态：执行中、评分中由进度条图例表达，正在停止由按钮表达，这里都不显示。 */
-function badgeSubState(run: EvalRun) {
-  if (run.status === "stopping") return ""
-  const sub = runSubState(run)
-  return sub === "执行中" || sub === "评分中" ? "" : sub
+/** 报告状态徽章：「主状态 · 子状态」写在同一个徽章里，颜色跟主状态。 */
+function PhaseBadge({ phase, sub }: { phase: ReturnType<typeof runPhase>; sub?: string }) {
+  return <span className="eval-phase-badge" data-phase={phase}>{runPhaseLabels[phase]}{sub && <span className="eval-phase-badge-sub"> · {sub}</span>}</span>
 }
 /** 原型的 SaaS 连接器清单，与运行评测弹窗一致。 */
 const prototypeConnectors = (objectId: string) => ["skill:query-sales-order", "skill:sale-order-management-eval-demo"].includes(objectId) ? ["sit_test", "xkmcp_test"] : []
@@ -591,7 +585,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     const open = !unavailable && runPhase(run) === "aborted" ? run.results.filter(result => ["error", "skipped"].includes(caseConclusion(result).kind) && !unchangedRetryReasons.includes(caseConclusion(result).reason ?? "")).length : 0
     const noUnsuccessful = unsuccessful.length ? undefined : "没有未通过和执行失败的用例"
     return <>
-        {open > 0 && <div className="eval-rerun-unavailable" role="presentation">{`还有 ${open} 条执行失败和未执行的用例。如果没有修改产物，建议先继续评测。`}</div>}
+        {open > 0 && <div className="eval-rerun-unavailable" role="presentation">{`还有 ${open} 条执行失败和未执行的用例。如果没有修改被测物，建议先继续评测。`}</div>}
         <DropdownMenu.Item disabled={!!unavailable} title={unavailable} aria-description={unavailable} onSelect={() => requestRerun(run)}><DropdownMenu.ItemLabel>全部重跑（{run.results.length}）</DropdownMenu.ItemLabel></DropdownMenu.Item>
         <DropdownMenu.Item disabled={!!(unavailable ?? noUnsuccessful)} title={unavailable ?? noUnsuccessful} aria-description={unavailable ?? noUnsuccessful} onSelect={() => requestRerun(run, true)}><DropdownMenu.ItemLabel>重跑未通过和执行失败的用例（{unsuccessful.length}）</DropdownMenu.ItemLabel></DropdownMenu.Item>
     </>
@@ -621,7 +615,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       <DropdownMenu.Item onSelect={()=>void repair(run)}>全部问题（{issues.length}）</DropdownMenu.Item>
       {issues.map(c=><DropdownMenu.Item key={c.id} onSelect={()=>void repair(run,c.id)}>{c.code} · {c.name}</DropdownMenu.Item>)}
     </DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu>
-    return <Tooltip value={openingRepair ? "正在打开开发会话" : "先分析问题与修复方案，确认后修改产物，再手动重跑"}>
+    return <Tooltip value={openingRepair ? "正在打开开发会话" : "先分析问题与修复方案，确认后修改被测物，再手动重跑"}>
       <Button variant={variant} className="eval-repair-action" disabled={openingRepair} onClick={() => void repair(run)}>分析并修复</Button>
     </Tooltip>
   }
@@ -695,7 +689,6 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       zipUnavailable={run.status === "stop_unconfirmed" ? "无法确认用例是否已停止执行，附件和产物可能不完整，暂时只能下载 HTML。先点「重新确认」后再打包。" : undefined}
       onDownload={withFiles => withFiles ? void previewReportZip(run) : exportReport(run)} />)
   }
-  function showScoringStandard() { panelDialog.show(() => <ScoringStandardDialog close={panelDialog.close} />) }
   function archiveReport(run: EvalRun) {
     const next = {...reportArchive, [run.id]: { savedAt: Date.now(), objectId, run: structuredClone(run), phase: runPhase(run) }}
     try {
@@ -713,7 +706,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
   const currentActions = current && (
     <div className="eval-actions eval-current-actions eval-report-actions">
       {retestReturn && <Button variant="secondary" onClick={() => {restoreRetestFocus.current=true;openView({section:"runs",runId:retestReturn.id,report:true})}}>返回本次重跑</Button>}
-      {currentPhase === "active" ? <Button variant="secondary" disabled={current.status === "stopping"} onClick={() => stopRun(current)}>{current.status === "stopping" ? "正在停止…" : "停止评测"}</Button> : currentArchiveOnly ? (
+      {currentPhase === "active" ? <Button variant="secondary" disabled={current.status === "stopping"} title={current.status === "stopping" ? "正在停止" : undefined} onClick={() => stopRun(current)}>停止评测</Button> : currentArchiveOnly ? (
         reportArchive[current.id] && <span className="eval-archive-status" role="status"><Icon name="circle-check" size="small" />报告已归档（{runPhaseLabels[(reportArchive[current.id].phase as keyof typeof runPhaseLabels) ?? "completed"] ?? "已完成"}）</span>
       ) : <>
         {currentPhase === "aborted" && <Unavailable reason={continueDisabledReason(current)} container={overlayContainer}><Button variant="primary" size="large" className="eval-report-continue" disabled={!!continueDisabledReason(current)} onClick={() => resumeRun(current)}>继续评测</Button></Unavailable>}
@@ -836,7 +829,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                 <Button variant="ghost" onClick={() => applyRunRange("all")}>清除筛选</Button>
                 </div> : runRangePreset !== "all" && <span className="eval-muted">{runStartDate} 至 {runEndDate}</span>}
                 <div className="eval-report-list-tools">
-                  <Button variant="ghost" className="eval-report-standard-entry" onClick={showScoringStandard}>评分标准</Button>
+                  <ScoringStandardLink />
                   <IconButton icon="refresh" variant="ghost" className="eval-report-refresh" title="刷新报告列表" aria-label="刷新报告列表" disabled={refreshingReports} aria-busy={refreshingReports} onClick={() => void refreshReports()} />
                 </div>
               </div>
@@ -984,8 +977,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                     >
                       {run.code || runTitle(run.started)}
                     </button>
-                    <PhaseBadge phase={phase} />
-                    {subState && <span className="eval-muted eval-report-substate">{subState}</span>}
+                    <PhaseBadge phase={phase} sub={subState} />
                     {reportArchive[run.id] && <span className="eval-report-latest">已归档</span>}{run.sourceRunId && !run.recovery && <span className="eval-report-latest eval-report-retest">重跑</span>}
                   </div>
                   {showProgress && <ReportProgress run={run} inList onCase={id => openView({section:"runs",runId:run.id,resultId:id,report:true})} />}
@@ -994,9 +986,9 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                     <div className="eval-report-findings">
                       <div className="eval-report-outcomes eval-report-conclusions" aria-label={`共 ${run.results.length} 条用例`}>
                         <span className="eval-metric-passed">通过 {counts.pass}</span>
-                        <span className="eval-metric-failed" title={conclusionScopes.fail}>未通过 {counts.fail}</span>
-                        <span className="eval-metric-unknown" title={conclusionScopes.error}>执行失败 {counts.error}</span>
-                        <span className="eval-status" title={conclusionScopes.skipped}>未执行 {counts.skipped}</span>
+                        <InfoTip className="eval-metric-failed" label={conclusionScopes.fail} text={<ConclusionScopeTip scope={conclusionScopeDetails.fail} />}>未通过 {counts.fail}</InfoTip>
+                        <InfoTip className="eval-metric-unknown" label={conclusionScopes.error} text={<ConclusionScopeTip scope={conclusionScopeDetails.error} />}>执行失败 {counts.error}</InfoTip>
+                        <InfoTip className="eval-status" label={conclusionScopes.skipped} text={<ConclusionScopeTip scope={conclusionScopeDetails.skipped} />}>未执行 {counts.skipped}</InfoTip>
                       </div>
                       {abortReason(run).message && phase !== "active" && phase !== "completed" && <div className="eval-report-lowest eval-report-abort-reason" role="status">{abortReason(run).message}</div>}
                     </div>
@@ -1041,7 +1033,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                     <Button variant="ghost" icon="arrow-left" className="eval-report-back" aria-label="返回报告列表" title="返回报告列表" onClick={() => openView({section:"reports"})} />
                     <div className="eval-report-identity">
                     {/* 用例数、状态、评分标准在报告头部已有，这里只保留报告编号。 */}
-                    <h2><span className="eval-report-name" title={name}>{name}</span><span className="eval-report-identity-code">{current.code}</span><PhaseBadge phase={currentPhase!} />{badgeSubState(current) && <span className="eval-muted eval-report-substate">{badgeSubState(current)}</span>}</h2>
+                    <h2><span className="eval-report-name" title={name}>{name}</span><span className="eval-report-identity-code">{current.code}</span><PhaseBadge phase={currentPhase!} sub={badgeSubState(current)} /></h2>
                   </div>
                   </div>
                   {currentActions}

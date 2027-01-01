@@ -1,5 +1,33 @@
 // Fixed offline report script. Model output is only read as text or numeric chart data.
 export const reportRuntime = `
+const infoPop = document.createElement("div");
+infoPop.className = "info-pop";
+infoPop.setAttribute("aria-hidden", "true");
+infoPop.hidden = true;
+document.body.append(infoPop);
+function showInfoPop(event) {
+  const tip = event.target.closest && event.target.closest(".info-tip");
+  const body = tip && tip.querySelector(".tip-body");
+  if (!body) return;
+  infoPop.innerHTML = body.innerHTML;
+  infoPop.hidden = false;
+  const anchor = tip.getBoundingClientRect();
+  const width = infoPop.offsetWidth;
+  const height = infoPop.offsetHeight;
+  const right = document.documentElement.clientWidth - 8;
+  const below = anchor.bottom + 6;
+  infoPop.style.left = Math.max(8, Math.min(anchor.left - 12, right - width)) + "px";
+  infoPop.style.top = Math.max(8, below + height <= window.innerHeight - 8 ? below : anchor.top - height - 6) + "px";
+}
+function hideInfoPop(event) {
+  if (event.relatedTarget && event.target.closest && event.target.closest(".info-tip") && event.target.closest(".info-tip").contains(event.relatedTarget)) return;
+  infoPop.hidden = true;
+}
+document.addEventListener("pointerover", showInfoPop);
+document.addEventListener("pointerout", hideInfoPop);
+document.addEventListener("focusin", showInfoPop);
+document.addEventListener("focusout", hideInfoPop);
+window.addEventListener("scroll", () => { infoPop.hidden = true; }, true);
 const tocTooltip = document.createElement("div");
 tocTooltip.className = "toc-tooltip";
 tocTooltip.setAttribute("aria-hidden", "true");
@@ -153,6 +181,59 @@ document.addEventListener("keydown", event => {
 
 const embedded = window.parent !== window && document.body.classList.contains("embedded");
 const charts = new Map();
+// 条形图：条尾写分数或原因，画 60 分及格线。图表配置只能是 JSON，所以标注在这里画。
+function barLabelPlugin(custom, background) {
+  return { id: "evaluationBarLabels",
+    beforeDatasetsDraw(chart) {
+      const { ctx, chartArea, scales: { x } } = chart;
+      const lineX = x.getPixelForValue(custom.passLine);
+      ctx.save();
+      ctx.strokeStyle = "#d24b72";
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(lineX, chartArea.top);
+      ctx.lineTo(lineX, chartArea.bottom);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = "11px sans-serif";
+      ctx.fillStyle = "#d24b72";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(custom.passLabel || "", lineX + 4, chartArea.top - 2);
+      ctx.restore();
+    },
+    afterDatasetsDraw(chart) {
+      const { ctx, scales: { x, y } } = chart;
+      const meta = chart.getDatasetMeta(0);
+      ctx.save();
+      ctx.font = "11px sans-serif";
+      ctx.textBaseline = "middle";
+      meta.data.forEach((bar, i) => {
+        const value = chart.data.datasets[0].data[i];
+        const left = (value === null || value === undefined ? x.getPixelForValue(0) : bar.x) + 6;
+        const text = custom.barLabels[i] || "";
+        const width = ctx.measureText(text).width;
+        const top = y.getPixelForValue(i);
+        ctx.fillStyle = background;
+        ctx.fillRect(left - 2, top - 7, width + 4, 14);
+        ctx.fillStyle = Chart.defaults.color;
+        ctx.fillText(text, left, top);
+      });
+      ctx.restore();
+    } };
+}
+// 1.2 的「表格 | 图示」：记住用户的选择，报告实时更新后保持不变。
+let dimensionView = "table";
+function applyDimensionView(root = document) {
+  for (const tab of root.querySelectorAll("[data-view-tab]")) tab.setAttribute("aria-selected", String(tab.dataset.viewTab === dimensionView));
+  for (const panel of root.querySelectorAll("[data-view-panel]")) panel.hidden = panel.dataset.viewPanel !== dimensionView;
+}
+document.addEventListener("click", event => {
+  const tab = event.target.closest("[data-view-tab]");
+  if (!tab) return;
+  dimensionView = tab.dataset.viewTab;
+  applyDimensionView();
+  for (const chart of charts.values()) chart.instance.resize();
+});
 function renderCharts() {
   const theme = getComputedStyle(document.documentElement);
   Chart.defaults.color = theme.getPropertyValue("--text-secondary").trim();
@@ -171,6 +252,10 @@ function renderCharts() {
     const config = JSON.parse(canvas.dataset.chart);
     // Keep tick labels readable when a data point sits on the radial axis.
     if (config.type === "radar") config.options.scales.r.ticks.textStrokeColor = cardBackground;
+    const custom = config.custom || {};
+    delete config.custom;
+    if (custom.tooltips) config.options.plugins.tooltip = { filter: item => item.datasetIndex === 0, callbacks: { label: item => custom.tooltips[item.dataIndex] } };
+    if (custom.barLabels) config.plugins = [barLabelPlugin(custom, cardBackground || "#fff")];
     if (embedded) config.options = { ...config.options, animation: false };
     charts.set(canvas.id, {canvas, signature, instance: new Chart(canvas, config)});
   }
@@ -213,8 +298,8 @@ function applyIssueFilter(root) {
   for (const button of buttons) {
     button.setAttribute("aria-pressed", String(button.dataset.issueFilter === issueFilter));
   }
-  for (const card of root.querySelectorAll("[data-issue-priority]")) {
-    card.hidden = issueFilter !== "all" && card.dataset.issuePriority !== issueFilter;
+  for (const card of root.querySelectorAll("[data-issue-group]")) {
+    card.hidden = issueFilter !== "all" && card.dataset.issueGroup !== issueFilter;
   }
 }
 document.addEventListener("click", event => {
@@ -361,6 +446,7 @@ if (embedded) {
     if (previousElapsed?.dataset.elapsedSince === nextElapsed?.dataset.elapsedSince && nextElapsed)
       nextElapsed.textContent = previousElapsed.textContent;
     applyIssueFilter(replacement);
+    applyDimensionView(replacement);
     patchReportChildren(main, replacement);
     if (focusedFilter) {
       main.querySelector('[data-issue-filter="' + issueFilter + '"]')?.focus({preventScroll:true});
@@ -379,7 +465,8 @@ if (embedded) {
   });
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderCharts);
+applyDimensionView();
 renderCharts();
 scheduleTocPosition();`
 
-export const runtimeIntegrity = "sha256-x3ZqKzLk8IVx2KGmfBx5f7UbZD+TcD68foVCthVgKd0="
+export const runtimeIntegrity = "sha256-HHtqYHOG9vbGtBsJINB8JkM1UWhvmE+T/Ajop0VpQ+c="
