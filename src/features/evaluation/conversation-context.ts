@@ -31,7 +31,7 @@ export function reportConversationText(run?: EvalRun) {
   const next = phase === 'abnormal' ? '请先在右侧报告顶部点「重新确认」，确认用例已停止后报告转为未完成，再继续评测。'
     : phase === 'aborted' ? '没有结论的用例可以在右侧报告顶部点「继续评测」处理；也可以说“修复这次评测的问题”。'
     : c.fail ? '可以继续说“修复这次评测的问题”或“重跑未通过的用例”。' : ''
-  return `${scope}${abortReason(run).message}${counts}。平均分 ${qs.mean ?? "—"}，基于 ${qs.count}/${run.results.length} 条计入平均分的用例。${finding ? (finding.code || finding.name)+"："+qualityOf(finding).issue : ""}\n\n本地原型按已记录结果展示摘要，详细结论与证据请查看右侧报告。${next}`
+  return `${scope}${abortReason(run).message}${counts}。综合得分 ${qs.mean ?? "—"}，基于 ${qs.count}/${run.results.length} 条计入综合得分的用例。${finding ? (finding.code || finding.name)+"："+qualityOf(finding).issue : ""}\n\n本地原型按已记录结果展示摘要，详细结论与证据请查看右侧报告。${next}`
 }
 
 export function reportRerunPrompt(run: EvalRun, unsuccessful: boolean) {

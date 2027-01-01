@@ -987,7 +987,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                   </div>
                   {showProgress && <ReportProgress run={run} inList onCase={id => openView({section:"runs",runId:run.id,resultId:id,report:true})} />}
                   {!showProgress && <div className="eval-report-result">
-                    <div className="eval-report-kpi"><span className="eval-report-kpi-label">平均分</span><div className="eval-report-kpi-value"><strong>{summary.mean ?? "—"}</strong>{summary.grade && <span className={`grade grade-${summary.grade}`}>{summary.grade}</span>}</div></div>
+                    <div className="eval-report-kpi"><span className="eval-report-kpi-label">综合得分</span><div className="eval-report-kpi-value"><strong>{summary.mean ?? "—"}</strong>{summary.grade && <span className={`grade grade-${summary.grade}`}>{summary.grade}</span>}</div></div>
                     <div className="eval-report-findings">
                       <div className="eval-report-outcomes eval-report-conclusions" aria-label={`共 ${run.results.length} 条用例`}>
                         <span className="eval-metric-passed">通过 {counts.pass}</span>

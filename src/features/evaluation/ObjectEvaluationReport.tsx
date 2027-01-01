@@ -45,7 +45,7 @@ export function ObjectEvaluationReport({ objectId, open }: { objectId: string; o
       </div>
       <div className="eval-overview-meta">{run ? run.code : loading ? "—" : "暂无评测报告"}</div>
       {report && <dl className="eval-overview-metrics">
-        <div><dt>平均分</dt><dd>{summary?.mean ?? "—"}</dd></div>
+        <div><dt>综合得分</dt><dd>{summary?.mean ?? "—"}</dd></div>
         <div><dt>通过</dt><dd>{counts ? `${counts.pass}/${run!.results.length}` : "—"}</dd></div>
       </dl>}
       {notice && <p className="eval-muted" role="status">{notice}</p>}

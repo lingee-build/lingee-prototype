@@ -215,7 +215,7 @@ export function qualitySections(items:{code:string;state?:string;conclusion?:{ki
       if (q?.status === "incomplete") {
         if (item.conclusion) return ""
         const reason = scoringFailureReason(q.reason, translate)
-        return `<h4>${t("评分结果")}</h4><div class="quality-warning" role="status"><strong>${t(scoringLabels.scoring_failed)}</strong>${reason ? `<p>${escape(reason)}</p>` : ""}<p>${t("不计入平均分。")}</p></div>`
+        return `<h4>${t("评分结果")}</h4><div class="quality-warning" role="status"><strong>${t(scoringLabels.scoring_failed)}</strong>${reason ? `<p>${escape(reason)}</p>` : ""}<p>${t("不计入综合得分。")}</p></div>`
       }
       return ""
     }
