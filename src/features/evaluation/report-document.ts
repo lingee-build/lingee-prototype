@@ -54,7 +54,7 @@ function caseQuality(r: EvalResult): Quality | undefined {
         const deducted = !blocked && q.scores![j] < max
         const problem = q.issue || '本维度未达满分'
         return {id, score:q.scores![j], reason:blocked ? '环境问题' : deducted ? problem : '本维度未扣分',
-          deductions:deducted && !r.reviewTrace?.noDeductions ? [{points:max-q.scores![j], problem, cause:'原型模拟评分，依据本次执行记录。', suggestion:'对照预期结果修改被测物。', severity:'low', evidenceRefs:[]}] : []}
+          deductions:deducted && !r.reviewTrace?.noDeductions ? [{points:max-q.scores![j], problem, cause:'原型模拟评分，依据本次执行记录。', suggestion:'对照预期结果修改被测对象。', severity:'low', evidenceRefs:[]}] : []}
       }),
     }
   }

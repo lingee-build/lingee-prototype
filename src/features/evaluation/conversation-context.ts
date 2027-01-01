@@ -36,7 +36,7 @@ export function reportConversationText(run?: EvalRun) {
 
 export function reportRerunPrompt(run: EvalRun, unsuccessful: boolean) {
   const results = unsuccessful ? unsuccessfulRunResults(run) : run.results
-  return `请重跑「${run.name}」评测报告 ${run.code || run.id} 中的${unsuccessful ? '未通过、执行失败和未执行的用例' : '本次全部用例'}，共 ${results.length} 条。使用该报告保存的用例和最新的被测物，生成新的评测报告。`
+  return `请重跑「${run.name}」评测报告 ${run.code || run.id} 中的${unsuccessful ? '未通过、执行失败和未执行的用例' : '本次全部用例'}，共 ${results.length} 条。使用该报告保存的用例和最新的被测对象，生成新的评测报告。`
 }
 /** 重跑范围与界面一致：未通过、执行失败、未执行（unsuccessfulRunResults），不按分数挑选。 */
 export function reportRerunIds(run: EvalRun, text: string) {

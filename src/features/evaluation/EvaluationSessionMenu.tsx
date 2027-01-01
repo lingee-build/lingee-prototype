@@ -1,3 +1,4 @@
+import { evaluationErrorText } from "@/services/evaluation-text"
 import {useState} from 'react'
 import {DropdownMenu,Icon,showToast} from '@/ui'
 import type {Message,Session} from '@/mock/types'
@@ -9,7 +10,7 @@ export function EvaluationSessionMenu({session,messages,objectId,ensureSession,o
     if(busy)return
     setBusy(true)
     try {await action(await ensureSession());if(success)showToast({title:success,variant:'success'})}
-    catch(error){showToast({title:error instanceof Error?error.message:'操作失败，请重试。',variant:'error'})}
+    catch(error){showToast({title:evaluationErrorText(error,'操作失败，请稍后重试'),variant:'error'})}
     finally{setBusy(false)}
   }
   const item=(icon:'play-circle'|'pencil'|'dev'|'copy'|'export',label:string,onSelect:()=>void,disabled=false)=><DropdownMenu.Item disabled={disabled} onSelect={onSelect}><Icon name={icon} size="small"/><DropdownMenu.ItemLabel>{label}</DropdownMenu.ItemLabel></DropdownMenu.Item>

@@ -1,4 +1,17 @@
-:root { --eval-status-failed: #c42b32; --eval-status-unknown: #a46000; }
+/* 状态颜色与产品 StatusBadge 一致：进行中蓝、完成绿、未完成橙、异常红、其他中性灰。 */
+:root {
+  /* 评测区内由 vendor 样式按 Build 的语义 Token 覆盖；这里让评测区外（技能详情「评测」标签）取同一套值。 */
+  --eval-status-failed: color-mix(in srgb, var(--text-critical) 65%, var(--text-strong));
+  --eval-status-unknown: var(--icon-warning-active);
+  --eval-status-passed: var(--green-700);
+  --eval-status-running: var(--blue-500);
+  --eval-status-neutral: var(--neutral-600);
+  /* 状态徽章：与产品 StatusBadge 一致。 */
+  --eval-phase-active: var(--blue-500);
+  --eval-phase-completed: var(--green-700);
+  --eval-phase-aborted: var(--orange-500);
+  --eval-phase-abnormal: var(--red-600);
+}
 .eval-workbench { display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .eval-workbench > .eval-panel { flex: 1; min-height: 0; }
 .eval-panel-header { position: sticky; top: 0; z-index: 12; display: flex; align-items: center; gap: 8px; min-height: 53px; padding: 12px 18px; margin: 0 calc(-1 * var(--eval-gutter, 24px)) 16px; border-bottom: 1px solid var(--neutral-100); background: var(--background-page); }
@@ -42,6 +55,9 @@
 .eval-run-note { margin: 0 0 16px; color: var(--text-weak); font-size: 12px; overflow-wrap: anywhere; }
 .eval-model-field { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 4px 12px; margin-bottom: 12px; }
 .eval-model-field > label { font-weight: 500; }
+/* 标签和 ⓘ 同一行垂直居中，间距 6px（惯例第 6 节「说明图标」）。 */
+.eval-model-field > label:has(> .eval-info-tip) { display: inline-flex; align-items: center; gap: 6px; }
+.eval-model-field > label > .eval-info-tip { margin-inline-start: 0; width: 16px; height: 16px; }
 .eval-model-field p { grid-column: 1 / -1; margin: 0; }
 .eval-model-trigger {
   display: inline-flex; justify-self: start; align-items: center; gap: 4px; min-width: 0;
@@ -136,13 +152,13 @@
   color: var(--text-weak);
 }
 .eval-status[data-status="passed"] {
-  color: #444449;
+  color: var(--eval-status-passed);
 }
 .eval-status[data-status="failed"] {
   color: var(--eval-status-failed);
 }
 .eval-status[data-status="blocked"] {
-  color: #786b58;
+  color: var(--eval-status-unknown);
 }
 .eval-summary {
   padding: 20px;
@@ -275,14 +291,14 @@
 .eval-case-progress { display: flex; flex-wrap: wrap; gap: 0 6px; width: 100%; }
 .eval-progress-segment { flex: 1 0 18px; min-width: 18px; }
 .eval-progress-link { display: block; width: 100%; height: 28px; padding: 10px 0; cursor: pointer; }
-.eval-progress-link > span { display: block; height: 8px; border-radius: 0; background: #e2e5ed; }
+.eval-progress-link > span { display: block; height: 8px; border-radius: 0; background: var(--neutral-100); }
 .eval-progress-segment:first-child .eval-progress-link > span { border-top-left-radius: 4px; border-bottom-left-radius: 4px; }
 .eval-progress-segment:last-child .eval-progress-link > span { border-top-right-radius: 4px; border-bottom-right-radius: 4px; }
-.eval-progress-link[data-status="running"] > span { background: var(--primary-600); }
-.eval-progress-link[data-status="passed"] > span { background: #35b889; }
-.eval-progress-link[data-status="failed"] > span { background: #ef716b; }
-.eval-progress-link[data-status="unknown"] > span { background: #e5af46; }
-.eval-progress-link[data-status="cancelled"] > span { background: #a7afbf; }
+.eval-progress-link[data-status="running"] > span { background: var(--blue-500); }
+.eval-progress-link[data-status="passed"] > span { background: var(--green-500); }
+.eval-progress-link[data-status="failed"] > span { background: var(--red-500); }
+.eval-progress-link[data-status="unknown"] > span { background: var(--orange-500); }
+.eval-progress-link[data-status="cancelled"] > span { background: var(--neutral-300); }
 .eval-progress-link:hover > span { filter: brightness(.85); }
 .eval-result-row[data-located="true"] { background: color-mix(in srgb, var(--primary-600) 14%, var(--background-base, #f7f7f9)); }
 .eval-result-row { scroll-margin-block: 24px; transition: background-color 300ms ease; }
@@ -421,7 +437,7 @@
 .eval-check-results details[open] > summary::before { transform: rotate(45deg); }
 .eval-check-results, .eval-report-overview { margin: 16px 0; }
 .eval-issue-line { display: block; margin: 6px 0 12px; }
-.eval-status[data-status="unknown"] { color: #786b58; }
+.eval-status[data-status="unknown"] { color: var(--eval-status-unknown); }
 .eval-panel summary:focus-visible { outline: 2px solid var(--text-interactive, #5555ff); outline-offset: 4px; border-radius: 4px; }
 
  .eval-standard-item { display: grid; grid-template-columns: 20px minmax(0, 1fr) 32px; align-items: start; gap: 8px; min-width: 0; }
@@ -866,10 +882,10 @@
 .eval-panel :is(.eval-danger-action, .eval-standard-delete, .eval-file-remove):hover:not(:disabled) { color: var(--eval-danger); background: color-mix(in srgb, var(--eval-danger) 8%, transparent); }
 :is(.eval-panel, .eval-authoring-session, .eval-regex-assistant) [data-component="button"]:is(:disabled, [aria-disabled="true"]) { opacity: .45; cursor: not-allowed; }
 .eval-panel .eval-case-toolbar-actions button:focus-visible { outline: 2px solid var(--primary-600); outline-offset: 2px; }
-.eval-status[data-status="passed"] { color: var(--eval-success, #237454); }
+.eval-status[data-status="passed"] { color: var(--eval-status-passed); }
 .eval-status:is([data-status="failed"], [data-status="error"]) { color: var(--eval-status-failed); }
 .eval-status:is([data-status="unknown"], [data-status="blocked"], [data-status="stop_unconfirmed"]) { color: var(--eval-status-unknown); }
-.eval-status:is([data-status="running"], [data-status="judging"], [data-status="stopping"]) { color: var(--primary-600, #5558ff); }
+.eval-status:is([data-status="running"], [data-status="judging"], [data-status="stopping"]) { color: var(--eval-status-running); }
 .eval-panel .eval-report-code:is(:hover, :focus-visible),
 .eval-panel .eval-title:hover, .eval-panel .eval-file-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .eval-panel .eval-add-action { color: var(--text-base); }
@@ -1345,13 +1361,16 @@
 .eval-placeholder-guide-body code { padding: 0 4px; border-radius: 4px; background: var(--surface-raised-base, #f2f3f5); }
 /* 报告状态徽章。 */
 .eval-phase-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 500; line-height: 20px; white-space: nowrap; vertical-align: middle; }
-.eval-phase-badge[data-phase="active"] { color: #3341d6; background: #eef0ff; }
-.eval-phase-badge[data-phase="completed"] { color: #1f7a4d; background: #e8f6ee; }
-.eval-phase-badge[data-phase="aborted"] { color: #b25b00; background: #fff3e3; }
-.eval-phase-badge[data-phase="abnormal"] { color: #c0262d; background: #fdecec; }
+.eval-phase-badge { background: color-mix(in srgb, currentColor 8%, transparent); }
+.eval-phase-badge[data-phase="active"] { color: var(--eval-phase-active); }
+.eval-phase-badge[data-phase="completed"] { color: var(--eval-phase-completed); }
+.eval-phase-badge[data-phase="aborted"] { color: var(--eval-phase-aborted); }
+.eval-phase-badge[data-phase="abnormal"] { color: var(--eval-phase-abnormal); }
 .eval-report-identity h2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .eval-report-identity h2 .eval-report-substate { font-size: 12px; font-weight: 400; }
-.eval-panel .eval-report-latest { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; color: #5c6370; background: #f2f3f5; }
+.eval-panel .eval-report-latest { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 12px; color: var(--eval-status-neutral); background: var(--neutral-100); }
+/* 「重跑」「已归档」是来源标签，不是状态，用中性灰，避免和绿色「已完成」混淆。 */
+.eval-panel .eval-report-latest.eval-report-retest { color: var(--eval-status-neutral); background: var(--neutral-100); }
 /* 进度块：进度条和已处理数同一行，图例在下方。 */
 .eval-report-progress { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 6px; align-items: center; }
 .eval-report-progress > .eval-report-progress-track { grid-column: 1; grid-row: 1; }
@@ -1458,3 +1477,9 @@
 
 /* 徽章里的子状态：和主状态同色，常规字重 */
 .eval-phase-badge-sub { font-weight: 400; }
+
+/* 行内「更多」统一用 dot-grid 图标按钮（惯例第 3 节），和同一行按钮等高。 */
+.eval-panel .eval-more-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; gap: 0; }
+/* 返回按钮带上级页面名称后，单独占一行，对象名、报告编号和状态在下一行用满宽度（窄屏下对象名不被挤掉）。 */
+.eval-panel .eval-report-title-group:has(> .eval-report-back.eval-return-to-list) { flex-direction: column; align-items: flex-start; gap: 4px; }
+.eval-panel .eval-report-title-group > .eval-report-identity { align-self: stretch; min-width: 0; }

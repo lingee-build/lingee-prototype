@@ -95,7 +95,7 @@ export function EvaluationRetestComparison({ source, current, open, onToggle, on
         <span>本次无结论 <strong>{tally("本次无结论")}</strong></span>
       </div>
       {partial && <p className="eval-diff-note">本次重跑 {current.results.length} 条用例，来源报告 {source.results.length} 条，只对比两次都有的 {rows.length} 条。</p>}
-      {source.objectContentSummary !== current.objectContentSummary && <p className="eval-diff-note">本次重跑使用了新版被测物。</p>}
+      {source.objectContentSummary !== current.objectContentSummary && <p className="eval-diff-note">本次重跑使用了新版被测对象。</p>}
       {deltaNote && <p className="eval-diff-note">{deltaNote}</p>}
       <div className="eval-diff-toolbar">
         {!visible.length && <p className="eval-diff-note" role="status">暂无变化或待排查问题</p>}

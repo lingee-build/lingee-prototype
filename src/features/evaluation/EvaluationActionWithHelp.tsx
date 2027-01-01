@@ -12,7 +12,7 @@ export function EvaluationActionWithHelp({title,contents,sharing,primary,contain
   return <div className="eval-action-with-help" data-primary={primary || undefined}>
     {children}
     <Tooltip.Root delayDuration={150} open={open} onOpenChange={setOpen}>
-      <Tooltip.Trigger asChild><button type="button" className="eval-action-help-trigger" aria-label={title} onPointerEnter={cancelClose} onPointerLeave={closeSoon}><Icon name="help" size="small"/></button></Tooltip.Trigger>
+      <Tooltip.Trigger asChild><button type="button" className="eval-action-help-trigger" aria-label={title} onPointerEnter={cancelClose} onPointerLeave={closeSoon}><Icon name="info" size="small"/></button></Tooltip.Trigger>
       <Tooltip.Portal container={container}><Tooltip.Content className="eval-action-help" side="bottom" align="end" alignOffset={8} sideOffset={6} collisionPadding={8} onPointerEnter={cancelClose} onPointerLeave={closeSoon}>
         <div className="eval-action-help-title">{title}</div><p>{contents}</p><p>{sharing}</p>
       </Tooltip.Content></Tooltip.Portal>

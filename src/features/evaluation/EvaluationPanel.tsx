@@ -1,3 +1,4 @@
+import { evaluationErrorText } from "@/services/evaluation-text"
 import { Tooltip as HelpTooltip, Dialog as PanelDialog } from "radix-ui"
 import {evaluationCaseExportFilename,evaluationDuration} from "@/vendor/build-evaluation/presentation"
 import { prepareEvaluationReportPackage } from "@/services/evaluation-report-package"
@@ -98,7 +99,7 @@ function Unavailable({ reason, container, children }: { reason?: string; contain
   </HelpTooltip.Root>
 }
 /** 报告状态徽章：「主状态 · 子状态」写在同一个徽章里，颜色跟主状态。 */
-function PhaseBadge({ phase, sub }: { phase: ReturnType<typeof runPhase>; sub?: string }) {
+export function PhaseBadge({ phase, sub }: { phase: ReturnType<typeof runPhase>; sub?: string }) {
   return <span className="eval-phase-badge" data-phase={phase}>{runPhaseLabels[phase]}{sub && <span className="eval-phase-badge-sub"> · {sub}</span>}</span>
 }
 /** 原型的 SaaS 连接器清单，与运行评测弹窗一致。 */
@@ -171,7 +172,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       const query = new URLSearchParams({ [target.objectType === "skill" ? "kdskill" : "agent"]: target.objectId, returnTo })
       navigate(`/p/${session.projectId}/session/${session.id}?${query}`)
       if (needsAnalysis) sessionService.prompt(session.id, draft, useSync.getState().apply, usePrompt.getState().modelId)
-    } catch (error) { setNotice(error instanceof Error ? error.message : "打开开发对话失败，请重试") }
+    } catch (error) { setNotice(evaluationErrorText(error, "打开开发会话失败，请稍后重试。")) }
     finally { repairOpening.current = false; setOpeningRepair(false) }
   }
   const startingRun = useRef(false)
@@ -180,7 +181,12 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
   const dialog = useDialog()
   const [panelDialogEntry, setPanelDialogEntry] = useState<{ id: number; render: () => ReactNode }>()
   /** 评测区的弹窗：报告全屏时挂到全屏区域里，否则挂到页面上。 */
-  const panelDialog = { show: (render: () => ReactNode) => setPanelDialogEntry({ id: Date.now() + Math.random(), render }), close: () => setPanelDialogEntry(undefined) }
+  const panelDialogTrigger = useRef<HTMLElement | null>(null)
+  /** 关闭后焦点回到打开弹窗的按钮；按钮已不在页面上时不处理。 */
+  const panelDialog = {
+    show: (render: () => ReactNode) => { if (!panelDialogEntry) panelDialogTrigger.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null; setPanelDialogEntry({ id: Date.now() + Math.random(), render }) },
+    close: () => { setPanelDialogEntry(undefined); const trigger = panelDialogTrigger.current; panelDialogTrigger.current = null; if (trigger) window.setTimeout(() => { if (trigger.isConnected) trigger.focus() }, 0) },
+  }
   const overlayContainer = fullscreen ? reportSurface.current : undefined
   const currentCases = state.cases[objectId] || []
   const liveRuns = state.runs[objectId] || []
@@ -458,7 +464,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     const list = setup.original ? setup.cases : setup.cases.map(item => saved.find(c => c.id === item.id))
     if (list.some(item => !item)) throw new Error(tr("models.casesChanged"))
     const target = evaluationRepairObject(objectId)
-    if (!target) throw new Error("评测对象不可用")
+    if (!target) throw new Error("找不到被测对象，请刷新页面后重试。")
     if (embedded) {
       const ids = startRunBatch(objectId, name, list as EvalCase[], currentEvaluationEnvironment, (configuration?.executions || [models.execution]).map(execution=>({...models,execution})), configuration?.concurrency || 1, setup.original?.id, undefined, configuration?.parameters)
       if (!ids?.length) throw new Error("评测启动失败，请重试。")
@@ -585,7 +591,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     const open = !unavailable && runPhase(run) === "aborted" ? run.results.filter(result => ["error", "skipped"].includes(caseConclusion(result).kind) && !unchangedRetryReasons.includes(caseConclusion(result).reason ?? "")).length : 0
     const noUnsuccessful = unsuccessful.length ? undefined : "没有未通过和执行失败的用例"
     return <>
-        {open > 0 && <div className="eval-rerun-unavailable" role="presentation">{`还有 ${open} 条执行失败和未执行的用例。如果没有修改被测物，建议先继续评测。`}</div>}
+        {open > 0 && <div className="eval-rerun-unavailable" role="presentation">{`还有 ${open} 条执行失败和未执行的用例。如果没有修改被测对象，建议先继续评测。`}</div>}
         <DropdownMenu.Item disabled={!!unavailable} title={unavailable} aria-description={unavailable} onSelect={() => requestRerun(run)}><DropdownMenu.ItemLabel>全部重跑（{run.results.length}）</DropdownMenu.ItemLabel></DropdownMenu.Item>
         <DropdownMenu.Item disabled={!!(unavailable ?? noUnsuccessful)} title={unavailable ?? noUnsuccessful} aria-description={unavailable ?? noUnsuccessful} onSelect={() => requestRerun(run, true)}><DropdownMenu.ItemLabel>重跑未通过和执行失败的用例（{unsuccessful.length}）</DropdownMenu.ItemLabel></DropdownMenu.Item>
     </>
@@ -615,7 +621,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       <DropdownMenu.Item onSelect={()=>void repair(run)}>全部问题（{issues.length}）</DropdownMenu.Item>
       {issues.map(c=><DropdownMenu.Item key={c.id} onSelect={()=>void repair(run,c.id)}>{c.code} · {c.name}</DropdownMenu.Item>)}
     </DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu>
-    return <Tooltip value={openingRepair ? "正在打开开发会话" : "先分析问题与修复方案，确认后修改被测物，再手动重跑"}>
+    return <Tooltip value={openingRepair ? "正在打开开发会话" : "先分析问题与修复方案，确认后修改被测对象，再手动重跑"}>
       <Button variant={variant} className="eval-repair-action" disabled={openingRepair} onClick={() => void repair(run)}>分析并修复</Button>
     </Tooltip>
   }
@@ -623,7 +629,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     setReportDeleteError(undefined)
     panelDialog.show(() => <ConfirmDialog onClose={panelDialog.close} title="删除报告？" description={`确认删除 ${run.code}？删除后无法恢复，已归档或下载的报告保留。`} confirmText="确认删除" cancelText="取消" variant="danger" onConfirm={() => {
       try { removeEvaluationReport(objectId, run.id); if (current?.id === run.id) openView({section:"reports"}) }
-      catch (error) { setReportDeleteError({runId:run.id,message:error instanceof Error ? error.message : "删除失败"}) }
+      catch (error) { setReportDeleteError({runId:run.id,message:evaluationErrorText(error, "请稍后重试。")}) }
     }} />)
   }
   const [demoModelDown, setDemoModelDown] = useState(false)
@@ -656,8 +662,11 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     // 不修改用例或产物、结果多半相同的用例：先提醒，用户仍可继续。
     const unchanged = run.results.filter(result => unchangedRetryReasons.includes(caseConclusion(result).reason ?? ""))
     if (unchanged.length) {
-      const reasons = [...new Set(unchanged.map(result => caseConclusion(result).reason))].join("、")
-      panelDialog.show(() => <ConfirmDialog title="继续评测" tone="info" onClose={panelDialog.close} description={`${unchanged.length} 条用例上次因${reasons}失败，不做修改的话结果可能相同。`}
+      // 只提示不拦截：写明是哪几条、大致原因，并说明仍可继续（原则 6、9；RV-17，2027-01-01 产品确认）。
+      const kindOf = (reason = "") => reason === "需要授权" ? "授权" : ["用户输入为空", "运行参数缺失"].includes(reason) ? "运行参数" : "用例写法"
+      const kinds = [...new Set(unchanged.map(result => kindOf(caseConclusion(result).reason)))].join("或")
+      const codes = unchanged.map(result => result.code).join("、")
+      panelDialog.show(() => <ConfirmDialog title="继续评测" tone="info" onClose={panelDialog.close} description={`${codes} 上次因${kinds}问题执行失败，不修改的话结果可能相同。这只是提示，仍然可以继续评测。`}
         confirmText="继续" cancelText="取消" variant="primary" onConfirm={() => doResume(run)} />)
       return
     }
@@ -681,7 +690,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       const stopped = useEvaluation.getState().runs[objectId]?.find(item => item.id === run.id)
       const count = stopped?.results.filter(item => item.status === "cancelled").length ?? 0
       if (stopped && runPhase(stopped) === "aborted" && count)
-        setNotice(`已停止。${count} 条用例执行到一半被中断，继续评测时会重新执行这 ${count} 条，可能重复写入业务数据；其他已有结果的用例不受影响。`)
+        setNotice(`已停止。${count} 条用例执行到一半被中断，继续评测时这 ${count} 条会再执行一次，可能重复写入业务数据；其他已有结果的用例不受影响。`)
     }, 2200)
   }
   function openDownload(run: EvalRun) {
@@ -719,7 +728,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
         {repairAction(current, "secondary")}
       </>}
       <DropdownMenu placement="bottom-end" gutter={0}>
-        <DropdownMenu.Trigger className="eval-menu-trigger eval-report-detail-more">更多 <Icon name="chevron-down" size="small" /></DropdownMenu.Trigger>
+        <DropdownMenu.Trigger className="eval-menu-trigger eval-report-detail-more eval-more-icon" aria-label="更多" title="更多"><Icon name="dot-grid" size="small" /></DropdownMenu.Trigger>
         <DropdownMenu.Portal container={overlayContainer}><DropdownMenu.Content className="eval-report-more-menu eval-scrollbars">
           <DropdownMenu.Item onSelect={() => viewRunCases(current.id,"report")}>查看用例</DropdownMenu.Item>
           <DropdownMenu.Item disabled={!!downloadDisabledReason(current)} title={downloadDisabledReason(current)} aria-description={downloadDisabledReason(current)} onSelect={() => openDownload(current)}>下载报告</DropdownMenu.Item>
@@ -749,7 +758,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     <section ref={panelRef} className="eval-panel eval-build-panel eval-scrollbars report-grade-theme" data-view={section} data-importing={importOpen || undefined} aria-label="评测工作区">
       {activeRun && !current && (() => {
         // 顶部提示跟随报告状态：进行中提示正在运行（多模型时说明几份），异常时说明原因。
-        if (runPhase(activeRun) === "abnormal") return <div className="eval-context-strip" role="status">{activeRun.code} 异常：{abortReason(activeRun).title} <Button variant="ghost" onClick={() => openView({ section: "runs", runId: activeRun.id, report: true })}>查看报告</Button></div>
+        if (runPhase(activeRun) === "abnormal") return <div className="eval-context-strip" role="status">{activeRun.code} 状态待确认：{abortReason(activeRun).title} <Button variant="ghost" onClick={() => openView({ section: "runs", runId: activeRun.id, report: true })}>查看报告</Button></div>
         const batch = activeRun.batchId ? runs.filter(run => run.batchId === activeRun.batchId && runPhase(run) === "active") : [activeRun]
         if (batch.length > 1) return <div className="eval-context-strip" role="status">{batch.length} 份报告正在运行（{batch.map(run => run.code || runTitle(run.started)).join("、")}） <Button variant="ghost" onClick={() => showBatchInList(batch.map(run => run.id))}>查看进度</Button></div>
         return <div className="eval-context-strip" role="status">{activeRun.code} 正在运行 <Button variant="ghost" onClick={() => openView({ section: "runs", runId: activeRun.id, report: true })}>查看进度</Button></div>
@@ -802,7 +811,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                         link.download=evaluationCaseExportFilename("灵基Build",name,objectId.split(":").slice(1).join(":"),blob.type === "application/zip" ? "zip" : "xlsx")
                         link.click()
                         setTimeout(() => URL.revokeObjectURL(url),1000)
-                      } catch (error) { setNotice(error instanceof Error ? error.message : "用例导出失败") }
+                      } catch (error) { setNotice(evaluationErrorText(error, "用例导出失败，请稍后重试。")) }
                       finally { setExportingCases(false) }
                     }}>导出</Button></Unavailable>
                   </div>}
@@ -816,7 +825,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                     { value: "active", label: "进行中" },
                     { value: "completed", label: "已完成" },
                     { value: "aborted", label: "未完成" },
-                    { value: "abnormal", label: "异常" },
+                    { value: "abnormal", label: "状态待确认" },
                   ]} />
                 <EvaluationSelect id="eval-run-range" title="按运行开始时间筛选" label="运行开始时间" value={runRangePreset} onChange={applyRunRange} options={[
                   { value: "all", label: "全部时间" }, { value: "today", label: "今天" }, { value: "yesterday", label: "昨天" },
@@ -1002,7 +1011,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                     {!archived && phase === "aborted" && <Unavailable reason={continueDisabledReason(run)}><Button variant="primary" size="large" className="eval-report-continue" disabled={!!continueDisabledReason(run)} onClick={() => resumeRun(run)}>继续评测</Button></Unavailable>}
                     {!archived && phase === "abnormal" && <Button variant="primary" size="large" className="eval-report-continue" onClick={() => recheck(run)}>重新确认</Button>}
                     <Button variant={!archived && (phase === "aborted" || phase === "abnormal") ? "secondary" : "primary"} size="large" className="eval-report-open" onClick={()=>openView({section:"runs",runId:run.id,report:phase !== "active"})}>{phase === "active" ? "查看进度" : "查看报告"}</Button>
-                    {archived ? <Unavailable reason={downloadDisabledReason(run)}><Button variant="ghost" disabled={!!downloadDisabledReason(run)} onClick={() => openDownload(run)}>下载报告</Button></Unavailable> : <>{repairAction(run,"secondary")}<DropdownMenu placement="bottom-end" gutter={0}><DropdownMenu.Trigger className="eval-report-more" aria-label={`更多 ${run.code}`}>更多<Icon name="chevron-down" size="small" /></DropdownMenu.Trigger>
+                    {archived ? <Unavailable reason={downloadDisabledReason(run)}><Button variant="ghost" disabled={!!downloadDisabledReason(run)} onClick={() => openDownload(run)}>下载报告</Button></Unavailable> : <>{repairAction(run,"secondary")}<DropdownMenu placement="bottom-end" gutter={0}><DropdownMenu.Trigger className="eval-report-more eval-more-icon" aria-label={`更多 ${run.code}`} title="更多"><Icon name="dot-grid" size="small" /></DropdownMenu.Trigger>
                     <DropdownMenu.Portal><DropdownMenu.Content className="eval-report-more-menu eval-scrollbars">{phase !== "active" && rerunItems(run)}
                     <DropdownMenu.Item disabled={!!deleteReason} title={deleteReason} aria-description={deleteReason} className="eval-report-delete-item" onSelect={() => deleteReport(run)}><DropdownMenu.ItemLabel>删除</DropdownMenu.ItemLabel></DropdownMenu.Item>
                     <DropdownMenu.Item disabled={!!diagnosticReason} title={diagnosticReason} aria-description={diagnosticReason} onSelect={() => void exportDiagnostic(run)}><DropdownMenu.ItemLabel>导出诊断日志</DropdownMenu.ItemLabel></DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu></>}</div>{reportDeleteError?.runId === run.id && <p className="eval-report-delete-error" role="alert"><strong>报告删除失败</strong><span>{reportDeleteError.message}</span></p>}
@@ -1030,7 +1039,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
               <section className="eval-report-preview eval-report-unified" style={execSessionId ? { display: "none" } : undefined}>
                 <header className="eval-report-cover"><div className="eval-report-title-row">
                   <div className="eval-report-title-group">
-                    <Button variant="ghost" icon="arrow-left" className="eval-report-back" aria-label="返回报告列表" title="返回报告列表" onClick={() => openView({section:"reports"})} />
+                    <Button variant="ghost" className="eval-report-back eval-return-to-list" onClick={() => openView({section:"reports"})}><Icon name="arrow-left" size="small" />返回报告列表</Button>
                     <div className="eval-report-identity">
                     {/* 用例数、状态、评分标准在报告头部已有，这里只保留报告编号。 */}
                     <h2><span className="eval-report-name" title={name}>{name}</span><span className="eval-report-identity-code">{current.code}</span><PhaseBadge phase={currentPhase!} sub={badgeSubState(current)} /></h2>
@@ -1057,9 +1066,9 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
               {showDemoTools && !execSessionId && !currentArchiveOnly && (currentPhase === "active" || currentPhase === "aborted") && <details className="eval-prototype-tools"><summary>异常恢复演示（仅原型）</summary>
                 {currentPhase === "active" && <>
                   <Button variant="ghost" onClick={()=>simulateAwaitingContinue(objectId,current.id,false)}>模拟应用关闭（正在确认执行状态 → 系统中断场景）</Button>
-                  <Button variant="ghost" onClick={()=>simulateAwaitingContinue(objectId,current.id,true)}>模拟中断后无法确认（异常 · 无法确认是否已停止场景）</Button>
+                  <Button variant="ghost" onClick={()=>simulateAwaitingContinue(objectId,current.id,true)}>模拟中断后无法确认（状态待确认 · 无法确认是否已停止场景）</Button>
                   <Button variant="ghost" onClick={()=>simulateModelOutage(objectId,current.id)}>模拟模型服务中断（等待模型服务恢复 → 系统中断场景）</Button>
-                  <Button variant="ghost" onClick={()=>requestCancelRun(objectId,current.id,true)}>模拟停止失败（异常 · 停止失败场景）</Button>
+                  <Button variant="ghost" onClick={()=>requestCancelRun(objectId,current.id,true)}>模拟停止失败（状态待确认 · 停止失败场景）</Button>
                 </>}
                 <Button variant="ghost" onClick={()=>setDemoModelDown(value => !value)}>{demoModelDown ? "恢复模型可用" : "模拟执行模型不可用（无法继续评测场景）"}</Button>
                 {current.mcpSource && <Button variant="ghost" onClick={()=>setDemoConnectorDown(value => !value)}>{demoConnectorDown ? "恢复 SaaS 连接器可用" : "模拟 SaaS 连接器不可用（无法继续评测场景）"}</Button>}

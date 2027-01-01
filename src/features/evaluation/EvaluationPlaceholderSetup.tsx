@@ -50,8 +50,7 @@ export function useEvaluationPlaceholderSetup(cases: EvalCase[], sourceData?: Ev
   // 默认用 JSON 填写：预填所有运行参数的骨架，用户只需要填值；没有值的字段写成空字符串。
   const [data, setData] = useState<EvaluationParameters["data"]>(() => parameterFields(cases).reduce(
     (current, field) => readField(current, field) ? current : writeField(current, field, ""), sourceData ? structuredClone(sourceData) : {}))
-  // JSON 填写：和逐项填写共用同一份数据；JSON 无效时不能开始评测，也不能切回逐项填写。
-  const [mode, setMode] = useState<"form" | "json">("json")
+  // 运行参数只用 JSON 填写；JSON 无效时不能开始评测。
   const [text, setTextState] = useState(() => JSON.stringify(data, null, 2))
   const [jsonInvalid, setJsonInvalid] = useState(false)
   const setText = (value: string) => {
@@ -78,30 +77,24 @@ export function useEvaluationPlaceholderSetup(cases: EvalCase[], sourceData?: Ev
   const variableWarnings = sessionVariableWarnings(cases)
   return {
     affected, previews, data, missing, otherErrors, fields, usage, emptyFields, variableWarnings,
-    mode, text, setText, jsonInvalid, expectedOnlyPattern,
-    toJson: () => { setTextState(JSON.stringify(data, null, 2)); setJsonInvalid(false); setMode("json") },
-    toForm: () => { if (!jsonInvalid) setMode("form") },
+    text, setText, jsonInvalid, expectedOnlyPattern,
     format: () => { if (!jsonInvalid) setTextState(JSON.stringify(data, null, 2)) },
-    setField: (field: string, value: string) => setData(current => writeField(current, field, value)),
     valid: !jsonInvalid && !errors.length && !emptyFields.length,
     parameters: affected.length || Object.keys(data).length ? { data } : undefined,
   }
 }
 
-/** 运行参数：逐项填写用例里引用的参数。重跑时沿用来源报告的值，只读展示。 */
+/** 运行参数：用 JSON 填写用例里引用的参数。重跑时沿用来源报告的值，只读展示。 */
 export function EvaluationPlaceholderSetup({ setup, attempted, locked }: { setup: ReturnType<typeof useEvaluationPlaceholderSetup>; attempted: boolean; locked?: boolean }) {
   if (!setup.affected.length && !setup.variableWarnings.length) return null
   const sendHint = locked ? "这一轮的用户输入缺少运行参数，无法发送。" : "这一轮的用户输入缺少运行参数，无法发送。请在上方补充。"
   const expectedHint = locked ? "这一轮的预期结果缺少运行参数，无法评分。" : "这一轮的预期结果缺少运行参数，无法评分。请在上方补充。"
   const expectedOnlyHint = "这一轮的预期结果里只能用运行参数，请修改用例。"
-  const json = setup.mode === "json" && !locked
   return <section className="eval-placeholder-card" aria-labelledby="evaluation-placeholder-label">
-    <h3 id="evaluation-placeholder-label" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: 44, margin: 0, fontSize: "inherit" }}><span className="eval-placeholder-title">运行参数{!locked && !!setup.fields.length && (json
-      ? <Button size="small" className="eval-json-toggle" disabled={setup.jsonInvalid} title={setup.jsonInvalid ? "JSON 有误，修正后才能切回" : undefined} onClick={setup.toForm}>逐项填写</Button>
-      : <Button size="small" icon="code-lines" className="eval-json-toggle" onClick={setup.toJson}>以 JSON 格式填写</Button>)}</span><PlaceholderGuideLink section="运行参数" icon /></h3>
+    <h3 id="evaluation-placeholder-label" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: 44, margin: 0, fontSize: "inherit" }}><span className="eval-placeholder-title">运行参数</span><PlaceholderGuideLink section="运行参数" icon /></h3>
     <div className="eval-placeholder-setup">
       {!!setup.variableWarnings.length && <div className="eval-notice eval-variable-warnings" role="status">{setup.variableWarnings.map(warning => <p key={warning}>{warning}</p>)}</div>}
-      {json && <div className="eval-json-pane">
+      {!locked && !!setup.fields.length && <div className="eval-json-pane">
         <div className="eval-json-toolbar"><span className="eval-muted">全部运行参数，按 JSON 填写</span><button type="button" className="eval-link-button" disabled={setup.jsonInvalid} onClick={setup.format}>格式化</button></div>
         <div className="eval-json-editor" data-invalid={setup.jsonInvalid || (attempted && !!setup.emptyFields.length)}>
           <EvaluationJsonEditor value={setup.text} invalid={setup.jsonInvalid} onChange={setup.setText} />
@@ -109,19 +102,7 @@ export function EvaluationPlaceholderSetup({ setup, attempted, locked }: { setup
         {setup.jsonInvalid && <p className="eval-field-error" role="alert">请输入有效的 JSON 对象。</p>}
         {!setup.jsonInvalid && !!setup.emptyFields.length && <p className={attempted ? "eval-field-error" : "eval-muted"}>还没填写：{setup.emptyFields.join("、")}</p>}
       </div>}
-      {!json && !!setup.fields.length && <div className="eval-parameter-form" role="group" aria-labelledby="evaluation-placeholder-label">
-        {setup.fields.map(field => {
-          const value = readField(setup.data, field)
-          const empty = !value.trim()
-          return <label key={field} className="eval-parameter-row" data-missing={!locked && empty || undefined}>
-            <span className="eval-parameter-name">{field}<small className="eval-muted">{setup.usage(field)} 条用例引用</small></span>
-            <input className="eval-parameter-input" data-parameter-field={field} value={value} readOnly={locked}
-              placeholder={locked ? undefined : "请填写"} aria-invalid={!locked && attempted && empty || undefined}
-              onChange={event => setup.setField(field, event.target.value)} />
-            {!locked && attempted && empty && <small className="eval-field-error">请填写这个参数</small>}
-          </label>
-        })}
-      </div>}
+      {locked && !!setup.fields.length && <pre className="eval-json-readonly" aria-label="运行参数（沿用来源报告，只读）">{JSON.stringify(setup.data, null, 2)}</pre>}
       {!locked && !!setup.otherErrors.length && <div className="eval-placeholder-diagnostics" id="evaluation-placeholder-diagnostics" role="status">
         {setup.otherErrors.map(error => <p key={error} className="eval-field-error">{error}</p>)}
       </div>}

@@ -184,7 +184,11 @@ export function qualitySections(items:{code:string;state?:string;conclusion?:{ki
   // 卡片标题按修改建议汇总：「建议：原因、原因」，原因取提示的第一句，用顿号连接。
   const shortCause = (conclusion: {hint?: string; source?: string; reason?: string}) =>
     (causeOnly(conclusion.hint, conclusion.source) || conclusion.reason || "").replace(/。$/, "").split("，")[0]
-  const causeList = (entries: {conclusion: {hint?: string; source?: string; reason?: string}}[]) => [...new Set(entries.map(entry => shortCause(entry.conclusion)).filter(Boolean))].join("、")
+  // 原因超过两个时，标题只写前两个加「等 N 类原因」，全部原因见展开后的具体证据（RV-16，2027-01-01 产品确认）。
+  const causeList = (entries: {conclusion: {hint?: string; source?: string; reason?: string}}[]) => {
+    const causes = [...new Set(entries.map(entry => shortCause(entry.conclusion)).filter(Boolean))]
+    return causes.length > 2 ? `${causes.slice(0, 2).join("、")}等 ${causes.length} 类原因` : causes.join("、")
+  }
   const environmentCard = environmentCases.length ? {
     problem: causeList(environmentCases),
     cases: environmentCases.map(entry => entry.index),
@@ -381,15 +385,15 @@ export function qualitySections(items:{code:string;state?:string;conclusion?:{ki
   // 没有分数的未通过：每个原因一张卡，涉及用例多的在前。
   // 展开后的格式和有分数的卡一致：具体证据、修改建议；涉及维度、根因分析来自评分模型，这里没有。
   const unscoredSuggestion: Record<string, string> = {
-    "组件检查未通过": "检查被测物打开和操作业务组件的步骤",
-    "执行超时": "检查被测物是否卡在某一步，或减少一次执行的步骤",
-    "上下文超限": "减少被测物一次读取或返回的内容",
-    "追问次数过多": "让被测物在信息足够时直接执行，减少追问",
-    "追问选项不符": "检查被测物给出的选项是否包含业务上的正确答案",
+    "组件检查未通过": "检查被测对象打开和操作业务组件的步骤",
+    "执行超时": "检查被测对象是否卡在某一步，或减少一次执行的步骤",
+    "上下文超限": "减少被测对象一次读取或返回的内容",
+    "追问次数过多": "让被测对象在信息足够时直接执行，减少追问",
+    "追问选项不符": "检查被测对象给出的选项是否包含业务上的正确答案",
     "组件调用方式不符": "让组件通过平台提供的工具通道调用工具",
-    "重复打开组件": "检查被测物为什么重复打开同一个组件",
-    "打开组件过多": "检查被测物为什么一轮里连续打开多个组件",
-    "得分不足": "查看逐条用例的评分结果，按薄弱维度修改被测物",
+    "重复打开组件": "检查被测对象为什么重复打开同一个组件",
+    "打开组件过多": "检查被测对象为什么一轮里连续打开多个组件",
+    "得分不足": "查看逐条用例的评分结果，按薄弱维度修改被测对象",
   }
   const evidenceList = (rows: string[]) => `<div><b>${t("具体证据")}：</b></div><ul class="execution-issue-cases">${rows.join("")}</ul>`
   const suggestionLine = (text: string) => `<div><b>${t("修改建议")}：</b>${escape(translate(text))}</div>`
@@ -397,7 +401,7 @@ export function qualitySections(items:{code:string;state?:string;conclusion?:{ki
   const unscoredCards = [...unscoredGroups].map(([reason, indices]) => ({ size: indices.length, html: card("product", "P0",
     `${escape(translate(reason))}（${indices.length} ${t("条用例")}）`, indices,
     evidenceList(indices.map(i => { const q = items[i].quality; return `<li>${link(i, "")} · ${reason === "得分不足" && q?.status === "complete" ? `${q.score} ${t("分")}，${t("评分模型没有给出扣分项")}` : escape(translate(items[i].conclusion?.hint ?? reason))}</li>` }))
-    + suggestionLine(unscoredSuggestion[reason] ?? "查看逐条用例执行结果，按原因修改被测物")) }))
+    + suggestionLine(unscoredSuggestion[reason] ?? "查看逐条用例执行结果，按原因修改被测对象")) }))
   // 产物问题的顺序：P0 → P1 → P2；同一级里涉及用例多的在前，相同时扣分多的在前。
   const highCards = productCard("high")
   const scoredHigh = productGroups("high").map((group, index) => ({ size: group.cases.size, points: group.points, html: highCards[index] }))
@@ -408,7 +412,7 @@ export function qualitySections(items:{code:string;state?:string;conclusion?:{ki
   // 执行问题的顺序：环境问题 → 用例或运行参数有问题 → 执行过程未授权 → 评测环境或服务出错 → 评测被系统中断。用户要先动手处理的排前面。
   const sourceOrder = ["用例或运行参数有问题", "执行过程未授权", "评测环境或服务出错", "评测被系统中断"]
   const sourceSuggestion: Record<string, string> = {
-    "用例或运行参数有问题": "修改用例或运行参数", "执行过程未授权": "确认被测物的授权要求",
+    "用例或运行参数有问题": "修改用例或运行参数", "执行过程未授权": "确认被测对象的授权要求",
     "评测环境或服务出错": "稍后继续评测", "评测被系统中断": "继续评测",
   }
   const executionHtml = [...executionGroups].sort((a, b) => (sourceOrder.indexOf(a[0]) + 1 || 99) - (sourceOrder.indexOf(b[0]) + 1 || 99) || b[1].length - a[1].length)
@@ -421,12 +425,12 @@ export function qualitySections(items:{code:string;state?:string;conclusion?:{ki
   const productCount = findings.size + unscoredCount
   const execCardCount = (environmentCard ? 1 : 0) + executionCount
   const issueStats = productCount && execCardCount ? [
-    `<button type="button" class="issue-stat-chip" data-issue-filter="product" aria-pressed="false">${t("被测物问题")} × ${productCount}</button>`,
+    `<button type="button" class="issue-stat-chip" data-issue-filter="product" aria-pressed="false">${t("被测对象问题")} × ${productCount}</button>`,
     `<button type="button" class="issue-stat-chip" data-issue-filter="exec" aria-pressed="false">${t("执行问题")} × ${execCardCount}</button>`,
   ].join("") : ""
   const executionSection = environmentHtml || executionHtml
     ? `<h4 class="issue-group-title">${t("执行问题")}</h4>${environmentHtml}${executionHtml}` : ""
-  const productSection = productCards && executionSection ? `<h4 class="issue-group-title">${t("被测物问题")}</h4>${productCards}` : productCards
+  const productSection = productCards && executionSection ? `<h4 class="issue-group-title">${t("被测对象问题")}</h4>${productCards}` : productCards
   // 逐例标题栏显示的执行耗时和执行点数（原附录 A 的内容）。
   const caseMetrics = (index: number) => ({ elapsed: elapsed[index] === undefined ? undefined : escape(evaluationDuration(elapsed[index], locale)), credits: items[index].executionCredits === undefined ? undefined : String(Number(items[index].executionCredits.toFixed(4))) })
   return {detail,qualityOverview,performance,performanceTitle,summary,countsLine,caseMetrics,

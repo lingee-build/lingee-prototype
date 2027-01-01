@@ -11,10 +11,10 @@ export type EvalEnvironment = "sandbox" | "production"
 export const currentEvaluationEnvironment: EvalEnvironment = "sandbox"
 export const environmentLabel = (environment?: EvalEnvironment) => environment ? environment === "sandbox" ? "沙箱" : "生产" : "环境未记录"
 export const executionIssues = {
-  tool_unavailable: { stage: "工具调用", reason: "当前环境未提供所需工具", action: "检查技能依赖的工具是否已配置并可用，再重新执行" },
-  connection_failed: { stage: "连接业务服务", reason: "无法连接业务服务，未取得业务数据", action: "检查连接配置和服务状态，恢复后重新执行" },
-  timeout: { stage: "等待执行回复", reason: "执行超过默认等待时间，未取得完整回复", action: "检查服务响应情况，稍后重新执行" },
-  clarification_unmatched: { stage: "澄清回复", reason: "实际追问未匹配到配置的澄清回复", action: "根据实际追问补充澄清回复，再重新执行" },
+  tool_unavailable: { stage: "工具调用", reason: "当前环境未提供所需工具", action: "检查技能依赖的工具是否已配置并可用，再继续评测" },
+  connection_failed: { stage: "连接业务服务", reason: "无法连接业务服务，未取得业务数据", action: "检查连接配置和服务状态，恢复后继续评测" },
+  timeout: { stage: "等待执行回复", reason: "执行超过默认等待时间，未取得完整回复", action: "检查服务响应情况，稍后重跑" },
+  clarification_unmatched: { stage: "澄清回复", reason: "实际追问未匹配到配置的澄清回复", action: "根据实际追问补充澄清回复，再重跑" },
   auth_required: { stage: "追问", reason: "第 1 轮要求登录授权，评测无法代为授权", action: "" },
   journey_unresolved: { stage: "组件操作", reason: "第 1 轮的组件操作描述无法识别，组件操作未执行", action: "" },
   service_unavailable: { stage: "模型服务", reason: "执行模型服务不可用", action: "" },
@@ -239,7 +239,7 @@ export const isActiveRun = (run: EvalRun) => ["running", "judging", "stopping", 
 
 /** 面向用户的评测状态：进行中 / 已完成 / 未完成 / 异常。由用例结论推导，不照搬后端运行状态。 */
 export type RunPhase = "active" | "completed" | "aborted" | "abnormal"
-export const runPhaseLabels: Record<RunPhase, string> = { active: "进行中", completed: "已完成", aborted: "未完成", abnormal: "异常" }
+export const runPhaseLabels: Record<RunPhase, string> = { active: "进行中", completed: "已完成", aborted: "未完成", abnormal: "状态待确认" }
 export type ConclusionKind = "pass" | "fail" | "error" | "skipped" | "active"
 export const conclusionLabels: Record<Exclude<ConclusionKind, "active">, string> = { pass: "通过", fail: "未通过", error: "执行失败", skipped: "未执行" }
 /** 执行失败的来源：让用户知道问题出在哪一方。 */
@@ -259,7 +259,7 @@ export function caseConclusion(result: EvalResult): CaseConclusion {
   const failed = (source: ConclusionSource, reason: string, detail: string): CaseConclusion => ({ kind: "error", label: "执行失败", reason, source, hint: `${source}：${detail}` })
   if (result.status === "skipped") return placeholder && rounds.every(turn => turn.placeholderError)
     ? placeholderConclusion(placeholder, rounds)
-    : { kind: "skipped", label: "未执行", hint: "还没有发给被测物。" }
+    : { kind: "skipped", label: "未执行", hint: "还没有发给被测对象。" }
   if (result.status === "cancelled") return result.interruptedBy === "system"
     ? failed("评测被系统中断", "执行中断", "中断时这条用例正在执行。")
     : failed("手动中止执行", "执行中断", "中止时这条用例正在执行。")
@@ -282,7 +282,7 @@ export function caseConclusion(result: EvalResult): CaseConclusion {
   if (issue === "clarification_unmatched" && turnsOf(result).length > 1) {
     const at = rounds.findIndex(turn => turn.issue === "clarification_unmatched")
     const asked = rounds[at]?.clarification?.match(/实际追问：(.+)/)?.[1]?.trim()
-    return failed("用例或运行参数有问题", "用例未配置追问的自动回复", `第 ${at + 1} 轮被测物追问了「${asked ?? "…"}」，用例没有配置对应的自动回复。`)
+    return failed("用例或运行参数有问题", "用例未配置追问的自动回复", `第 ${at + 1} 轮被测对象追问了「${asked ?? "…"}」，用例没有配置对应的自动回复。`)
   }
   if (quality.total !== undefined) return quality.total >= 60 ? { kind: "pass", label: "通过" }
     : { kind: "fail", label: "未通过", reason: "得分不足", hint: quality.issue ? quality.issue : "未达到预期结果。" }
@@ -363,20 +363,20 @@ export const unchangedRetryReasons = ["需要授权", "用例中组件操作描�
 /** 计数悬浮提示：一句话说明结论的意思，下面按类别列出包含的情况；只写原因，不提分数。页面、报告和下载的报告共用这一份。 */
 export interface ConclusionScope { summary: string; items: [string, string][] }
 export const conclusionScopeDetails: Record<"fail" | "error" | "skipped", ConclusionScope> = {
-  fail: { summary: "被测物的表现没有达到要求。", items: [
+  fail: { summary: "被测对象的表现没有达到要求。", items: [
     ["得分不足", "得分低于 60 分"],
     ["业务组件", "没有打开或检查未通过、调用工具的方式不符合要求、重复打开或一轮打开超过 5 个"],
     ["追问", "超过 5 次、选项中没有预设答案"],
     ["其他", "执行超时、内容超出模型上下文上限"],
   ] },
-  error: { summary: "评测没能完成这条用例，不代表被测物有问题。", items: [
+  error: { summary: "评测没能完成这条用例，不代表被测对象有问题。", items: [
     ["手动中止执行", "中止时这条用例正在执行"],
     ["评测被系统中断", "应用关闭、账号切换、模型服务长时间不可用等"],
     ["评测环境或服务出错", "业务服务连接失败、工具或组件不可用、组件加载或回传超时、模型或评分服务出错"],
-    ["执行过程未授权", "被测物要求登录或授权"],
+    ["执行过程未授权", "被测对象要求登录或授权"],
     ["用例或运行参数有问题", "组件操作描述无法识别、MCP 预期有歧义、会话变量未定义、缺少组件弹窗步骤、运行参数未填写等"],
   ] },
-  skipped: { summary: "用例还在排队，或评测中止时未开始执行，没有发给过被测物。", items: [] },
+  skipped: { summary: "用例还在排队，或评测中止时未开始执行，没有发给过被测对象。", items: [] },
 }
 /** 读屏用的纯文本。 */
 export const conclusionScopeText = (scope: ConclusionScope) => [scope.summary, ...scope.items.map(([label, text]) => `${label}：${text}。`)].join("")
@@ -718,7 +718,7 @@ export function continueRun(key: string, id: string): string | undefined {
  */
 export function recheckRun(key: string, id: string): string | undefined {
   const run = (useEvaluation.getState().runs[key] || []).find(r => r.id === id)
-  if (!run || runPhase(run) !== "abnormal") return "评测不处于异常状态，不需要重新确认。"
+  if (!run || runPhase(run) !== "abnormal") return "评测不是「状态待确认」，不需要重新确认。"
   const interruptedAt = run.awaitingContinueAt
   cancelRun(key, id)
   // 确认已停止：手动停止的回到「未完成 · 手动停止」，其余回到「未完成 · 系统中断」。
@@ -958,7 +958,7 @@ export function evaluateChecks(checks: EvalCheck[], item: EvalCase, checkedAt: n
           : operator === "none" ? included.length ? `出现禁止关键词：${included.join("、")}` : "未出现任何禁止关键词。"
           : matched ? `包含关键词：${included.join("、")}` : `缺少关键词：${words.filter(word => !included.includes(word)).join("、")}`
         return { ...c, verdict: matched === undefined ? "unknown" : matched ? "passed" : "failed", actual, evidence: `${overall ? "最后一轮" : "本轮"}最终回复：${trace.response || "（空回复）"}` }
-      } catch { return { ...c, verdict: "unknown", actual: "正则表达式无效，未完成检查。", evidence: "请检查表达式后重新运行。" } }
+      } catch { return { ...c, verdict: "unknown", actual: "正则表达式无效，未完成检查。", evidence: "请检查表达式后重跑。" } }
     }
     if (kind === "file") {
       const path = c.text.trim()
@@ -1064,7 +1064,7 @@ export function caseValidation(value: EvalCase): string {
     if (turn.rules.some(r => !r.match.trim() || !r.responses.length || r.responses.some(v => Array.isArray(v) ? !v.length || v.some(option => !option.trim()) : !v.trim()))) return `第 ${i + 1} 轮澄清追问和自动回复不能为空。`
   }
   const checks = [...(value.checks || []), ...turns.flatMap(t => checksOf(t))]
-  if (!checks.length && !turns.some(t => t.component?.checks.some(c => c.trim()))) return "请填写被测物回复或业务组件的验收条件。"
+  if (!checks.length && !turns.some(t => t.component?.checks.some(c => c.trim()))) return "请填写被测对象回复或业务组件的验收条件。"
   return checks.map(checkValidation).find(Boolean) || ""
 }
 

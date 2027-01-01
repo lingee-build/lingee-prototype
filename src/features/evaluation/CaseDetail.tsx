@@ -23,7 +23,7 @@ function Standards({ checks, component }: { checks: EvalCheck[]; component?: Eva
   const answer = checks.filter(check => checkKind(check) === "natural").map(checkDescription).filter(text => text.trim()).join("\n")
   return <section className="eval-check-editor">
     <h3 className="eval-section-title">预期结果</h3>
-    {component && <span className="eval-field-label eval-expected-part">被测物表现</span>}
+    {component && <span className="eval-field-label eval-expected-part">被测对象表现</span>}
     {answer ? <div className="eval-readonly-field">{answer}</div> : component && <p className="eval-muted">未填写</p>}
     {checks.filter(check => checkKind(check) !== "natural").map(check => {
       const kind = checkKind(check)

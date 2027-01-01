@@ -33,3 +33,14 @@ export function suggestEvaluationRegex(intent: string): { pattern: string; expla
   if (/日期/.test(intent) && /YYYY-MM-DD|年-月-日|2026-10-31/i.test(intent)) return { pattern: "\\b[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\\b", explanation: "匹配 YYYY-MM-DD 格式，限制月份为 01–12、日期为 01–31，不校验闰年或每月天数" }
   return undefined
 }
+
+/**
+ * 出错时给用户看的文案：只显示已写成用户文案的中文错误；
+ * 接口原文、错误码（如 EVALUATION_*）、英文异常和夹着字段名的文案一律换成通用文案。
+ */
+export function evaluationErrorText(error: unknown, fallback: string): string {
+  const message = error instanceof Error ? error.message.trim() : ""
+  if (!message || !/[\u4e00-\u9fff]/.test(message)) return fallback
+  if (/[A-Z][A-Z0-9]*_[A-Z0-9_]+|\b[a-z]+[A-Z][A-Za-z]*\b|Error|undefined|null|\bat\s/.test(message)) return fallback
+  return message
+}

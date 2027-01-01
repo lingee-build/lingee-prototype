@@ -76,7 +76,7 @@ export function repairDisabledReason(objectId: string, run: EvalRun, editable: b
   // 与业务一致：按执行模型分别取最新一份报告（同一批次的报告视为同一份）。旧报告评测的是旧版本的产物，扣分可能已经修过。
   const model = run.models?.execution.id
   const latest = useEvaluation.getState().runs[objectId]?.find(r => !occupiesSlot(r) && r.models?.execution.id === model)
-  if (latest && latest.id !== run.id && (!run.batchId || latest.batchId !== run.batchId)) return "这个执行模型有更新的报告，旧报告评测的是旧版本被测物"
+  if (latest && latest.id !== run.id && (!run.batchId || latest.batchId !== run.batchId)) return "这个执行模型有更新的报告，旧报告评测的是旧版本被测对象"
   const result = resultId ? run.results.find(r => r.id === resultId) : undefined
   if (resultId && !result) return "未找到此用例的评测结果"
   if (result) {

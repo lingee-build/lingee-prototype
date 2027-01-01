@@ -1,3 +1,4 @@
+import { evaluationErrorText } from "@/services/evaluation-text"
 import { EvaluationSelect } from "./EvaluationSelect"
 import { CaseDetail } from "./CaseDetail"
 import { useRef, useState } from "react"
@@ -43,7 +44,7 @@ export function ImportCases({ objectId, close, onImported }: { objectId: string;
       setFiles(await bundle.attachments(parsed.references.map(ref => ref.names).flat()))
       setPreview(parsed)
     } catch (error) {
-      setIssues([error instanceof Error ? error.message : "无法读取导入文件，请检查文件是否损坏或加密。"])
+      setIssues([evaluationErrorText(error, "无法读取导入文件，请检查文件是否损坏或加密。")])
     } finally { setBusy(false) }
   }
   const confirmationFooter = <footer className="eval-import-footer"><div className="eval-import-footer-actions"><Button variant="primary" disabled={busy || !candidates.length} onClick={async () => {
@@ -84,7 +85,7 @@ export function ImportCases({ objectId, close, onImported }: { objectId: string;
           let cleanupError = ""
           try { await removeEvaluationAttachments(cleanupPending.current); cleanupPending.current = [] }
           catch { cleanupError = "新存附件清理尚未完成，请恢复本地存储后重试；重试会先清理残留附件。" }
-          setIssues([e instanceof Error ? e.message : "保存失败，请重试", cleanupError].filter(Boolean))
+          setIssues([evaluationErrorText(e, "导入的用例保存失败，请稍后重试。"), cleanupError].filter(Boolean))
         } finally { locked.current = false; setBusy(false) }
       }}>{mode === "overwrite" ? "确认覆盖导入" : "确认增量导入"}</Button></div></footer>
   return <section className="eval-import" aria-label="导入用例"><div className="eval-import-scroll">

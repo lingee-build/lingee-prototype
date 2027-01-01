@@ -209,7 +209,7 @@ export function evaluationReportPreviewHtml(
   // 不展示「剔除环境问题后均分」，计分逻辑不变。
   const scoreTip = tip("综合得分是除未执行和执行失败（环境问题除外）外，所有用例得分的平均值；环境问题和没有分数的未通过按 0 分计入。")
   // 状态在页面标题行用徽章显示；下载的报告没有标题行，徽章放在头部开头。还没有分数时不显示等级和综合得分。
-  const phaseKey = ({"进行中":"active","已完成":"completed","未完成":"aborted","异常":"abnormal"} as Record<string,string>)[run.phaseLabel ?? ""] ?? "completed"
+  const phaseKey = ({"进行中":"active","已完成":"completed","未完成":"aborted","异常":"abnormal","状态待确认":"abnormal"} as Record<string,string>)[run.phaseLabel ?? ""] ?? "completed"
   const phaseBadge = placement !== "embedded" && run.phaseLabel ? `<span class="phase-badge" data-phase="${phaseKey}">${escape(run.phaseLabel)}${run.subStateLabel ? `<span class="phase-sub"> · ${escape(run.subStateLabel)}</span>` : ""}</span>` : ""
   const hasScore = headScore.score !== null && headScore.score !== undefined
   // 还没有分数时保留等级和综合得分的位置，显示「—」：进行中写「评分后显示」，已结束写「没有可统计的评分」。四个计数始终显示，进行中按实时值更新。
@@ -536,7 +536,7 @@ body {padding-bottom:36px}
               ? `<p class="turn-losses"><a href="#case-${i}-losses">${t("查看本轮扣分项")}</a></p>` : ""
             const componentExpected = turn.component ? `<div class="report-standard"><strong>${t("业务组件交互")}</strong><div class="io-text">${escape(t("组件"))}：${escape(turn.component.name)}\n${escape(t("模拟用户操作"))}：${turn.component.actions.map(escape).join("；")}\n${escape(t("验收条件"))}：${turn.component.checks.map(escape).join("；")}</div></div>` : ""
             const replyExpected = expected.length
-              ? `<div class="report-standard">${turn.component ? `<strong>${t("被测物表现")}</strong>` : ""}<div class="io-text">${expected.join("\n")}</div></div>` : ""
+              ? `<div class="report-standard">${turn.component ? `<strong>${t("被测对象表现")}</strong>` : ""}<div class="io-text">${expected.join("\n")}</div></div>` : ""
             const expectedBlock = replyExpected || componentExpected ? replyExpected + componentExpected : `<p class="muted">${t("本轮没有填写预期结果")}</p>`
             const config = rules || materials.length
               ? `<details class="turn-config"><summary>${t("本轮用例配置")}</summary>${rules}${materials.length ? `<div class="report-standard"><strong>${t("参考材料")}${tip("评分时会参考")}</strong><div class="io-text">${materials.join("\n")}</div></div>` : ""}</details>` : ""
