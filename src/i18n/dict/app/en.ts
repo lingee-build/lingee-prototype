@@ -3336,6 +3336,7 @@ export const dict = {
   "kcode.skillDev.batch.dialog.submitFailed": "Submit failed",
   "kcode.skillDev.batch.dialog.alreadyUpToDate": "Already up to date",
   "kcode.skillDev.batch.step.select": "Select skills",
+  "kcode.skillDev.batch.step.confirm": "Confirm content",
   "kcode.skillDev.batch.step.check": "Check",
   "kcode.skillDev.batch.step.submit": "Submit",
   "kcode.skillDev.batch.step.result": "Result",
@@ -3380,7 +3381,6 @@ export const dict = {
   "kcode.skillDev.batch.dialog.retry": "Retry",
   "kcode.skillDev.batch.dialog.later": "Later",
   "kcode.skillDev.batch.dialog.gotIt": "Got it",
-  "kcode.skillDev.batch.dialog.startCheck": "Start check",
     "kcode.skillDev.batch.dialog.limitWarn": "A batch operation supports up to 20 skills. Please reduce the selection.",
     "kcode.skillDev.batch.dialog.resourcePending": "Missing resources, pending update",
     "kcode.skillDev.batch.dialog.resResolved": "Resolved",
@@ -3735,7 +3735,7 @@ export const dict = {
   "kcode.skillSubmit.pathSelect.personalDesc":
     "Suitable for individual use; submitted to Work instantly after security checks, no review required",
   "kcode.skillSubmit.pathSelect.cancel": "Cancel",
-  "kcode.skillSubmit.pathSelect.submit": "Submit",
+  "kcode.skillSubmit.pathSelect.next": "Next",
 
   // ── Skill Submit: Enterprise Success ──
   "kcode.skillSubmit.success.title": "Submitted successfully! Awaiting admin review",

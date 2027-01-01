@@ -35,6 +35,8 @@ export interface Skill {
   n3Resolved?: boolean
   /** 引用的业务组件 appCode：技能本地测试时，模型通过技能调用此组件渲染 */
   componentRef?: string
+  /** 多个业务组件的完整引用清单；保留 componentRef 兼容只关联一个组件的存量技能 */
+  componentRefs?: string[]
   /** 技能所在目录的相对路径（如 skills/my-skill 或 .claude/skills/code-reviewer），用于详情和删除确认展示 */
   location?: string
   /** 复制自官方智能体的技能：记录官方来源与所属的本机智能体（只能随该智能体整包提交） */

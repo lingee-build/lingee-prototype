@@ -65,7 +65,7 @@ export function AgentSubmitPathDialog(props: { agent: Agent; enterpriseDisabledR
               props.onConfirm(route)
             }}
           >
-            <span className="flex items-center">{checking && <Icon name="loading" size="small" className="mr-1 size-3.5 animate-spin" />}{t("kcode.skillSubmit.pathSelect.submit")}</span>
+            <span className="flex items-center">{checking && <Icon name="loading" size="small" className="mr-1 size-3.5 animate-spin" />}{t("kcode.skillSubmit.pathSelect.next")}</span>
           </BrandButton>
         </div>
       </div>

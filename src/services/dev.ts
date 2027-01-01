@@ -9,6 +9,14 @@ import { tSync } from "@/i18n"
 import { STANDARD_AGENT_SOURCES } from "@/mock/fixtures/agent-extension"
 import { mcpAppInfo } from "@/mock/fixtures/dev"
 
+/** 技能声明关联的本机业务组件；联合提交与资源检测都按 componentRef 找同一份数据。 */
+export const jointComponentOf = (skill: Pick<Skill, "componentRef">) =>
+  skill.componentRef ? store.mcpApps.find((app) => app.appCode === skill.componentRef) : undefined
+
+/** 技能可关联多个本机组件；componentRef 兼容存量单组件数据，componentRefs 承载完整清单。 */
+export const skillComponentRefs = (skill: Pick<Skill, "componentRef" | "componentRefs">) =>
+  Array.from(new Set([...(skill.componentRefs ?? []), ...(skill.componentRef ? [skill.componentRef] : [])]))
+
 /** 三个开发页的数据服务（mock）。增删改都落在内存里，刷新页面恢复初始数据 */
 export const skillService = {
   list: () => latency(store.skills.filter(x => !evaluationObjectUnavailable(`skill:${x.id}`)), 350),

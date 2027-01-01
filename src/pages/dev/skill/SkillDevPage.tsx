@@ -10,7 +10,7 @@ import { cx } from "@/lib/cx"
 import { useT } from "@/i18n"
 import { SkillSubmitPathDialog, isFirstSubmission } from "@/features/skill-publish-scope/SkillPublishScopeDialog"
 import type { Skill } from "@/mock/fixtures/dev"
-import { consoleScopeService, skillService } from "@/services"
+import { consoleScopeService, mcpAppService, skillService } from "@/services"
 import { DEV_GRID, DevPageLayout, TOOL_ICON_BUTTON } from "@/features/dev-page/DevPageLayout"
 import { useDevList } from "@/features/dev-page/use-dev-list"
 import { useDuplicatedCodes } from "@/features/dev-page/duplicated-codes"
@@ -70,6 +70,8 @@ export function SkillDevPage() {
           onSubmitted={(skills, route, scopes) => {
             skills.forEach((skill) => {
               patch(skill.id, route === "personal" ? { personalInstalled: true, perChanged: false } : { enterpriseStatus: "submitted", entChanged: false, reason: undefined })
+              // 仅开发页单个提交带联提成员；批量提交保持现有逐技能行为。
+              if (config.skipSelect && skill.componentRef) void mcpAppService.patch(skill.componentRef, { mcpStatus: "PENDING_REVIEW" })
               // 只有首次发布才把发布范围带给 Console；Build 本地不存
               const scope = scopes?.[skill.name]
               if (route === "enterprise" && scope && isFirstSubmission(skill)) void consoleScopeService.submitFirst(skill.name, scope)

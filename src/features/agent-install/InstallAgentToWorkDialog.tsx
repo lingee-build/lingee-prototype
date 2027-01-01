@@ -8,6 +8,7 @@ import type { Agent } from "@/mock/fixtures/dev"
 import { skillService } from "@/services"
 import { pickAvatar } from "@/features/agent-config/form"
 import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
+import { WizardSteps } from "@/features/dev-page/WizardSteps"
 import { useEditSession } from "@/features/dev-page/use-edit-session"
 import { GroupBlock, LIST_BOX, ProgressHeader } from "@/features/skill-batch/steps"
 import { useAuth } from "@/stores/auth"
@@ -210,27 +211,7 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
 
         <div className="pr-8 mb-4 text-[18px] font-medium leading-[28px] text-text-strong shrink-0">{t("proto.agentInstall.work.title")}</div>
 
-        {/* 步骤条：样式与技能提交向导一致 */}
-        <div className="flex items-center mb-5 shrink-0">
-          {STEPS.map((stepKey, i) => (
-            <div className="contents" key={stepKey}>
-              {i > 0 && <div className={cx("flex-1 h-0.5 mx-1.5 mb-[18px] rounded-full", current > i ? "bg-[#B7C1FF]" : "bg-[rgba(0,0,0,0.08)]")} />}
-              <div className="flex flex-col items-center gap-1.5 shrink-0">
-                <div
-                  className={cx(
-                    "size-8 rounded-full flex items-center justify-center text-[14px]",
-                    current === i + 1 && "bg-[#495DFF] text-[#fff]",
-                    current > i + 1 && "bg-[color-mix(in_srgb,var(--primary-600)_10%,transparent)] text-[#495DFF]",
-                    current < i + 1 && "bg-[var(--surface-base)] text-text-weak",
-                  )}
-                >
-                  {current > i + 1 ? "✓" : i + 1}
-                </div>
-                <span className={cx("text-[12px] whitespace-nowrap", current === i + 1 ? "text-[#495DFF] font-medium" : "text-text-weak")}>{t(stepKey)}</span>
-              </div>
-            </div>
-          ))}
-        </div>
+        <WizardSteps steps={STEPS.map((label) => t(label))} current={current} />
 
         <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
           {phase === "confirm" && (
@@ -378,7 +359,7 @@ export function InstallAgentToWorkDialog(props: { agent: Agent }) {
             <>
               {cancelButton}
               <BrandButton variant="primary" size="normal" disabled={exists && !overwrite} onClick={() => void start()}>
-                {t(exists ? "proto.agentInstall.work.coverAndSubmit" : "proto.agentInstall.work.next")}
+                {t("proto.agentInstall.work.next")}
               </BrandButton>
             </>
           )}

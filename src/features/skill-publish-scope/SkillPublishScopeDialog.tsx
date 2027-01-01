@@ -126,7 +126,7 @@ export function SkillSubmitPathDialog(props: { skill: Skill; onConfirm: (route: 
         </div>
         <div className="flex justify-end gap-3 pt-6">
           <BrandButton variant="auxiliary" size="normal" onClick={dialog.close}>{t("kcode.skillSubmit.pathSelect.cancel")}</BrandButton>
-          <BrandButton variant="primary" size="normal" onClick={() => { dialog.close(); props.onConfirm(route) }}>{t("kcode.skillSubmit.pathSelect.submit")}</BrandButton>
+          <BrandButton variant="primary" size="normal" onClick={() => { dialog.close(); props.onConfirm(route) }}>{t("kcode.skillSubmit.pathSelect.next")}</BrandButton>
         </div>
       </div>
     </Dialog>
@@ -167,7 +167,7 @@ export function MarketScopeStep(props: { skill: Skill; scope: SkillScope; onChan
       <div className="flex items-center justify-between gap-4 px-4 py-3">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-[14px] leading-5 text-text-strong">{t("proto.skillScope.scopeLabel")}</span>
-          <span className="text-[12px] leading-4 text-text-weak">{t(SCOPE_HINT_FIRST)}</span>
+          {first && <span className="text-[12px] leading-4 text-text-weak">{t(SCOPE_HINT_FIRST)}</span>}
         </div>
         {first ? (
           <ScopeChecks value={props.scope} onChange={props.onChange} />

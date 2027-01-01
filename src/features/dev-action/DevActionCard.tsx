@@ -6,6 +6,7 @@ import { ScopeChecks } from "@/features/skill-publish-scope/SkillPublishScopeDia
 import { submitConfirmKey } from "@/features/mcp-app-detail/status"
 import type { McpApp } from "@/mock/fixtures/dev"
 import type { DevActionCardData, DevActionCardPart, DevCardState } from "@/mock/types"
+import { MembersList } from "./MembersList"
 
 /**
  * 会话内确认卡 / 结果卡（PRD《会话方式发起-技能》v0.8 §5、《会话方式发起-业务组件》v0.5 §5）：
@@ -121,21 +122,6 @@ function PendingBody(props: { part: DevActionCardPart }) {
 }
 
 /* ───────────────────────── 智能体确认卡：提交（选路径 → 确认内容）、撤回、导出、删除 ───────────────────────── */
-
-/** 一并提交 / 一并撤回的下级成员清单（智能体与技能 / 组件同名动作的差异所在） */
-function MembersList(props: { members: NonNullable<DevActionCardData["members"]>; titleKey?: string }) {
-  const t = useT()
-  return (
-    <div className="flex flex-col gap-1 rounded-[10px] border border-[var(--border-weak-base)] bg-[var(--surface-base)] p-2.5">
-      <span className="text-[12px] font-medium leading-[18px] text-text-strong">{t(props.titleKey ?? "proto.devCard.agent.submit.membersDesc")}</span>
-      {props.members.map((m) => (
-        <span key={`${m.kind}:${m.id}`} className="text-[13px] leading-[20px] text-text-base">
-          · {t(m.kind === "skill" ? "proto.devCard.agent.member.skill" : "proto.devCard.agent.member.component")} {m.name}
-        </span>
-      ))}
-    </div>
-  )
-}
 
 /** 路径选项（企业分发 / 个人自用）：企业不可用时置灰并显示原因 */
 function RouteOption(props: { title: string; desc: string; disabled?: boolean; onClick: () => void }) {
@@ -432,7 +418,7 @@ function SubmitBody(props: { part: DevActionCardPart; data: DevActionCardData })
         <div className="flex justify-end gap-3">
           <BrandButton variant="auxiliary" size="normal" onClick={() => send("cancel")}>{t("kcode.skillDev.action.cancel")}</BrandButton>
           <BrandButton variant="auxiliary" size="normal" onClick={() => send("back")}>{t("proto.devCard.submit.back")}</BrandButton>
-          <BrandButton variant="primary" size="normal" onClick={() => send("startCheck")}>{t("proto.devCard.submit.startCheck")}</BrandButton>
+          <BrandButton variant="primary" size="normal" onClick={() => send("startCheck")}>{t("proto.devCard.submit.next")}</BrandButton>
         </div>
       </>
     )

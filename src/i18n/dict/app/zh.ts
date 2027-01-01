@@ -3221,6 +3221,7 @@ export const dict = {
   "kcode.skillDev.batch.dialog.submitFailed": "提交失败",
   "kcode.skillDev.batch.dialog.alreadyUpToDate": "已是最新，无需提交",
   "kcode.skillDev.batch.step.select": "选择技能",
+  "kcode.skillDev.batch.step.confirm": "确认内容",
   "kcode.skillDev.batch.step.check": "检测",
   "kcode.skillDev.batch.step.submit": "提交",
   "kcode.skillDev.batch.step.result": "结果",
@@ -3265,7 +3266,6 @@ export const dict = {
   "kcode.skillDev.batch.dialog.retry": "重试",
   "kcode.skillDev.batch.dialog.later": "稍后",
   "kcode.skillDev.batch.dialog.gotIt": "知道了",
-    "kcode.skillDev.batch.dialog.startCheck": "开始检测",
         "kcode.skillDev.batch.dialog.limitWarn": "单次批量操作最多选择 20 个技能，请减少勾选数量。",
         "kcode.skillDev.batch.dialog.resourcePending": "资源缺失，待更新",
         "kcode.skillDev.batch.dialog.resResolved": "已解决",
@@ -3606,7 +3606,7 @@ export const dict = {
   "kcode.skillSubmit.pathSelect.personal": "个人自用",
   "kcode.skillSubmit.pathSelect.personalDesc": "适合本人独立使用，安全检测通过后即时提交到 Work，无需审核",
   "kcode.skillSubmit.pathSelect.cancel": "取消",
-  "kcode.skillSubmit.pathSelect.submit": "提交",
+  "kcode.skillSubmit.pathSelect.next": "下一步",
 
   // ── 技能提交：企业成功 ──
   "kcode.skillSubmit.success.title": "提交成功！等待管理员审核",

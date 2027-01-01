@@ -37,6 +37,8 @@ export interface BundleItem {
   changed?: boolean
   /** 平台内置技能：不提交，运行时直接可用 */
   builtin?: boolean
+  /** 智能体根节点的头像（会话确认卡树渲染用） */
+  avatar?: string
 }
 
 export const ROLE_LABEL: Record<ItemRole, string> = {
@@ -71,7 +73,7 @@ export const pendingBundleOf = (key: string) =>
 
 /** 解析一个智能体的一并提交清单：智能体 → 技能 → 业务组件，业务组件按 appCode 去重 */
 export function resolveBundle(agent: Agent, skills: Skill[], apps: McpApp[]): BundleItem[] {
-  const items: BundleItem[] = [{ key: `agent:${agent.id}`, kind: "agent", id: agent.id, name: agent.name, role: "submit", projectId: agent.projectId }]
+  const items: BundleItem[] = [{ key: `agent:${agent.id}`, kind: "agent", id: agent.id, name: agent.name, role: "submit", projectId: agent.projectId, avatar: agent.avatar }]
   const components = new Map<string, BundleItem>()
   for (const ref of agent.skills) {
     const skill = skills.find((x) => x.name === ref.skillName)

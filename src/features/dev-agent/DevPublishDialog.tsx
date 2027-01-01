@@ -10,6 +10,7 @@ import { publicUrl } from "@/lib/public-url"
 import { TeamAvatar } from "./AgentPicker"
 import { useAgentLookup } from "./use-dev-agent"
 import { releaseBackupHintKey } from "@/features/release-backup/ReleaseBackupDialog"
+import { WizardSteps } from "@/features/dev-page/WizardSteps"
 
 interface Check {
   name: string
@@ -39,29 +40,6 @@ export function runChecks(agent: Agent): Check[] {
 const SCOPE_ICON: Record<PublishScope, "user" | "multi-user" | "building"> = { personal: "user", team: "multi-user", tenant: "building" }
 
 const STEPS = ["proto.devAgentUi.submit.stepConfirm", "proto.devAgentUi.submit.stepCheck", "proto.devAgentUi.submit.stepSubmit"]
-function Stepper(props: { step: number }) {
-  const t = useT()
-  return (
-    <div className="flex items-center gap-3 rounded-[12px] bg-[var(--neutral-50)] px-4 py-2.5" data-testid="publish-steps">
-      {STEPS.map((label, i) => {
-        const n = i + 1
-        const active = n === props.step
-        const done = n < props.step
-        return (
-          <div key={label} className={cx("flex items-center gap-3", i < STEPS.length - 1 && "flex-1")}>
-            <span className="flex items-center gap-2">
-              <span className={cx("flex size-6 items-center justify-center rounded-full text-[12px] font-medium", active || done ? "bg-[#495DFF]" : "border border-[var(--border-weak-base)] bg-[var(--white-100,#fff)] text-text-weak")} style={active || done ? { color: "#fff" } : undefined}>
-                {done ? <Icon name="check-small" size="small" style={{ color: "#fff" }} /> : n}
-              </span>
-              <span className={cx("whitespace-nowrap text-[13px]", active ? "font-medium text-text-strong" : done ? "text-text-base" : "text-text-weak")}>{t(label)}</span>
-            </span>
-            {i < STEPS.length - 1 && <span className={cx("h-px flex-1", done ? "bg-[#495DFF]" : "bg-[var(--border-weak-base)]")} />}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
 
 /**
  * 开发智能体 / 团队发布：① 确认内容与发布范围 → ② 检测（规范、安全）→ ③ 提交结果。
@@ -129,7 +107,7 @@ export function DevPublishDialog(props: { agent: Agent; initialScope?: PublishSc
   return (
     <Dialog title={t(isTeam ? "proto.devAgentUi.submit.titleTeam" : "proto.devAgentUi.submit.titleAgent")} fit className="w-[640px] !max-w-[92vw] !rounded-[24px] overflow-hidden">
       <div className="flex max-h-[80vh] flex-col gap-5 overflow-y-auto px-6 pb-6" data-testid="dev-publish-dialog">
-        <div className="sticky top-0 z-10 -mx-6 bg-[var(--surface-raised-stronger-non-alpha,#fff)] px-6 pb-1"><Stepper step={step} /></div>
+        <div className="sticky top-0 z-10 -mx-6 bg-[var(--surface-raised-stronger-non-alpha,#fff)] px-6 pb-1"><WizardSteps data-testid="publish-steps" steps={STEPS.map((label) => t(label))} current={step} /></div>
         {step === 1 && (
           <>
             <div className="flex items-center gap-3">

@@ -8,6 +8,7 @@ import { useLocaleStore, useT } from "@/i18n"
 import { DynamicSkillIcon } from "@/features/dev-page/DynamicSkillIcon"
 import { skillDetailOf } from "@/mock/fixtures/skill-detail"
 import { conclusionOf, type InspectionScenario } from "@/mock/fixtures/inspection-report"
+import { jointComponentOf } from "@/services/dev"
 import { BATCH_MAX, type BatchItem, type BatchMode, type BatchRoute, type BatchRun } from "./use-batch-run"
 
 export const LIST_BOX = "max-h-[220px] min-h-0 overflow-y-auto rounded-[10px] border border-[var(--border-weak-base)]"
@@ -72,6 +73,7 @@ interface StepProps {
   run: BatchRun
   mode: BatchMode
   route: BatchRoute
+  single?: boolean
 }
 
 /** 进度条头部：左边是当前在做什么，右边是百分比 */
@@ -136,7 +138,23 @@ export interface ScopePicker {
   onChange: (skill: Skill, scope: SkillScope) => void
 }
 
-export function SelectStep({ run, mode, route, scopePicker }: StepProps & { scopePicker?: ScopePicker }) {
+/** 单个提交的联提组件跟在技能行下，层级与状态对齐智能体提交确认卡。 */
+function JointComponentRow({ skill }: { skill: Skill }) {
+  const t = useT()
+  const component = jointComponentOf(skill)
+  if (!component) return null
+  return (
+    <div className="relative ml-[54px] mr-3.5 flex items-center gap-2.5 pb-2.5 pt-1">
+      <span aria-hidden className="absolute -left-6 -top-2 h-7 w-4 rounded-bl-[10px] border-b border-l border-[var(--border-weak-base)]" />
+      <span className="flex size-[30px] shrink-0 items-center justify-center rounded-[8px] bg-[var(--blue-50)] text-[13px] font-medium text-[var(--blue-600)]">{component.appName.slice(0, 1)}</span>
+      <span className="min-w-0 truncate text-[13px] font-medium text-text-strong" title={component.appName}>{component.appName}</span>
+      <span className="shrink-0 rounded-[4px] border border-[var(--border-weak-base)] px-1.5 py-px text-[11px] leading-[16px] text-text-weak">{t("proto.devCard.agent.member.component")}</span>
+      <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[12px] text-[var(--primary-600)]"><span className="size-1.5 rounded-full bg-[var(--primary-600)]" />{t("proto.agentBundle.willSubmit")}</span>
+    </div>
+  )
+}
+
+export function SelectStep({ run, mode, route, single, scopePicker }: StepProps & { scopePicker?: ScopePicker }) {
   const t = useT()
   const locale = useLocaleStore((s) => s.locale)
   const [closed, setClosed] = useState<Record<string, boolean>>({})
@@ -148,7 +166,8 @@ export function SelectStep({ run, mode, route, scopePicker }: StepProps & { scop
     const status = channelStatusOf(item.skill, route)
     const state = conclusionOf(item.skill, locale, { scope: mode === "check" ? "check" : "submit" }).state
     return (
-      <label
+      <div>
+        <label
         className="flex items-center gap-2.5 px-3.5 py-[9px] transition-colors cursor-pointer hover:bg-[color-mix(in_srgb,var(--primary-600)_10%,transparent)]"
       >
         <input
@@ -180,7 +199,9 @@ export function SelectStep({ run, mode, route, scopePicker }: StepProps & { scop
             )}
           </div>
         )}
-      </label>
+        </label>
+        {single && mode === "submit" && item.selected && <JointComponentRow skill={item.skill} />}
+      </div>
     )
   }
 
@@ -392,7 +413,7 @@ export function CheckingStep({ run }: StepProps) {
 }
 
 /** 第 4 步（决策点 / 确认页）：检查模式展示结果；提交模式按提交成分四组分组 + 逐技能勾选，不通过组不可勾 */
-export function DecisionStep({ run, mode, route }: StepProps) {
+export function DecisionStep({ run, mode, route, single }: StepProps) {
   const t = useT()
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const toggleClosed = (key: string) => setClosed((cur) => ({ ...cur, [key]: !cur[key] }))
@@ -533,6 +554,7 @@ export function DecisionStep({ run, mode, route }: StepProps) {
           {item.skill.displayName}
         </span>
       </label>
+      {single && run.confirmSet.has(item.skill.id) && <JointComponentRow skill={item.skill} />}
       {item.failed.some((x) => x.level === "warn") && (
         <div className="pl-[54px] pr-3.5 pb-2.5 flex flex-col gap-0.5">
           <IssueLines items={item.failed.filter((x) => x.level === "warn")} tone="warn" />

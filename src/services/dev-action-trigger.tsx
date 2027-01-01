@@ -20,7 +20,7 @@ import { usePersonalSkills } from "@/stores/personal-skills"
 import { usePrompt } from "@/stores/prompt"
 import { useSync } from "@/stores/sync"
 import { sessionService } from "@/services/session"
-import { agentService, mcpAppService, skillService } from "@/services/dev"
+import { agentService, jointComponentOf, mcpAppService, skillService } from "@/services/dev"
 import { resolveBundle } from "@/features/agent-bundle-submit/bundle"
 import { sleep } from "@/mock/latency"
 import { patchDevActionCard, pushDevActionCard } from "@/mock/stream-engine"
@@ -653,11 +653,10 @@ function installCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardP
   })
 }
 
-/** 技能关联的本机业务组件（联合提交 / 整单撤回的联提成员，US-2026-010540）：PRD v1.3 提交卡上列出清单 */
+/** 技能关联的本机业务组件（联合提交 / 整单撤回的联提成员，US-2026-010540）：与机制侧同一 BundleItem 形状，随行清单树共用 MemberTree 渲染 */
 function jointMembersOf(skill: Skill): DevActionCardData["members"] {
-  if (!skill.componentRef) return undefined
-  const app = devStore.mcpApps.find((x) => x.appCode === skill.componentRef)
-  return app ? [{ kind: "component", id: app.appCode, name: app.appName }] : undefined
+  const app = jointComponentOf(skill)
+  return app ? [{ key: `component:${app.appCode}`, kind: "component", id: app.appCode, name: app.appName, role: "submit", version: app.version, projectId: app.projectId }] : undefined
 }
 
 /** 提交（会话卡）：选路径 →（企业且首次提交）选发布范围 → 检测 → 确认 → 提交 */
@@ -1513,9 +1512,8 @@ export function openAgentConfirm(agent: Agent, action: AgentConfirmAction, optio
 
 /** 一并提交的下级：本地引用的技能与它绑定的组件（role=submit；被占用 / 缺失的由前置口径另行说明） */
 function submitMembersOf(agent: Agent): NonNullable<DevActionCardData["members"]> {
+  // 全量 bundle（含云端引用与阻断项）：会话卡与机制侧提交向导显示同一棵树、同一套角色状态
   return resolveBundle(agent, devStore.skills, devStore.mcpApps)
-    .filter((x) => x.kind !== "agent" && x.role === "submit")
-    .map((x) => ({ kind: x.kind === "skill" ? ("skill" as const) : ("component" as const), id: x.id, name: x.name }))
 }
 
 function agentCardFlow(chain: Chain, agent: Agent, action: AgentConfirmAction, ticket: string, exportPath?: string) {
@@ -1537,7 +1535,7 @@ function agentCardFlow(chain: Chain, agent: Agent, action: AgentConfirmAction, t
 function submitAgentCardFlow(chain: Chain, agent: Agent, ticket: string, push: CardPush) {
   const members = submitMembersOf(agent)
   // 企业分发不可用的原因（审核中 / 已发布无修改由前置拦下，这里只剩下级被别的审核单占用）
-  const blocked = resolveBundle(agent, devStore.skills, devStore.mcpApps).find((x) => x.kind !== "agent" && x.role === "blocked")
+  const blocked = members.find((x) => x.kind !== "agent" && x.role === "blocked")
   const partId = push({ kind: "agent", action: "submit", state: "pending", name: agent.name, code: agent.id,
     data: { step: "route", members, enterpriseDisabled: blocked?.note } })
   if (!partId) return
@@ -1570,6 +1568,7 @@ function submitAgentCardFlow(chain: Chain, agent: Agent, ticket: string, push: C
         } else {
           await agentService.patch(agent.id, { status: "submitted", backendStatus: "submitted" })
           for (const m of members) {
+            if (m.role !== "submit") continue
             if (m.kind === "skill") await skillService.patch(m.id, { enterpriseStatus: "submitted" })
             else await mcpAppService.patch(m.id, { mcpStatus: "PENDING_REVIEW" })
           }
@@ -1602,6 +1601,7 @@ function withdrawAgentCardFlow(chain: Chain, agent: Agent, ticket: string, push:
       void (async () => {
         await sleep(900)
         for (const m of members) {
+          if (m.role !== "submit") continue
           if (m.kind === "skill") await skillService.patch(m.id, { enterpriseStatus: "withdrawn", entChanged: true })
           else await mcpAppService.patch(m.id, { mcpStatus: "" })
         }

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import { BrandButton, Dialog, Icon, useDialog } from "@/ui"
 import { defaultScopeOf, isFirstSubmission } from "@/features/skill-publish-scope/SkillPublishScopeDialog"
-import { cx } from "@/lib/cx"
 import { useT } from "@/i18n"
+import { WizardSteps } from "@/features/dev-page/WizardSteps"
 import type { Skill, SkillScope } from "@/mock/fixtures/dev"
 import { type SkillFixEntry } from "./fix-prompt"
 import { CheckingStep, DecisionStep, DeleteConfirmStep, SelectStep, SummaryStep, UploadingStep } from "./steps"
@@ -13,7 +13,7 @@ export interface BatchDialogProps {
   /** 提交通道：企业分发 / 个人自用（仅 submit 模式用到） */
   route?: BatchRoute
   skills: Skill[]
-  /** 单个技能从卡片菜单进来时跳过「选择技能」这一步 */
+  /** 单个技能从卡片菜单进入时，首步展示确认信息而非批量选择列表 */
   skipSelect?: boolean
   /** 提交成功的技能；scopes 为首次发布技能的发布范围（按技能 name），只有企业分发才有 */
   onSubmitted?: (skills: Skill[], route: BatchRoute, scopes?: Record<string, SkillScope>) => void
@@ -49,14 +49,14 @@ export function BatchDialog(props: BatchDialogProps) {
   const route = props.route ?? "enterprise"
   const single = !!props.skipSelect
   const run = useBatchRun({ mode: props.mode, route, skills: props.skills, skipSelect: single })
-  const stepProps = { run, mode: props.mode, route }
+  const stepProps = { run, mode: props.mode, route, single }
   // 首次发布的发布范围：默认上架商城、不下发 Build；Build 不存范围，首次发布被驳回后再提交也回到默认值。开发者改过的值记在 overrides 里
   const enterprise = props.mode === "submit" && route === "enterprise"
   const [overrides, setOverrides] = useState<Record<string, SkillScope>>({})
   const scopeOf = (skill: Skill) => overrides[skill.name] ?? defaultScopeOf()
   const setScopeOf = (skill: Skill, value: SkillScope) => setOverrides((cur) => ({ ...cur, [skill.name]: value }))
   const firstScopes = () => Object.fromEntries(props.skills.filter(isFirstSubmission).map((skill) => [skill.name, scopeOf(skill)]))
-  // 范围选择并入第 1 步列表行内：单技能与批量同一形态（需求项 3；首提技能显示范围，已发布的只读展示 Console 当前值）
+  // 批量在列表行内选择范围；单个使用独立确认卡片，已发布技能只读展示 Console 当前值。
   const scopePicker = enterprise ? { scopeOf, onChange: setScopeOf } : undefined
   const busy = run.phase === "checking" || run.phase === "uploading"
   // 检查结束：把结论（通过 / 不通过数与原因）交给调用方；向导关闭时调用方按「有结论＝完成、没结论＝取消」回传。
@@ -86,14 +86,13 @@ export function BatchDialog(props: BatchDialogProps) {
         ? t(single ? "kcode.skillDev.batch.dialog.checkSingleTitle" : "kcode.skillDev.batch.dialog.checkTitle")
         : t(props.skills.length > 1 ? "kcode.skillDev.batch.dialog.deleteTitle" : "kcode.skillDev.batch.dialog.deleteSingleTitle")
 
-  const allSteps = [
-    t("kcode.skillDev.batch.step.select"),
+  const steps = props.mode === "delete" ? [] : [
+    t(single ? "kcode.skillDev.batch.step.confirm" : "kcode.skillDev.batch.step.select"),
     t("kcode.skillDev.batch.step.check"),
     t(props.mode === "submit" ? "kcode.skillDev.batch.step.submit" : "kcode.skillDev.batch.step.result"),
   ]
-  const steps = props.mode === "delete" ? [] : single ? allSteps.slice(1) : allSteps
-  // 单技能入口没有「选择技能」这一步：第 1 屏不高亮任何步骤，其余步骤前移一位
-  const current = single ? (run.phase === "select" ? 0 : PHASE_STEP[run.phase] - 1) : PHASE_STEP[run.phase]
+  // 单技能也保留完整三步：首屏确认内容，不再出现没有当前步骤的两步灰态
+  const current = PHASE_STEP[run.phase]
 
   // 上传中点「取消」：执行已经开始又被中止，向外部如实报告「没有提交任何技能」
   const cancelRunning = () => {
@@ -144,10 +143,11 @@ export function BatchDialog(props: BatchDialogProps) {
 
   return (
     // 决策步（结果 / 提交确认）每行带提示明细，比一行一个技能的其他步骤高
-    <Dialog fit className="w-[560px] !self-center !rounded-[24px] overflow-hidden shadow-[0px_6px_16px_0px_rgba(0,0,0,0.12)]" style={{ maxHeight: `min(${run.phase === "decision" ? 640 : 520}px, calc(100vh - 32px))` }}>
+    <Dialog fit className="w-[600px] !max-w-[calc(100vw-32px)] !self-center !rounded-[24px] overflow-hidden shadow-[0px_6px_16px_0px_rgba(0,0,0,0.12)]" style={{ maxHeight: `min(${run.phase === "decision" ? 640 : 520}px, calc(100vh - 32px))` }}>
       <div className="relative flex flex-col min-h-0 w-full px-5 pt-5 pb-5">
         <button
           type="button"
+          aria-label={t("proto.agentInstall.work.close")}
           className="absolute top-4 right-4 z-[2] size-8 flex items-center justify-center rounded-[8px] cursor-pointer border-none bg-transparent hover:bg-[var(--surface-base)]"
           onClick={dialog.close}
           disabled={busy}
@@ -157,28 +157,7 @@ export function BatchDialog(props: BatchDialogProps) {
 
         <div className="pr-8 mb-4 text-[18px] font-medium leading-[28px] text-text-strong shrink-0">{title}</div>
 
-        {steps.length > 0 && (
-          <div className="flex items-center mb-5 shrink-0">
-            {steps.map((label, i) => (
-              <div className="contents" key={label}>
-                {i > 0 && <div className={cx("flex-1 h-0.5 mx-1.5 mb-[18px] rounded-full", current > i + 1 ? "bg-[#B7C1FF]" : "bg-[rgba(0,0,0,0.08)]")} />}
-                <div className="flex flex-col items-center gap-1.5 shrink-0">
-                  <div
-                    className={cx(
-                      "size-8 rounded-full flex items-center justify-center text-[14px]",
-                      current === i + 1 && "bg-[#495DFF] text-[#fff]",
-                      current > i + 1 && "bg-[color-mix(in_srgb,var(--primary-600)_10%,transparent)] text-[#495DFF]",
-                      current < i + 1 && "bg-[var(--surface-base)] text-text-weak",
-                    )}
-                  >
-                    {current > i + 1 ? "✓" : i + 1}
-                  </div>
-                  <span className={cx("text-[12px] whitespace-nowrap", current === i + 1 ? "text-[#495DFF] font-medium" : "text-text-weak")}>{label}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        {steps.length > 0 && <WizardSteps steps={steps} current={current} />}
 
         <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
           {run.phase === "select" && <SelectStep {...stepProps} scopePicker={scopePicker} />}
@@ -194,7 +173,7 @@ export function BatchDialog(props: BatchDialogProps) {
             <>
               {cancelButton}
               <BrandButton variant="primary" size="normal" onClick={() => void run.runCheck()} disabled={run.selectedCount === 0 || run.selectedCount > BATCH_MAX}>
-                {t(props.mode === "check" ? "kcode.skillDev.batch.dialog.startCheck" : "kcode.skillDev.batch.dialog.next")}
+                {t("kcode.skillDev.batch.dialog.next")}
               </BrandButton>
             </>
           )}
