@@ -27,6 +27,7 @@ import { BatchDialog, type BatchDialogProps } from "@/features/skill-batch/Batch
 import { SkillDetailDialog } from "@/features/skill-detail/SkillDetailDialog"
 import { InstallPersonalSkillDialog } from "@/features/skill-install/InstallPersonalSkillDialog"
 import { ReleaseBackupEntry } from "@/features/release-backup/ReleaseBackupDialog"
+import { CloudTestDialog } from "@/features/cloud-test/CloudTestDialog"
 
 // 页签 → 企业通道状态
 const TAB_STATUS: Record<string, Skill["enterpriseStatus"]> = {
@@ -124,7 +125,7 @@ export function SkillDevPage() {
       ))
     },
     onLocalTest: (skill) => startSession(`/${skill.name} `, skill.projectId, { objectId: `skill:${skill.id}`, name: skill.displayName }),
-    onCloudTest: (skill) => showToast({ variant: "success", title: `${skill.displayName}：${t("kcode.skillPreview.action.test")}` }),
+    onCloudTest: (skill) => dialog.show(() => <CloudTestDialog target={{ kind: "skill", skill }} />, undefined, { closeOnOverlayClick: false }),
     onCheck: (skill) => openBatch({ mode: "check", skills: [skill], skipSelect: true }),
     onSubmit: (skill) => {
       if (skill.origin) return void standardGuard.item({ origin: skill.origin, name: skill.displayName }, "submit")

@@ -83,12 +83,31 @@ export function patchDevActionCard(ticket: string, partId: string, patch: Partia
 /** 挂起的剧本（会话 → 一次性覆盖）：去修复同项目场景预填指令，用户手动发送后由这里取走接管回放 */
 const pendingScenarios = new Map<string, Scenario>()
 export function setPendingScenario(sessionId: string, scenario: Scenario) {
-  pendingScenarios.set(sessionId, scenario)
-}
+  pendingScenarios.set(sessionId, scenario)}
 function takePendingScenario(sessionId: string) {
   const scenario = pendingScenarios.get(sessionId)
   pendingScenarios.delete(sessionId)
   return scenario
+}
+
+/**
+ * 技能编辑态（会话 → 技能 id，PRD v1.4）：承接「编辑某技能」后本会话标记进入编辑模式，
+ * 后续修改轮次由 pickScenario 优先路由到编辑剧本；说了其他动作（检测 / 提交…）时不拦，动作剧本照常接管。
+ */
+const skillEditing = new Map<string, string>()
+export function setSkillEditing(sessionId: string, skillId: string) {
+  skillEditing.set(sessionId, skillId)
+}
+export function isSkillEditing(sessionId: string): string | undefined {
+  return skillEditing.get(sessionId)
+}
+/** 会话正在编辑的业务组件（PRD 组件篇 v0.9 编辑态）：承接「编辑」后标记，后续未点对象的动作作用于它 */
+const mcpAppEditing = new Map<string, string>()
+export function setMcpAppEditing(sessionId: string, appCode: string) {
+  mcpAppEditing.set(sessionId, appCode)
+}
+export function isMcpAppEditing(sessionId: string): string | undefined {
+  return mcpAppEditing.get(sessionId)
 }
 
 /**

@@ -212,13 +212,17 @@ function releaseBusy(chain: Chain) {
 }
 
 /**
- * 此刻是否有会话发起的确认界面还开着（用户还没处理）。
- * 宿主确认框同一时间只能开一个，所以不等用户处理就再发起时：不弹第二个、不顶掉前一个，
- * 如实告知先处理它（PRD：界面一直开着、不重复弹；多步请求「上一个确认界面关闭后才处理下一个」）。
+ * 该对象是否还有会话发起的确认界面没处理（选目录 / 补缺失文件 / 留给用户看的结果页等）。
+ * 只挡同一对象（PRD v1.1「按技能挡」）：挡的目的是防同一个对象被两个动作同时改坏，不同对象不连坐。
+ * 宿主确认框同一时间只能开一个，所以不等用户处理就对同一对象再发起时：不弹第二个、不顶掉前一个，
+ * 如实告知先处理它（PRD：界面一直开着、不重复弹）。
  */
-export function devConfirmPending(): boolean {
+export function devConfirmPending(kind: "skill" | "mcpapp" | "agent", id: string): boolean {
   // 留给用户看的界面（检测结果页等）结算后 current 仍保留到关窗：这类界面也算「还没处理」
-  return current !== undefined
+  if (current === undefined) return false
+  // 没登记对象的窗口（理论不该有）：保守起见仍当全局占用
+  if (!current.target) return true
+  return current.target.kind === kind && current.target.id === id
 }
 
 /**
@@ -649,10 +653,19 @@ function installCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardP
   })
 }
 
+/** 技能关联的本机业务组件（联合提交 / 整单撤回的联提成员，US-2026-010540）：PRD v1.3 提交卡上列出清单 */
+function jointMembersOf(skill: Skill): DevActionCardData["members"] {
+  if (!skill.componentRef) return undefined
+  const app = devStore.mcpApps.find((x) => x.appCode === skill.componentRef)
+  return app ? [{ kind: "component", id: app.appCode, name: app.appName }] : undefined
+}
+
 /** 提交（会话卡）：选路径 →（企业且首次提交）选发布范围 → 检测 → 确认 → 提交 */
 function submitCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPush) {
   const first = isFirstSubmission(skill)
-  const partId = push({ action: "submit", state: "pending", name: skill.displayName, code: skill.name, data: { step: "route", first, scope: { mall: true, build: false } } })
+  // 关联了本机业务组件时联合提交（US-2026-010540）：卡上列出「将随本技能一并提交」的组件
+  const joint = jointMembersOf(skill)
+  const partId = push({ action: "submit", state: "pending", name: skill.displayName, code: skill.name, data: { step: "route", first, scope: { mall: true, build: false }, members: joint } })
   if (!partId) return
   let route: "enterprise" | "personal" | undefined
   let scope: SkillScope = { mall: true, build: false }
@@ -730,8 +743,13 @@ function submitCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPu
           await sleep(1000)
           // 与开发页同一套回写：通道状态、首次发布的发布范围
           await skillService.patch(skill.id, route === "personal" ? { personalInstalled: true, perChanged: false } : { enterpriseStatus: "submitted", entChanged: false, reason: undefined })
+          // 联合提交（US-2026-010540）：关联组件随技能一并提交，企业分发形成联合审核单（撤回按整单撤，见 withdrawCardFlow）
+          if (skill.componentRef) await mcpAppService.patch(skill.componentRef, { mcpStatus: "PENDING_REVIEW" })
           if (route === "enterprise" && first) void consoleScopeService.submitFirst(skill.name, scope)
-          patchDevActionCard(ticket, partId, { state: "done", data: { note: t(route === "personal" ? "proto.devCard.submit.done.personal" : "proto.devCard.submit.done.enterprise") } })
+          const doneKey = route === "personal"
+            ? joint ? "proto.devCard.submit.done.personalJoint" : "proto.devCard.submit.done.personal"
+            : joint ? "proto.devCard.submit.done.enterpriseJoint" : "proto.devCard.submit.done.enterprise"
+          patchDevActionCard(ticket, partId, { state: "done", data: { note: joint ? t(doneKey, { name: joint[0].name }) : t(doneKey) } })
           freezeCard(partId)
           finishExecuting(chain, ok({ route }))
         })()
@@ -745,7 +763,9 @@ const CARD_ENT_STATUS: Record<string, string> = { saved: "proto.devAction.entSta
 
 /** 撤回（会话卡）：点确认时程序复核审核状态——可能已被别的入口撤回、或审核状态已变（PRD：前置失效不执行） */
 function withdrawCardFlow(chain: Chain, skill: Skill, ticket: string, push: CardPush) {
-  const partId = push({ action: "withdraw", state: "pending", name: skill.displayName, code: skill.name, data: {} })
+  // 该技能在联合审核单中（关联了业务组件同单提交）：卡上说明按整单撤回，与开发页菜单一致（PRD v1.1）
+  const joint = jointMembersOf(skill)
+  const partId = push({ action: "withdraw", state: "pending", name: skill.displayName, code: skill.name, data: joint ? { members: joint } : {} })
   if (!partId) return
   cardFlows.set(partId, {
     onAction: (kind) => {
@@ -774,8 +794,10 @@ function withdrawCardFlow(chain: Chain, skill: Skill, ticket: string, push: Card
       void (async () => {
         await sleep(600)
         await skillService.patch(skill.id, { enterpriseStatus: "withdrawn", entChanged: false })
+        // 联合审核单整单撤回（PRD v1.1 / US-2026-010540）：关联组件一并撤回，回到可重新提交的本地态
+        if (skill.componentRef) await mcpAppService.patch(skill.componentRef, { mcpStatus: "OFFLINE" })
         showToast({ variant: "success", title: t("kcode.skillDev.withdraw.success") })
-        patchDevActionCard(ticket, partId, { state: "done", data: { note: t("proto.devCard.withdraw.done") } })
+        patchDevActionCard(ticket, partId, { state: "done", data: { note: joint ? t("proto.devCard.withdraw.doneJoint", { name: joint[0].name }) : t("proto.devCard.withdraw.done") } })
         freezeCard(partId)
         finishExecuting(chain, ok())
       })()

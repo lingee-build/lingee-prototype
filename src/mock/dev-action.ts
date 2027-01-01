@@ -14,6 +14,7 @@ import { componentDirOf } from "@/features/mcp-app-detail/info"
 
 export type DevObjectKind = "skill" | "mcpapp" | "agent"
 export type DevActionKind =
+  | "edit"
   | "localTest"
   | "cloudTest"
   | "check"
@@ -69,9 +70,11 @@ export function locateDevObject(kind: DevObjectKind, projectId: string, query: s
   if (exact.length > 0) return exact
   // 单个字符不作模糊匹配：编码里到处都是它（「c」能命中 3 个 kdcloud_*），这种属于「没找到、给出接近的」，不是候选（PRD AC-37）
   if (q.length < 2) return []
+  // 词序容差（PRD 技能篇 v1.5 查找链第 4 环）：字符构成相同、顺序不同（「合同审查」≈「审查合同」）按近名命中
+  const sameChars = (a: string, b: string) => a.length === b.length && [...a].sort().join("") === [...b].sort().join("")
   // 名称优先于编码：说「订单摘要」应先认到名称里带它的对象，再轮到编码里碰巧含它的
   const fuzzy = all
-    .filter((x) => norm(x.name).includes(q) || norm(x.code).includes(q))
+    .filter((x) => norm(x.name).includes(q) || norm(x.code).includes(q) || sameChars(norm(x.name), q))
     .sort((a, b) => Number(norm(b.name).includes(q)) - Number(norm(a.name).includes(q)))
   // 模糊匹配到多个时只保留最接近的几个（最多 3 个），避免候选列表过长
   return fuzzy.slice(0, 3)
@@ -120,6 +123,29 @@ export function aliasMatch(query: string, name: string): boolean {
   const n = norm(name).replace(ALIAS_TAIL, "")
   if (!q || !n || Math.min(q.length, n.length) < 2) return false
   return q === n || q.includes(n) || n.includes(q)
+}
+
+/**
+ * 语义召回（PRD 技能篇 v1.6「查找与校验」：名称链全没命中时，口语指称按对象描述召回）。
+ * 说「查仓库可用量的那个技能」——名称里没有这几个字，描述里有「仓库、可用量」就要能召回。
+ * 演示口径：剥掉口语衬字与功能词，剩下的实词（≥2 字）出现在描述里即算命中，按命中词数排序。
+ * 实现怎么换（字符串规则 / 语义模型）由研发定，效果见 PRD：口语指称找不到即不达标。
+ */
+const SEMANTIC_FILLER = /(那个|这个|一下|帮我|给我|请问|麻烦|我想|我要|想要|把|用|搞|弄|做|管|查|看|找|说|的|了|吧|呢|啊|个|技能|组件|智能体|家伙|东西|功能|产品)/g
+export function semanticHitsOf(kind: DevObjectKind, projectId: string, query: string): DevCandidate[] {
+  const words = query.replace(SEMANTIC_FILLER, " ").split(/\s+/).map((w) => w.trim()).filter((w) => w.length >= 2)
+  if (words.length === 0) return []
+  const all = candidatesOf(kind, projectId)
+  const descOf = (id: string) => {
+    if (kind === "skill") return devStore.skills.find((x) => x.id === id)?.desc ?? ""
+    if (kind === "mcpapp") return devStore.mcpApps.find((x) => x.appCode === id)?.appDescription ?? ""
+    return devStore.agents.find((x) => x.id === id)?.desc ?? ""
+  }
+  const scored = all
+    .map((cand) => ({ cand, score: words.filter((w) => descOf(cand.id).includes(w) || cand.name.includes(w)).length }))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+  return scored.slice(0, 2).map((x) => x.cand)
 }
 
 /**
@@ -393,6 +419,9 @@ export function parseDevAction(prompt: string, projectId?: string): ParsedDevAct
   const install = has(/安装|装到我的|装到个人|装进个人/)
   const exp = has(/导出|导一下|拿出文件|打包拿走/)
   const remove = has(/删除|删掉|删了|删一下|扔掉|移除|清理掉/) && !has(/评测数据/)
+  // 编辑（PRD v1.4）：一等动作但非确认卡动作——只改本地工程文件，定位后把技能载入本会话对话式修改。
+  // 词表收紧（「修改」须带指示词），避免「创建一个修改订单的技能」这类创建请求被误当编辑
+  const edit = has(/编辑|改一下|改改|优化一下|调整一下|修改(这个|它|一下)/)
   const pack = has(/构建打包|打包一下|打个包|重新打包/)
 
   // 先收集原始意图（test / upload 是「没说清」的占位，之后再落成具体动作）
@@ -406,6 +435,7 @@ export function parseDevAction(prompt: string, projectId?: string): ParsedDevAct
   if (install) action.push("install")
   if (exp) action.push("export")
   if (withdraw) action.push("withdraw")
+  if (edit) action.push("edit")
   if (remove) action.push("delete")
   // 每个动作在句中的位置：按用户说的先后执行，不按动作类型的固定顺序
   const at: Record<string, number> = {
@@ -419,6 +449,7 @@ export function parseDevAction(prompt: string, projectId?: string): ParsedDevAct
     export: firstIndex(/导出|导一下|拿出文件|打包拿走/),
     withdraw: firstIndex(/撤回|撤了|撤销提交|撤回提交|撤回一下/),
     delete: firstIndex(/删除|删掉|删了|删一下|扔掉|移除|清理掉/),
+    edit: firstIndex(/编辑|改一下|改改|优化一下|调整一下|修改(这个|它|一下)/),
   }
   action.sort((a, b) => at[a] - at[b])
   result.sequence = action.filter((x): x is DevActionKind => x !== "test" && x !== "upload")
@@ -435,10 +466,16 @@ export function parseDevAction(prompt: string, projectId?: string): ParsedDevAct
   const spokenDir = SPOKEN_DIRS.find(([re]) => has(re))?.[1]
   result.exportPath = body.match(/(?:导出|导|放到|到)\s*([/~][^\s，。,]+)/)?.[1] ?? spokenDir
   const source = result.exportPath ? body.replace(result.exportPath, " ") : body
-  const known = knownNamesIn(source, projectId)[0]
+  const knownList = knownNamesIn(source, projectId)
+  const known = knownList[0]
   // 没点名已知对象、也不在引号里时：按动作词切段抽名字
   result.query = quoted ?? known?.name ?? objectNameOf(source, [...protectedNamesOf(projectId), ...allObjectNames()])
-  result.multiple = has(/都|全部|所有|一起|每个/) && has(/技能|组件|智能体|搭档|这些|那些/)
+  // 一次点名了多个对象 + 批量词（「把 A 和 B 都提交了」）：原话里完整出现 ≥2 个已知对象名就是多对象点名，
+  // 直接按「一次只能对一个」处理（known 只取第一个会漏掉后面的，拆分条件又被 known 挡住）
+  result.multiple = has(/都|全部|所有|一起|每个/) && !quoted && (has(/技能|组件|智能体|搭档|这些|那些/) || knownList.length >= 2)
+  if (result.multiple && knownList.length >= 2) {
+    result.multiNames = [...new Set(knownList.map((x) => x.name))]
+  }
 
   const saysSkill = has(/技能/) && !has(/组件/)
   const saysApp = has(/组件|业务组件|卡片组件/)
@@ -459,6 +496,7 @@ export function parseDevAction(prompt: string, projectId?: string): ParsedDevAct
 
 /** 动作的中文名（澄清消息里列候选 / 列动作用） */
 export const ACTION_LABEL: Record<DevActionKind | "test" | "upload", string> = {
+  edit: "编辑",
   localTest: "本地测试",
   cloudTest: "云端测试",
   test: "测试",

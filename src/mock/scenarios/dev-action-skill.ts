@@ -10,11 +10,14 @@ import {
   matchByNameInText,
   parseDevAction,
   rememberDevObject,
+  semanticHitsOf,
   skillPrecheck, skillCandidate, testEnvBlock, variantPrecheck, variantBlockOf,
   type DevActionKind, type DevCandidate, type ParsedDevAction,
 } from "../dev-action"
 import { devConfirmPending, devObjectBusyReason } from "@/services/dev-action-trigger"
-import { hasActionHost } from "../stream-engine"
+import { hasActionHost, isSkillEditing, setSkillEditing } from "../stream-engine"
+import { devActionAgentScenario } from "./dev-action-agent"
+import { devActionMcpAppScenario } from "./dev-action-mcpapp"
 import { actionResultOf, type Scenario, type ScenarioContext, type ScenarioStep } from "./types"
 import type { DevActionResult } from "../dev-action"
 
@@ -42,6 +45,7 @@ const ACTION_TEST = {
   export: /导出|导一下|拿出文件|打包拿走/,
   withdraw: /撤回|撤了|撤销提交|撤回提交|撤回一下/,
   delete: /删除|删掉|删了|删一下|扔掉|移除|清理掉/,
+  edit: /编辑|改一下|改改|优化一下|调整一下|修改(这个|它|一下)/,
   package: /构建打包|打包一下|打个包|重新打包/,
 }
 
@@ -51,8 +55,8 @@ const skillOf = (c: DevCandidate) => devStore.skills.find((x) => x.id === c.id)
 const projectSkills = (projectId: string): DevCandidate[] =>
   devStore.skills.filter((x) => x.projectId === projectId).map(skillCandidate)
 
-/** 还有一个会话发起的确认窗口没处理（全局占用，不属于某个对象）：拦截时原样说，不冠对象名 */
-const PENDING_WINDOW = "你还有开发页的确认窗口或修复窗口没处理（选目录 / 补缺失文件），先在那里确认或取消，再来发起这个动作"
+/** 该技能还有没处理完的会话确认窗口（选目录 / 补缺失文件）：拦截时冠技能名（只挡同一技能，其他技能不连坐） */
+const PENDING_WINDOW = "还有没处理完的确认窗口（选目录 / 补缺失文件），先在那里确认或取消，再对它发起动作"
 const labelOf = (c: DevCandidate) => `${c.name} · ${c.code}`
 /** 企业分发通道状态词：与开发页卡片（channelStatus.enterprise.*）一致 */
 const ENT_STATUS_TEXT: Record<string, string> = { saved: "待提交", submitted: "审核中", published: "已发布", rejected: "已驳回", withdrawn: "已撤回" }
@@ -65,7 +69,7 @@ const describeOf = (c: DevCandidate) => {
 /** 打开确认界面前的那一句（PRD v0.8：程序在会话里下发确认卡，卡出现前会话里说「已在会话里发出确认卡」；直接执行的动作说「已开始」） */
 const OPENING: Record<DevActionKind, (skill: Skill) => string> = {
   localTest: (skill) => `好的，本地测试「${skill.displayName}」。这一步不弹确认（与卡片菜单一致），直接打开测试会话。`,
-  cloudTest: (skill) => `好的，云端测试「${skill.displayName}」。这一步不弹确认（与卡片菜单一致），已开始上传到测试环境。`,
+  cloudTest: (skill) => `好的，云端测试「${skill.displayName}」。这一步不弹确认（与卡片菜单一致）；先完成本地检测（含关联组件级联），通过后上传测试环境。`,
   check: (skill) => `好的，检测「${skill.displayName}」。这一步不弹确认（与卡片菜单一致），已开始检测，结果马上在会话里显示。`,
   install: (skill) => `好的，把「${skill.displayName}」安装到个人技能库。已在会话里发出确认卡，你在卡上确认后开始安装。`,
   submit: (skill) => `好的，提交「${skill.displayName}」。已在会话里发出确认卡，通道和发布范围由你在卡上选，检测通过后确认提交。`,
@@ -75,6 +79,8 @@ const OPENING: Record<DevActionKind, (skill: Skill) => string> = {
     : `好的，导出「${skill.displayName}」。已在会话里发出确认卡，选好导出目录后开始导出。`,
   withdraw: (skill) => `好的，撤回「${skill.displayName}」的提交。已在会话里发出确认卡。`,
   delete: (skill) => `好的，删除「${skill.displayName}」。已在会话里发出确认卡，请勾选确认后删除。`,
+  // 编辑不走发卡路径（剧本内直接承接，见 editSteps），键只为 Record 类型完备
+  edit: (skill) => `好的，编辑「${skill.displayName}」。`,
 }
 
 /** 按程序返回的结构化结果组织回复。事实以返回值为准：失败不说成功、取消不报完成。
@@ -95,9 +101,17 @@ function replyOf(action: DevActionKind, skill: Skill, result?: DevActionResult):
       switch (action) {
         case "check": return { text: `检测完成：${d.pass} 项通过，${d.fail} 项不通过。${d.fail ? "不通过项可以在会话里的结果卡上点「去修复」。" : ""}` }
         case "install": return { text: `已把「${skill.displayName}」安装到个人技能库。` }
-        case "submit": return { text: d.route === "personal" ? `「${skill.displayName}」已提交到个人自用，即时生效。` : `「${skill.displayName}」已提交到企业分发，等待管理员审核。` }
+        case "submit": return { text: d.route === "personal"
+          ? (skill.componentRef
+            ? `「${skill.displayName}」已提交到个人自用，即时生效；关联的组件已随技能一并提交。`
+            : `「${skill.displayName}」已提交到个人自用，即时生效。`)
+          : (skill.componentRef
+            ? `「${skill.displayName}」已连同关联的组件一并提交，形成联合审核单，等待 Console 管理员审核。`
+            : `「${skill.displayName}」已提交到企业分发，等待管理员审核。`) }
         case "export": return { text: `已导出 ${d.files} 个文件到 ${d.dir}${d.packed ? `（压缩包内含 ${d.packed} 个文件）` : ""}。` }
-        case "withdraw": return { text: "撤回成功，可以继续编辑并重新提交。" }
+        case "withdraw": return { text: skill.componentRef
+          ? `撤回成功，联合审核单中的组件「${devStore.mcpApps.find((x) => x.appCode === skill.componentRef)?.appName ?? "关联组件"}」已一并撤回，可以继续编辑并重新提交。`
+          : "撤回成功，可以继续编辑并重新提交。" }
         case "delete": return { text: `「${skill.displayName}」删除完成。` }
         default: return { text: "完成。" }
       }
@@ -113,6 +127,8 @@ interface Run {
   skill?: Skill
   /** 「测一下」澄清的回答原文 */
   testAnswer?: string
+  /** 澄清卡上选定的跨类型候选（技能 / 业务组件 / 智能体）：选定非技能时转对应类型剧本续跑 */
+  picked?: DevCandidate
 }
 
 export function devActionSkillScenario(ctx: ScenarioContext): Scenario {
@@ -168,8 +184,29 @@ export function devActionSkillScenario(ctx: ScenarioContext): Scenario {
     return { todos, steps }
   }
 
+  /* ───────── 编辑（PRD v1.4）：一等动作但不走确认卡——非危险、只改本地工程文件。
+   * 定位到技能后直接把工程文件载入本会话（承接语 + 续挂编辑剧本接后续修改轮次），不发起票据、不弹卡 */
+  if (parsed.action === "edit") {
+    steps.push(...locateSteps(run, 1, (todo) => editSteps(run, todo)))
+    return { todos, steps }
+  }
+
   steps.push(...locateSteps(run, 1, (todo) => fireSteps(run, parsed.action!, todo, false)))
   return { todos, steps }
+}
+
+/** 编辑承接步：载入技能、标记本会话进入编辑态（PRD v1.4：编辑在当前会话继续，与去修复同口径） */
+function editSteps(run: Run, todo: number): ScenarioStep[] {
+  return [{
+    todo,
+    resolve: () => {
+      const skill = run.skill
+      if (!skill) return { text: "没定位到要编辑的技能。", stop: true }
+      // 后续修改轮次由编辑剧本在本会话接管（编辑态标记 + pickScenario 路由），不新开会话
+      if (run.ctx.sessionId) setSkillEditing(run.ctx.sessionId, skill.id)
+      return { text: `好的，编辑「${skill.displayName}」。已把它的工程文件载入本会话（SKILL.md、references/、scripts/），直接说要改什么；改完想检测或提交，说一句就行。`, stop: true }
+    },
+  }]
 }
 
 /**
@@ -216,6 +253,12 @@ function locateSteps(run: Run, todo: number, next: (todo: number) => ScenarioSte
   if (candidates.length === 0 && parsed.query) {
     const byName = matchByNameInText("skill", ctx.projectId, ctx.prompt)
     if (byName) { candidates = [byName]; rescued = true }
+    else {
+      // 语义召回（PRD 技能篇 v1.6 判定表「口语指称」列）：名称链全没命中时按对象描述召回
+      //（如「扫描固定资产标签的那个技能」→「资产盘点助手」，名称里没有这几个字）
+      const semantic = semanticHitsOf("skill", ctx.projectId, parsed.query)
+      if (semantic.length > 0) { candidates = semantic; rescued = true }
+    }
   }
 
   // 当前工程没有技能
@@ -243,8 +286,15 @@ function locateSteps(run: Run, todo: number, next: (todo: number) => ScenarioSte
       then: () => (run.skill ? [{ todo, reasoning: `用户选了「${run.skill!.displayName}」。` }, ...next(todo)] : [{ todo, text: "没有确认要对哪个技能操作，本次不发起。", stop: true }]),
     }]
   }
-  // 没说是哪个技能：取当前会话正在开发的技能，没有上下文就问一次
+  // 没说是哪个技能：编辑态下优先取正在编辑的技能（PRD v1.4 意图补全：承接编辑后，未点对象的动作默认作用于编辑对象），
+  // 其次取当前会话正在开发的技能，都没有上下文就问一次
   if (!parsed.query) {
+    const editingId = ctx.sessionId ? isSkillEditing(ctx.sessionId) : undefined
+    const editing = editingId ? devStore.skills.find((x) => x.id === editingId) : undefined
+    if (editing) {
+      run.skill = editing
+      return [{ todo, reasoning: `用户没说是哪个技能。当前会话正在编辑「${editing.displayName}」，按它处理。` }, ...next(todo)]
+    }
     const context = contextDevObject(ctx.sessionId, ctx.projectId)
     if (context?.kind === "skill") {
       run.skill = skillOf(context)
@@ -282,7 +332,16 @@ function locateSteps(run: Run, todo: number, next: (todo: number) => ScenarioSte
   }
   // 找不到：程序顺带查其他工程——对象在其他工程时如实告知去向（对象范围仍是当前工程，不发起跨工程动作）；
   // 当前工程有接近候选时提问卡照常，附一句跨工程提示。选了候选就续跑动作——不再是一段纯文本长清单
-  const near = locateDevObject("skill", ctx.projectId, parsed.query.slice(0, 2))
+  // 用户没说类型时（fallback 进本剧本），近名候选跨技能 / 业务组件 / 智能体收集合并列出（每类型最多 2 个、总数上限 6，PRD 技能篇 v1.5 判定表「类型不可知」行、AC-45）；
+  // 说了「技能」时（类型可知）只在技能内给近候选（判定表「类型可知」行）
+  const typed = parsed.kind === "skill"
+  const near = typed
+    ? locateDevObject("skill", ctx.projectId, parsed.query).slice(0, 3)
+    : [
+      ...locateDevObject("skill", ctx.projectId, parsed.query).slice(0, 2),
+      ...locateDevObject("mcpapp", ctx.projectId, parsed.query).slice(0, 2),
+      ...locateDevObject("agent", ctx.projectId, parsed.query).slice(0, 2),
+    ].slice(0, 6)
   const cross = locateInOtherProjects("skill", ctx.projectId, parsed.query)
   const apps = devStore.mcpApps.filter((x) => x.projectId === ctx.projectId)
   const appNote = apps.length ? "要对业务组件操作时，带上「组件」再说一遍。" : ""
@@ -294,20 +353,32 @@ function locateSteps(run: Run, todo: number, next: (todo: number) => ScenarioSte
     return [{
       todo,
       reasoning: `当前工程没有匹配到「${parsed.query}」，但在其他工程查到了它。对象范围是当前工程，如实告知去向，不发起。`,
-      text: `当前工程里没有名为「${parsed.query}」的技能；${crossNote}要对当前工程的技能操作，带上名字再说一遍。${appNote}`,
+      text: `当前工程里没有名为「${parsed.query}」的${typed ? "技能" : "对象"}；${crossNote}要对当前工程的对象操作，带上完整名字再说一遍。${appNote}`,
       stop: true,
     }]
   }
   const pickFrom = near.length > 0 ? near : inProject
+  const kindLabel = (c: DevCandidate) => (c.kind === "skill" ? "技能" : c.kind === "mcpapp" ? "业务组件" : "智能体")
   return [{
     todo,
-    reasoning: `没有匹配到「${parsed.query}」。不猜对象，用提问卡给出${near.length > 0 ? "接近的" : "工程内"}候选让用户选${cross.length ? "，并附一句它在其他工程的信息" : ""}。`,
-    question: [{ question: `当前工程里没有找到名为「${parsed.query}」的技能。要对哪个技能操作？${crossNote}${appNote}`, options: pickFrom.map((c) => ({ label: labelOf(c), description: describeOf(c) })) }],
+    reasoning: `没有匹配到「${parsed.query}」。不猜对象，用提问卡给出${near.length > 0 ? "接近的" : "工程内"}候选让用户选${typed ? "" : "（跨类型，类型放选项说明里）"}${cross.length ? "，并附一句它在其他工程的信息" : ""}。`,
+    question: [{ question: `当前工程里没有找到名为「${parsed.query}」的${typed ? "技能" : "对象"}。要对哪个${typed ? "技能" : "对象"}操作？${crossNote}${appNote}`, options: pickFrom.map((c) => ({ label: labelOf(c), description: typed ? describeOf(c) : `${kindLabel(c)}${c.status ? ` · ${c.status}` : ""}` })) }],
     onAnswer: (answers) => {
       const picked = pickFrom.find((c) => labelOf(c) === answers[0]?.[0])
-      run.skill = picked ? skillOf(picked) : undefined
+      run.picked = picked
+      run.skill = picked?.kind === "skill" ? skillOf(picked) : undefined
     },
-    then: () => (run.skill ? [{ todo, reasoning: `用户选了「${run.skill!.displayName}」。` }, ...next(todo)] : [{ todo, text: "没有确认要对哪个技能操作，本次不发起。", stop: true }]),
+    then: () => {
+      const picked = run.picked
+      if (!picked) return [{ todo, text: "没有确认要对哪个对象操作，本次不发起。", stop: true }]
+      // 选了技能：续跑原动作
+      if (picked.kind === "skill") return [{ todo, reasoning: `用户选了「${picked.name}」。` }, ...next(todo)]
+      // 选了业务组件 / 智能体的近名候选：记住对象、转对应类型剧本续跑（动作词 + 类型词，对象取刚记住的上下文）
+      rememberDevObject(ctx.sessionId, { kind: picked.kind, id: picked.id })
+      if (!parsed.action) return [{ todo, text: `好的，对${kindLabel(picked)}「${picked.name}」操作。请说要执行的动作（如提交、导出、测试）。`, stop: true }]
+      const verb = ACTION_LABEL[parsed.action]
+      return picked.kind === "mcpapp" ? devActionMcpAppScenario({ ...ctx, prompt: `${verb}组件` }).steps : devActionAgentScenario({ ...ctx, prompt: `${verb}智能体` }).steps
+    },
   }]
 }
 
@@ -391,7 +462,7 @@ function fireSteps(run: Run, action: DevActionKind, todo: number, inSequence: bo
   // 前置（与卡片菜单同一道门）：测试环境、产物配置缺失、动作自身的前置
   const pre = precheckOf(skill, action)
   // 「还有确认窗口没处理」说的是全局占用、不是这个技能的问题：不冠对象名，免得读成它自己的状态
-  if (pre) return [{ todo, text: pre === PENDING_WINDOW ? pre : `${name}：${pre}`, stop: true }]
+  if (pre) return [{ todo, text: `${name}：${pre}`, stop: true }]
 
   // 确认界面打不开（能力未就绪）时，不能在会话里声称「已为你打开」：开场白如实说成「正在尝试发起」
   const unreachable = CONFIRM_ACTIONS.has(action) && devActionEnv.confirmUnavailable
@@ -410,8 +481,11 @@ function fireSteps(run: Run, action: DevActionKind, todo: number, inSequence: bo
   }
   // 云端测试：不弹确认（与按钮一致），上传到测试环境并打开测试会话
   if (action === "cloudTest") {
+    // 先本地检测（PRD：US-2026-146239 云端测试先完成本地检测；技能关联了组件时组件一并检测、随上传）
+    const comp = skill.componentRef ? devStore.mcpApps.find((x) => x.appCode === skill.componentRef) : undefined
     return [
       { todo, text: opening, tools: [trigger] },
+      { todo, text: `本地检测通过${comp ? `（关联组件「${comp.appName}」一并检测，随本次上传）` : ""}，开始上传测试环境。` },
       { todo, action: request, then: () => [...doneSteps(action, skill), ...(after?.() ?? [])] },
     ]
   }
@@ -440,9 +514,10 @@ function precheckOf(skill: Skill, action: DevActionKind): string | undefined {
   // 同一技能有动作正在进行中（如提交进行中）：不再发起，与卡片菜单的置灰同口径（PRD AC-15）
   const busy = devObjectBusyReason("skill", skill.id)
   if (busy) return busy
-  // 还有会话发起的确认窗口没处理：不弹第二个、不顶掉它。所有动作都拦，不只拦需要确认的——
-  // 云端测试校验不通过时会弹「上传前校验未通过」、本地测试会跳转离开会话页，同样会把没处理的窗口顶掉 / 丢下（PRD AC-17）
-  if (devConfirmPending()) return PENDING_WINDOW
+  // 该技能还有会话发起的确认窗口没处理：不弹第二个、不顶掉它。同一技能所有动作都拦，不只拦需要确认的——
+  // 云端测试校验不通过时会弹「上传前校验未通过」、本地测试会跳转离开会话页，同样会把没处理的窗口顶掉 / 丢下（PRD AC-17）。
+  // 其他技能不受影响，照常发起（按技能挡）
+  if (devConfirmPending("skill", skill.id)) return PENDING_WINDOW
   if (action === "localTest" || action === "cloudTest") {
     const block = testEnvBlock()
     if (block) return block

@@ -346,7 +346,17 @@ function ConfirmBody(props: { part: DevActionCardPart; data: DevActionCardData }
           {d.dir && d.conflict && <ConfirmCheck checked={!!d.confirmed} label={t("proto.devCard.export.confirm")} onChange={(checked) => send("toggleConfirm", checked)} />}
         </>
       )}
-      {part.action === "withdraw" && <p className="text-[13px] leading-[20px] text-text-base">{t("proto.devCard.withdraw.desc")}</p>}
+      {part.action === "withdraw" && (
+        <>
+          <p className="text-[13px] leading-[20px] text-text-base">{t("proto.devCard.withdraw.desc")}</p>
+          {(d.members?.length ?? 0) > 0 && (
+            <>
+              <p className="text-[13px] leading-[20px] text-text-base">{t("proto.devCard.withdraw.bundleDesc")}</p>
+              <MembersList members={d.members ?? []} titleKey="proto.devCard.withdraw.membersDesc" />
+            </>
+          )}
+        </>
+      )}
       {part.action === "delete" && (
         <>
           <Warn text={t("proto.devCard.delete.warn")} />
@@ -402,6 +412,7 @@ function SubmitBody(props: { part: DevActionCardPart; data: DevActionCardData })
           </div>
         )}
         <p className="text-[13px] leading-[20px] text-text-weak">{t(`proto.devCard.submit.confirmHint.${route}`)}</p>
+        {(d.members?.length ?? 0) > 0 && <MembersList members={d.members ?? []} titleKey="proto.devCard.submit.membersDesc" />}
         <div className="flex justify-end gap-3">
           <BrandButton variant="auxiliary" size="normal" onClick={() => send("cancel")}>{t("kcode.skillDev.action.cancel")}</BrandButton>
           <BrandButton variant="primary" size="normal" onClick={() => send("confirm")}>{t(`proto.devCard.submit.btn.${route}`)}</BrandButton>
@@ -430,6 +441,7 @@ function SubmitBody(props: { part: DevActionCardPart; data: DevActionCardData })
   return (
     <>
       <p className="text-[13px] leading-[20px] text-text-base">{t("kcode.skillSubmit.pathSelect.title")}</p>
+      {(d.members?.length ?? 0) > 0 && <MembersList members={d.members ?? []} titleKey="proto.devCard.submit.membersDesc" />}
       <div className="flex flex-col gap-2">
         {(["enterprise", "personal"] as const).map((route) => (
           <button

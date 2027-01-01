@@ -15,6 +15,7 @@ import {
   matchByNameInText,
   parseDevAction,
   rememberDevObject,
+  semanticHitsOf,
   testEnvBlock,
   variantPrecheck,
   variantBlockOf,
@@ -24,7 +25,7 @@ import {
 } from "../dev-action"
 import { devConfirmPending, devObjectBusyReason } from "@/services/dev-action-trigger"
 import { missingRequired } from "@/features/mcp-app-detail/status"
-import { hasActionHost } from "../stream-engine"
+import { hasActionHost, isMcpAppEditing, setMcpAppEditing } from "../stream-engine"
 import { actionResultOf, type Scenario, type ScenarioContext, type ScenarioStep } from "./types"
 import type { DevActionResult } from "../dev-action"
 
@@ -44,6 +45,9 @@ export function isDevActionMcpAppPrompt(prompt: string, projectId?: string): boo
   const body = prompt.replace(/^\/\S+\s*/, "")
   const saysApp = /组件|业务组件|卡片组件/.test(body)
   if (!saysApp) return false
+  // 跨产物点名（PRD AC-33a：一句话里技能、组件各点了一个，如「把 A 技能和 B 组件各提交一下」）：
+  // 原话里完整出现了技能名时不按组件单类型线拦截，交给主路由多边命中 →「一次只能对一个对象」三选一卡
+  if (projectId && /技能/.test(body) && matchByNameInText("skill", projectId, body)) return false
   const parsed = parseDevAction(body, projectId)
   return parsed.sequence.length > 0 || parsed.ambiguousTest || parsed.ambiguousUpload || !!parsed.unsupported
 }
@@ -155,14 +159,35 @@ export function devActionMcpAppScenario(ctx: ScenarioContext): Scenario {
   if (!parsed.action) {
     steps.push({
       todo: 2,
-      text: "没听出你要对这个业务组件做什么。可以试试：本地测试、云端测试、提交、导出、删除。",
+      text: "没听出你要对这个业务组件做什么。可以试试：编辑、本地测试、云端测试、提交、导出、删除。",
       stop: true,
     })
     return { todos, steps }
   }
 
+  /* ───────── 编辑（PRD 组件篇 v0.9）：一等动作但不走确认卡——非危险、只改本地工程文件。
+   * 定位到组件后直接载入本会话（承接语 + 标记编辑态接后续修改轮次），不发起票据、不弹卡 */
+  if (parsed.action === "edit") {
+    steps.push(...locateSteps(run, 1, (todo) => editSteps(run, todo)))
+    return { todos, steps }
+  }
+
   steps.push(...locateSteps(run, 1, (todo) => fireSteps(run, parsed.action!, todo, false)))
   return { todos, steps }
+}
+
+/** 编辑承接步：载入组件工程文件、标记编辑态（PRD 组件篇 v0.9：编辑在当前会话继续，与去修复同口径） */
+function editSteps(run: Run, todo: number): ScenarioStep[] {
+  return [{
+    todo,
+    resolve: () => {
+      const app = run.app
+      if (!app) return { text: "没定位到要编辑的业务组件。", stop: true }
+      // 后续修改轮次由编辑剧本在本会话接管（编辑态标记 + pickScenario 路由），不新开会话
+      if (run.ctx.sessionId) setMcpAppEditing(run.ctx.sessionId, app.appCode)
+      return { text: `好的，编辑「${app.appName}」。已把它的工程文件载入本会话（info.json、view 脚本、接口描述），直接说要改什么；改完想测试或提交，说一句就行。`, stop: true }
+    },
+  }]
 }
 
 /**
@@ -206,6 +231,11 @@ function locateSteps(run: Run, todo: number, next: (todo: number) => ScenarioSte
   if (candidates.length === 0 && parsed.query) {
     const byName = matchByNameInText("mcpapp", ctx.projectId, ctx.prompt)
     if (byName) { candidates = [byName]; rescued = true }
+    else {
+      // 语义召回（PRD 组件篇 v0.11 AC-50b：名称链全没命中时按组件描述召回口语指称）
+      const semantic = semanticHitsOf("mcpapp", ctx.projectId, parsed.query)
+      if (semantic.length > 0) { candidates = semantic; rescued = true }
+    }
   }
 
   // 当前工程没有业务组件
@@ -234,8 +264,15 @@ function locateSteps(run: Run, todo: number, next: (todo: number) => ScenarioSte
       then: () => (run.app ? [{ todo, reasoning: `用户选了「${run.app!.appName}」。` }, ...next(todo)] : [{ todo, text: "没有确认要对哪个业务组件操作，本次不发起。", stop: true }]),
     }]
   }
-  // 没说是哪个组件：取当前会话正在开发的组件，没有上下文就问一次
+  // 没说是哪个组件：编辑态下优先取正在编辑的组件（PRD 组件篇 v0.9 意图补全：承接编辑后，未点对象的动作默认作用于编辑对象），
+  // 其次取当前会话正在开发的组件，没有上下文就问一次
   if (!parsed.query) {
+    const editingCode = ctx.sessionId ? isMcpAppEditing(ctx.sessionId) : undefined
+    const editing = editingCode ? devStore.mcpApps.find((x) => x.appCode === editingCode) : undefined
+    if (editing) {
+      run.app = editing
+      return [{ todo, reasoning: `用户没说是哪个组件。当前会话正在编辑「${editing.appName}」，按它处理。` }, ...next(todo)]
+    }
     const context = contextDevObject(ctx.sessionId, ctx.projectId)
     if (context?.kind === "mcpapp") {
       run.app = appOf(context)
@@ -406,8 +443,7 @@ function fireSteps(run: Run, action: DevActionKind, todo: number, inSequence: bo
   if (inSequence && actionResultOf().status !== "success") return [{ todo, text: `上一步没有成功，「${ACTION_LABEL[action]}」不再发起。`, stop: true }]
   // 前置（与卡片菜单同一道门）：测试环境、动作自身的前置
   const pre = precheckOf(app, action)
-  // 「还有确认窗口没处理」说的是全局占用、不是这个技能的问题：不冠对象名，免得读成它自己的状态
-  if (pre) return [{ todo, text: pre === PENDING_WINDOW ? pre : `${name}：${pre}`, stop: true }]
+  if (pre) return [{ todo, text: `${name}：${pre}`, stop: true }]
 
   // 确认界面打不开（能力未就绪）时，不能在会话里声称「已为你打开」：开场白如实说成「正在尝试发起」
   const unreachable = CONFIRM_ACTIONS.has(action) && devActionEnv.confirmUnavailable
@@ -486,16 +522,17 @@ const declaresBizTools = (app: McpApp) => connectorsOf(app).some((conn) => {
   return Array.isArray(tools) && tools.length > 0
 })
 
-/** 还有一个会话发出的确认卡或开发页窗口没处理（全局占用，不属于某个对象）：拦截时原样说，不冠对象名 */
-const PENDING_WINDOW = "你还有一个会话发出的确认卡或开发页窗口没处理（确认卡 / 选目录 / 补缺失文件），先处理完再来发起这个动作"
+/** 该组件还有没处理完的会话确认卡或确认窗口（选目录 / 补缺失文件）：拦截时冠组件名（只挡同一组件，其他对象不连坐） */
+const PENDING_WINDOW = "还有没处理完的确认卡或确认窗口（选目录 / 补缺失文件），先处理完再对它发起动作"
 
 function precheckOf(app: McpApp, action: DevActionKind): string | undefined {
   // 同一组件有动作正在进行中（如上传进行中）：不再发起，与卡片菜单的置灰同口径（PRD AC-16）
   const busy = devObjectBusyReason("mcpapp", app.appCode)
   if (busy) return busy
-  // 还有会话发起的确认窗口没处理：不弹第二个、不顶掉它。所有动作都拦，不只拦需要确认的——
-  // 云端测试校验不通过时会弹「上传前校验未通过」、本地测试会跳转离开会话页，同样会把没处理的窗口顶掉 / 丢下（PRD AC-17）
-  if (devConfirmPending()) return PENDING_WINDOW
+  // 该组件还有会话发起的确认窗口没处理：不弹第二个、不顶掉它。同一组件所有动作都拦，不只拦需要确认的——
+  // 云端测试校验不通过时会弹「上传前校验未通过」、本地测试会跳转离开会话页，同样会把没处理的窗口顶掉 / 丢下（PRD AC-17）。
+  // 其他组件不受影响，照常发起（按对象挡）
+  if (devConfirmPending("mcpapp", app.appCode)) return PENDING_WINDOW
   // 测试环境门禁（与卡片菜单的 guardTestEnv 同一句现有提示）：云端测试要上传到测试环境，一律校验；
   // 本地测试按 PRD 功能点 3「环境预检通过，组件声明了业务工具时才校验沙箱环境」——没声明业务工具的组件在测试会话里只跑本地渲染，不依赖沙箱
   if (action === "cloudTest" || (action === "localTest" && declaresBizTools(app))) {

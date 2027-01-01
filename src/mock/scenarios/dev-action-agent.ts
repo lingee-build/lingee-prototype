@@ -13,6 +13,7 @@ import {
   matchByNameInText,
   parseDevAction,
   rememberDevObject,
+  semanticHitsOf,
   variantPrecheck,
   variantBlockOf,
   type DevActionKind,
@@ -41,6 +42,9 @@ export function isDevActionAgentPrompt(prompt: string, projectId?: string): bool
   const body = prompt.replace(/^\/\S+\s*/, "")
   const saysAgent = /智能体|搭档/.test(body)
   if (!saysAgent) return false
+  // 跨产物点名（PRD AC-33a：一句话里点了技能 / 业务组件和智能体各一个）：
+  // 原话里完整出现了技能名或组件名时不按智能体单类型线拦截，交给主路由多边命中 →「一次只能对一个对象」三选一卡
+  if (projectId && ((/技能/.test(body) && matchByNameInText("skill", projectId, body)) || (/组件/.test(body) && matchByNameInText("mcpapp", projectId, body)))) return false
   const parsed = parseDevAction(body, projectId)
   return parsed.sequence.length > 0 || parsed.ambiguousTest || parsed.ambiguousUpload || !!parsed.unsupported
 }
@@ -63,7 +67,7 @@ const describeOf = (c: DevCandidate) => {
 /** 卡出现前的那一句（口径与两篇一致：不确认的动作说明「已开始」，确认卡说明「已在会话里发出确认卡」） */
 const OPENING: Partial<Record<DevActionKind, (agent: Agent) => string>> = {
   localTest: (agent) => `好的，本地测试「${agent.name}」。这一步不弹确认（与抽屉按钮一致），直接打开测试会话。`,
-  cloudTest: (agent) => `好的，云端测试「${agent.name}」。这一步不确认（与抽屉按钮一致），已推送到测试环境。`,
+  cloudTest: (agent) => `好的，云端测试「${agent.name}」。这一步不确认（与抽屉按钮一致）；先完成本地检测（bundle 内本地技能及其引用的组件一并检测），通过后按组件 → 本地技能 → 智能体的顺序推送到测试环境。`,
   submit: (agent) => `好的，提交「${agent.name}」。已在会话里发出提交路径卡，选好路径并确认后开始。`,
   withdraw: (agent) => `好的，撤回「${agent.name}」。已在会话里发出确认卡，确认后连同一并提交的技能 / 业务组件一起撤回。`,
   export: (agent) => `好的，导出「${agent.name}」。已在会话里发出确认卡，选好导出目录后开始导出。`,
@@ -174,6 +178,11 @@ function locateSteps(run: Run, todo: number, next: (todo: number) => ScenarioSte
       // 称谓容差：说「销售周报助手」认到「销售周报专家」（核心名相同）；唯一相近才直接认，多个仍走候选流程
       const alias = inProject.filter((c) => aliasMatch(parsed.query!, c.name))
       if (alias.length === 1) { candidates = alias; rescued = true }
+      else {
+        // 语义召回（PRD 智能体篇 v0.4 AC-A20b：名称链全没命中时按智能体描述召回口语指称）
+        const semantic = semanticHitsOf("agent", ctx.projectId, parsed.query)
+        if (semantic.length > 0) { candidates = semantic; rescued = true }
+      }
     }
   }
 
@@ -374,8 +383,7 @@ function fireSteps(run: Run, action: DevActionKind, todo: number, inSequence: bo
   if (inSequence && actionResultOf().status !== "success") return [{ todo, text: `上一步没有成功，「${ACTION_LABEL[action]}」不再发起。`, stop: true }]
   // 前置（与抽屉按钮同一道门）：进行中互斥、确认卡占用、动作自身前置
   const pre = precheckOf(agent, action)
-  const PENDING_WINDOW_TEXT = "你还有一个会话发出的确认卡没处理，先处理完再来发起这个动作"
-  if (pre) return [{ todo, text: pre === PENDING_WINDOW_TEXT ? pre : `${name}：${pre}`, stop: true }]
+  if (pre) return [{ todo, text: `${name}：${pre}`, stop: true }]
 
   const unreachable = CONFIRM_ACTIONS.has(action) && devActionEnv.confirmUnavailable
   const raw = unreachable ? `好的，${ACTION_LABEL[action]}「${name}」。` : (OPENING[action]?.(agent) ?? `好的，${ACTION_LABEL[action]}「${name}」。`)
@@ -390,8 +398,15 @@ function fireSteps(run: Run, action: DevActionKind, todo: number, inSequence: bo
     ]
   }
   if (action === "cloudTest") {
+    // 先本地检测（PRD：US-2026-146239 云端测试先完成本地检测，bundle 内技能级联）
+    const members = agent.skills.filter((s) => !s.builtin)
+    // 随传组件（PRD《云端测试前置本地检测》§2：智能体发起时，随传=绑定本地非内置技能引用的本机业务组件 + 全部本地技能 + 智能体）
+    // AgentSkill.id 存的是技能目录名（skill.name），按 skillName 回查源技能取 componentRef
+    const comps = [...new Set(members.flatMap((s) => devStore.skills.find((x) => x.name === s.skillName)?.componentRef).filter(Boolean))]
+      .map((code) => devStore.mcpApps.find((x) => x.appCode === code)?.appName ?? code)
     return [
       { todo, text: opening, tools: [trigger] },
+      { todo, text: `本地检测通过${members.length ? `（bundle 内下级一并检测：${members.map((s) => s.name).join("、")}${comps.length ? `；关联组件「${comps.join("」「")}」一并检测并随传` : ""}）` : ""}，按组件 → 本地技能 → 智能体的顺序推送到测试环境。` },
       { todo, action: request, then: () => [...doneSteps(action, agent), ...(after?.() ?? [])] },
     ]
   }
@@ -438,10 +453,14 @@ function replyOf(action: DevActionKind, agent: Agent, result?: DevActionResult):
   }
 }
 
+/** 该智能体还有没处理完的会话确认卡或确认窗口（选目录等）：拦截时冠智能体名（只挡同一对象，其他对象不连坐） */
+const PENDING_WINDOW_TEXT = "还有没处理完的确认卡或确认窗口，先处理完再对它发起动作"
+
 /** 前置：与抽屉按钮同一道门（进行中互斥、确认卡占用、动作自身前置），不满足时不发起 */
 function precheckOf(agent: Agent, action: DevActionKind): string | undefined {
   const busy = devObjectBusyReason("agent", agent.id)
   if (busy) return busy
-  if (devConfirmPending()) return "你还有一个会话发出的确认卡没处理，先处理完再来发起这个动作"
+  // 该智能体还有会话发起的确认卡没处理：先处理完再对它发起。其他智能体不受影响，照常发起（按对象挡）
+  if (devConfirmPending("agent", agent.id)) return PENDING_WINDOW_TEXT
   return agentPrecheck(agent, action)
 }

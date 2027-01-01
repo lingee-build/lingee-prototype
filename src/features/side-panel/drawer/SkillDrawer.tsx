@@ -24,6 +24,7 @@ import { RelatedToolsTab } from "@/features/skill-detail/RelatedToolsTab"
 import { useStartFixSessions } from "@/features/dev-page/use-fix-sessions"
 import { fixItemOf } from "@/features/skill-batch/fix-prompt"
 import { conclusionOf } from "@/mock/fixtures/inspection-report"
+import { CloudTestDialog } from "@/features/cloud-test/CloudTestDialog"
 
 type Tab = "overview" | "preview" | "tools" | "check" | "evaluation"
 
@@ -72,15 +73,12 @@ export function SkillDrawer(props: { id: string; working: boolean }) {
     if (block) showToast({ variant: "error", title: block })
     return !!block
   }
-  /** 云端测试：先切到检查页签（线上测试前会重跑一遍校验），再推到沙箱 */
-  const cloudTest = async () => {
+  /** 云端测试：卡片、抽屉共用检测与全量上传流程 */
+  const cloudTest = () => {
     if (guardArtifactConfig("skill", skill.id)) return
     if (guardTestEnv()) return
     setTab("check")
-    setBusy("test")
-    await sleep(1500)
-    setBusy(undefined)
-    showToast({ variant: "success", title: `${skill.displayName}：${t("kcode.skillPreview.action.test")}` })
+    dialog.show(() => <CloudTestDialog target={{ kind: "skill", skill }} />, undefined, { closeOnOverlayClick: false })
   }
   /** 提交：走和技能开发页同一个向导（发布范围 → 检查 → 提交，资源存在性在提交时以 Console 实时结果检查），跳过选择技能那一步 */
   const submit = () => {

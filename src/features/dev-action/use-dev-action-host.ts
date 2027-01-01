@@ -43,8 +43,9 @@ const unavailableMessage = () => tSync("proto.devAction.unavailable")
  * 会话页的「动作宿主」：剧本走到 action 步骤时，由它打开开发页现有的确认界面，并把结果回传给会话。
  * 这是 PRD 的红线所在——执行前必须由用户在现有界面里确认，界面由程序打开、结果由程序判定，不靠提示词。
  *
- * 去修复：技能走现有修复会话（完整指令预填输入框，由用户点发送，发送后修复剧本接管）；
- * 业务组件走现有编辑会话（问题清单预填输入框），与「产物待修复」是同一种会话。
+ * 去修复：会话内点「去修复」在当前会话继续——修复指令就地下发到输入框（技能还挂上修复剧本，发送后接管），
+ * 不新开会话、不离开会话（PRD v1.2：会话入口带完整上下文，跳新会话反而丢上下文）；
+ * 开发页入口维持现状：技能新开修复会话、业务组件新开编辑会话（那里没有会话可用）。
  */
 export function useDevActionHost(sessionId?: string) {
   const navigate = useNavigate()
@@ -56,7 +57,7 @@ export function useDevActionHost(sessionId?: string) {
       // 结果按这一步的票据回传：确认窗口开着时会话可以继续对话，同一会话里可能有几轮都在等结果
       // 从会话发起（PRD v0.8）：不弹开发页确认界面，程序把确认卡 / 结果卡按票据推入当轮消息；
       // 等待期间这一轮的等待标记由 trigger 按「确认卡在等用户 / 程序在执行」如实切换
-      const options = { fromSession: true, ticket, onGoFix: request.kind === "skill" ? goFixSkills : goFixApp,
+      const options = { fromSession: true, ticket, onGoFix: (entries: FixEntry[]) => (request.kind === "skill" ? goFixSkills : goFixApp)(entries, sessionId),
         // 选目录窗口 / 「产物待修复」窗口真的打开时（会话卡之外的少数弹层），等待标记如实改成「等待确认」
         onLayerShown: () => markDevActionAwaiting(sessionId, ticket, "confirm"),
         // 用户已在卡上确认、程序开始执行：等待标记如实改成「执行中」
@@ -101,13 +102,21 @@ async function runRequest(request: DevActionRequest, options: TriggerOptions): P
 }
 
 /** 技能「去修复」：按技能归属项目建修复会话并进入，完整修复指令预填输入框、由用户点发送（现有流程） */
-function goFixSkills(entries: FixEntry[]) {
+/** 技能「去修复」：会话内（sessionId 存在）在当前会话继续——指令就地下发、挂修复剧本，不新开会话；
+ * 开发页等其他入口新开修复会话（现有机制） */
+function goFixSkills(entries: FixEntry[], sessionId?: string) {
   const fixEntries: SkillFixEntry[] = entries.flatMap((entry) => {
     const skill = devStore.skills.find((x) => x.id === entry.id)
     return skill ? [{ skill, items: entry.items }] : []
   })
   if (fixEntries.length === 0) return
   const { prompt } = buildBatchFixPrompt(fixEntries)
+  // 会话内（PRD v1.2）：修复指令预填到当前会话输入框，挂修复剧本等用户发送——不新建会话、不跳转
+  if (sessionId) {
+    usePrompt.getState().setDraft(prompt, sessionId)
+    setPendingScenario(sessionId, skillFixScenario(fixEntries))
+    return
+  }
   const projectId = fixEntries[0].skill.projectId
   void (async () => {
     if (!useSync.getState().ready) await useSync.getState().bootstrap()
@@ -122,13 +131,19 @@ function goFixSkills(entries: FixEntry[]) {
   })()
 }
 
-/** 业务组件「去修复」：建编辑会话、问题清单预填输入框，右侧打开组件详情（与「产物待修复」同一种会话） */
-function goFixApp(entries: FixEntry[]) {
+/** 业务组件「去修复」：会话内在当前会话继续（问题清单预填输入框，PRD v1.2）；
+ * 开发页等其他入口建编辑会话、问题清单预填输入框、右侧打开组件详情（与「产物待修复」同一种会话，现有机制） */
+function goFixApp(entries: FixEntry[], sessionId?: string) {
   const entry = entries[0]
   const app = entry ? devStore.mcpApps.find((x) => x.appCode === entry.id) : undefined
   if (!entry || !app) return
   const fields = entry.items.map((x) => x.checkId).join("、")
   const draft = `/mcp-apps-builder 修复【${app.appName}】上传前校验未通过的问题：info.json 有 ${entry.items.length} 项必填字段缺失（${fields}），请补全后重新构建打包。`
+  // 会话内（PRD v1.2）：指令预填到当前会话输入框——不新建会话、不跳转
+  if (sessionId) {
+    usePrompt.getState().setDraft(draft, sessionId)
+    return
+  }
   void (async () => {
     const session = await createEditSession({ title: tSync("proto.devAction.fixUploadCheckTitle", { name: app.appName }), projectId: app.projectId, target: { mcpapp: app.appCode }, requireProject: true, draft })
     if (!session) return

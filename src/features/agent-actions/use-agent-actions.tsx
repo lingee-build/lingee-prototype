@@ -9,13 +9,13 @@ import { ConfirmDialog, showToast, useDialog } from "@/ui"
 import { useT } from "@/i18n"
 import { AgentBundleSubmitDialog } from "@/features/agent-bundle-submit/AgentBundleSubmitDialog"
 import type { Agent } from "@/mock/fixtures/dev"
-import { sleep } from "@/mock/latency"
 import { agentService, mcpAppService, sessionService, skillService } from "@/services"
 import { resolveBundle, useBundles } from "@/features/agent-bundle-submit/bundle"
 import { useSync } from "@/stores/sync"
 import { useEditSession } from "@/features/dev-page/use-edit-session"
 import { AgentSubmitPathDialog } from "@/features/agent-install/AgentSubmitPathDialog"
 import { InstallAgentToWorkDialog } from "@/features/agent-install/InstallAgentToWorkDialog"
+import { CloudTestDialog } from "@/features/cloud-test/CloudTestDialog"
 
 export type AgentBusy = "localTest" | "test" | "submit" | "withdraw"
 
@@ -74,21 +74,17 @@ export function useAgentActions(onChanged: () => void) {
         navigate(`/p/${projectId}/session/${session.id}`)
       }),
 
-    /** 云端测试：推到沙箱。挂了待审核的个人知识时先提示一次 */
+    /** 云端测试：先检测并全量上传本地依赖。挂了待审核的个人知识时先提示一次 */
     cloudTest(agent: Agent) {
-      const push = () =>
-        run("test", async () => {
-          await sleep(1500)
-          showToast({ variant: "success", title: `${agent.name}：${t("kcode.agentConfig.test")}`, description: t("kcode.localTest.consoleSandboxBadge") })
-        })
-      if (!agent.knowledge.some((x) => x.scope === "personal" && x.status !== 2)) return void push()
+      const open = () => dialog.show(() => <CloudTestDialog target={{ kind: "agent", agent }} />, undefined, { closeOnOverlayClick: false })
+      if (!agent.knowledge.some((x) => x.scope === "personal" && x.status !== 2)) return open()
       dialog.show(() => (
         <ConfirmDialog
           tone="info"
           title={t("kcode.agentConfig.test.knowledgeConfirmTitle")}
           description={t("kcode.agentConfig.test.knowledgeConfirmContent")}
           confirmText={t("kcode.agentConfig.test.knowledgeConfirmBtn")}
-          onConfirm={() => void push()}
+          onConfirm={open}
         />
       ))
     },
