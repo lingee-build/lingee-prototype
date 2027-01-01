@@ -297,11 +297,10 @@ function buildProjectGroups(
 }
 
 /** 重名项目的备份时间单独放第二行，避免名称截断时把用于区分的时间一起截掉。 */
-function ProjectNavItem(props: { text: string; time?: string; title?: string; count: number; active: boolean; onSelect: () => void }) {
+function ProjectNavItem(props: { text: string; time?: string; count: number; active: boolean; onSelect: () => void }) {
   return (
     <button
       type="button"
-      title={props.title ?? props.text}
       aria-current={props.active ? "true" : undefined}
       onClick={props.onSelect}
       className={cx(
@@ -427,7 +426,6 @@ export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType; 
                 key={project.id}
                 text={project.name}
                 time={project.time}
-                title={project.label}
                 count={items.length}
                 active={projectFilter === project.id}
                 onSelect={() => setProjectFilter(project.id)}
