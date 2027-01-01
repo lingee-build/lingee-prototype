@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { BrandButton, Dialog, Icon, SegmentedControl, showToast, Tooltip, useDialog } from "@/ui"
+import { BrandButton, Dialog, Icon, showToast, Tooltip, useDialog } from "@/ui"
 import { useT } from "@/i18n"
 import { cx } from "@/lib/cx"
 import { publicUrl } from "@/lib/public-url"
@@ -251,8 +251,73 @@ function BackupCard(props: {
   )
 }
 
-function ProjectTabLabel(props: { text: string; count: number }) {
-  return <span className="inline-flex items-center gap-1">{props.text}<span className="tabular-nums opacity-60">{props.count}</span></span>
+const OTHER_PROJECTS_KEY = "__other"
+
+type ProjectGroup = { project: { id: string; name: string; label: string; time?: string }; items: ReleaseBackup[] }
+
+/**
+ * 分组口径：本地项目列表中的项目按本地名称展示并排在前面；不在列表中的按备份记录的项目名称展示；
+ * 没有项目名称的历史备份合并为「其他项目」放在最后。显示名称重复时，名称后加该组最近一次备份时间。
+ */
+function buildProjectGroups(
+  projects: readonly { id: string; name: string }[],
+  backups: readonly ReleaseBackup[],
+  labels: { other: string; withTime: (name: string, time: string) => string },
+): ProjectGroup[] {
+  const byProject = new Map<string, ReleaseBackup[]>()
+  for (const backup of backups) {
+    const items = byProject.get(backup.projectId)
+    if (items) items.push(backup)
+    else byProject.set(backup.projectId, [backup])
+  }
+  const local = projects.flatMap((project) => {
+    const items = byProject.get(project.id)
+    if (!items?.length) return []
+    byProject.delete(project.id)
+    return [{ project: { id: project.id, name: project.name, label: project.name }, items }]
+  })
+  const legacy: ReleaseBackup[] = []
+  const remote: ProjectGroup[] = []
+  for (const [projectId, items] of byProject) {
+    const name = items.find((item) => item.projectName)?.projectName
+    if (name) remote.push({ project: { id: projectId, name, label: name }, items })
+    else legacy.push(...items)
+  }
+  const latest = (group: ProjectGroup) => group.items.reduce((max, item) => (item.backedAt > max ? item.backedAt : max), "")
+  remote.sort((a, b) => latest(b).localeCompare(latest(a)))
+  const groups = [...local, ...remote]
+  if (legacy.length) groups.push({ project: { id: OTHER_PROJECTS_KEY, name: labels.other, label: labels.other }, items: legacy })
+  const nameCount = new Map<string, number>()
+  groups.forEach((group) => nameCount.set(group.project.name, (nameCount.get(group.project.name) ?? 0) + 1))
+  return groups.map((group) => {
+    if (nameCount.get(group.project.name)! < 2) return group
+    const time = latest(group).slice(5)
+    return { ...group, project: { ...group.project, time, label: labels.withTime(group.project.name, time) } }
+  })
+}
+
+/** 重名项目的备份时间单独放第二行，避免名称截断时把用于区分的时间一起截掉。 */
+function ProjectNavItem(props: { text: string; time?: string; title?: string; count: number; active: boolean; onSelect: () => void }) {
+  return (
+    <button
+      type="button"
+      title={props.title ?? props.text}
+      aria-current={props.active ? "true" : undefined}
+      onClick={props.onSelect}
+      className={cx(
+        "flex min-h-9 w-full shrink-0 items-center gap-2 rounded-[10px] px-3 py-2 text-left text-[13px] leading-5 transition-colors",
+        props.active
+          ? "bg-[var(--surface-segmented-selected)] font-medium text-text-strong"
+          : "text-text-base hover:bg-[var(--surface-segmented-hover)] hover:text-text-strong",
+      )}
+    >
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate">{props.text}</span>
+        {props.time ? <span className="truncate text-[12px] font-normal leading-[18px] text-text-weak">{props.time}</span> : null}
+      </span>
+      <span className="shrink-0 tabular-nums text-[12px] text-text-weak">{props.count}</span>
+    </button>
+  )
 }
 
 export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType; agentPurpose?: ReleaseAgentPurpose }) {
@@ -285,9 +350,10 @@ export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType; 
     timeouts.current.forEach(clearTimeout)
   }, [])
 
-  const projectGroups = useMemo(() => projects
-    .map((project) => ({ project, items: visibleBackups.filter((backup) => backup.projectId === project.id) }))
-    .filter((group) => group.items.length > 0), [projects, visibleBackups])
+  const projectGroups = useMemo(() => buildProjectGroups(projects, visibleBackups, {
+    other: t("proto.releaseBackup.otherProjects"),
+    withTime: (name, time) => t("proto.releaseBackup.projectWithTime", { name, time }),
+  }), [projects, visibleBackups, t])
   const groups = projectFilter ? projectGroups.filter((group) => group.project.id === projectFilter) : projectGroups
 
   const requestDownload = async (backup: ReleaseBackup) => {
@@ -344,24 +410,30 @@ export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType; 
 
   return (
     <Dialog title={dialogTitle} fit className="w-[calc(100vw-32px)] max-w-[820px] !rounded-[24px] overflow-hidden">
-      <div className="flex h-[min(640px,calc(100vh-64px))] min-h-[440px] flex-col">
+      <div className="flex h-[min(640px,calc(100vh-64px))] min-h-[440px]">
         {showProjectFilter && projectGroups.length > 0 ? (
-          <div className="shrink-0 px-4 pb-1 pt-1">
-            <SegmentedControl
-              className="w-full"
-              layout="scroll"
-              aria-label={t("proto.releaseBackup.projectFilter")}
-              value={projectFilter || "__all"}
-              onChange={(value) => setProjectFilter(value === "__all" ? "" : value)}
-              items={[
-                { value: "__all", label: <ProjectTabLabel text={t("proto.releaseBackup.allProjects")} count={visibleBackups.length} /> },
-                ...projectGroups.map(({ project, items }) => ({
-                  value: project.id,
-                  label: <ProjectTabLabel text={project.name} count={items.length} />,
-                })),
-              ]}
+          <nav
+            aria-label={t("proto.releaseBackup.projectFilter")}
+            className="lingee-scrollbar lingee-scrollbar--overlay flex w-[200px] shrink-0 flex-col gap-1 overflow-y-auto border-r border-border-weak-base px-3 py-4"
+          >
+            <ProjectNavItem
+              text={t("proto.releaseBackup.allProjects")}
+              count={visibleBackups.length}
+              active={!projectFilter}
+              onSelect={() => setProjectFilter("")}
             />
-          </div>
+            {projectGroups.map(({ project, items }) => (
+              <ProjectNavItem
+                key={project.id}
+                text={project.name}
+                time={project.time}
+                title={project.label}
+                count={items.length}
+                active={projectFilter === project.id}
+                onSelect={() => setProjectFilter(project.id)}
+              />
+            ))}
+          </nav>
         ) : null}
         <main className="lingee-scrollbar lingee-scrollbar--overlay min-w-0 flex-1 overflow-y-auto px-4 py-4">
           <div className="space-y-5">
@@ -373,9 +445,9 @@ export function ReleaseBackupDialog(props: { artifactType: ReleaseArtifactType; 
             {groups.map(({ project, items }) => (
               <section key={project.id}>
                 {!projectFilter && projectGroups.length > 1 && (
-                  <h3 className="mb-2 px-1 text-[12px] font-medium leading-[18px] text-text-weak">{project.name}</h3>
+                  <h3 className="mb-2 px-1 text-[12px] font-medium leading-[18px] text-text-weak">{project.label}</h3>
                 )}
-                <div className="space-y-2" aria-label={project.name}>
+                <div className="space-y-2" aria-label={project.label}>
                   {items.map((backup) => (
                     <BackupCard
                       key={backup.id}
