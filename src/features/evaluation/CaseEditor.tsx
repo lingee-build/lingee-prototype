@@ -37,6 +37,8 @@ function StandardInput(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
       if (!el.clientWidth) return
       el.style.height = "auto"
       el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`
+      // 收起测量时页面滚动条可能消失，输入框会变宽、测得偏矮；按最终宽度再补足，避免最后一行被裁掉。
+      for (let i = 0; i < 3 && el.scrollHeight > el.clientHeight; i++) el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`
     }
     resize()
     let width = el.clientWidth
@@ -197,11 +199,11 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
     el.setCustomValidity("")
     if (el.value.trim()) setErrors(prev => { const next = { ...prev }; delete next[el.id]; return next }) }}>
     <header className="eval-editor-header">
-      <Button type="button" variant="ghost" className="eval-editor-back eval-return-to-list" disabled={uploadingCount > 0} onClick={cancel}><Icon name="arrow-left" size="small" />返回用例列表</Button>
+      <Button type="button" variant="ghost" size="large" className="eval-editor-back eval-return-to-list" disabled={uploadingCount > 0} onClick={cancel}><Icon name="arrow-left" size="small" />返回用例列表</Button>
       <div className="eval-grow"><input className="eval-editor-name" {...fieldProps("name", "用例名称", "请填写用例名称，不能仅包含空格。")} required title={draft.name} placeholder="例如：缺少单号时先询问" value={draft.name} onChange={e => update({...draft,name:e.target.value})}/>{fieldError("name")}
         <div className="eval-editor-meta"><span className="eval-muted">{draft.code && `${draft.code} · `}{turns.length} 轮对话</span>{turns.length > 1 && <Button variant="ghost" onClick={() => setExpanded(Object.fromEntries(turns.map(t => [t.id,!allExpanded])))}>{allExpanded ? "全部折叠" : "全部展开"}</Button>}</div>
       </div>
-      <div className="eval-paired-actions eval-editor-actions"><BrandButton type="button" variant="secondary" disabled={uploadingCount > 0} onClick={cancel}>取消</BrandButton><BrandButton type="submit" variant="primary" disabled={uploadingCount > 0}>保存</BrandButton></div>
+      <div className="eval-paired-actions eval-editor-actions"><BrandButton type="button" variant="secondary" size="large" disabled={uploadingCount > 0} onClick={cancel}>取消</BrandButton><BrandButton type="submit" variant="primary" size="large" disabled={uploadingCount > 0}>保存</BrandButton></div>
     </header>
     {(draft.sourceProject || draft.difficulty !== undefined) && <details className="eval-optional-section eval-case-more"><summary className="eval-optional-summary"><Icon name="chevron-down" size="small" /><span>更多信息</span><span className="eval-muted">导入的用例才有：来源项目、难度</span></summary><div className="eval-case-identity">{draft.sourceProject && <label>来源项目<input readOnly value={draft.sourceProject}/></label>}{draft.difficulty !== undefined && <label>难度<input aria-label="难度" value={draft.difficulty} onChange={e=>update({...draft,difficulty:e.target.value})}/>{/^(L?4|专家)$/i.test(draft.difficulty) && <small>L4 专家难度按原值保留，不改变八维标尺。</small>}</label>}</div></details>}
     {turns.map((turn, index) => <TurnCard key={turn.id} turnId={turn.id} number={index + 1} input={turn.input}
@@ -210,7 +212,7 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
       meta={(expanded[turn.id] ?? true) ? "" : [turn.attachments.length && `附件 ${turn.attachments.length}`, turn.rules.length && `追问自动回复 ${turn.rules.length}`, (turn.checks.length || turn.component) && "已填写预期结果"].filter(Boolean).join(" · ")}
       status={!(expanded[turn.id] ?? true) && hasTurnErrors(turn) ? <span className="eval-field-error">有未填项</span> : null}
       open={expanded[turn.id] ?? true} toggle={() => setExpanded(prev => ({ ...prev, [turn.id]: !(prev[turn.id] ?? true) }))}
-      actions={turns.length > 1 ? <><Button variant="ghost" className="eval-turn-move" aria-disabled={!index} aria-label="上移" title="上移" onClick={() => {if(index)move(index,-1)}}><Icon name="arrow-up" size="small"/></Button><Button variant="ghost" className="eval-turn-move" data-direction="down" aria-disabled={index === turns.length - 1} aria-label="下移" title="下移" onClick={() => {if(index<turns.length-1)move(index,1)}}><Icon name="arrow-up" size="small"/></Button>{turns.length > 1 && <Button variant="ghost" icon="trash-16" aria-label="删除轮次" title="删除轮次" onClick={() => confirmDelete(`删除第 ${index + 1} 轮对话？`, "将移除本轮输入、附件、追问自动回复及预期结果，保存用例后生效。", () => { const next = turnsOf(currentDraft.current).filter(t => t.id !== turn.id); if (next.length) { next[0] = { ...next[0], inherit: false }; update({ ...currentDraft.current, turns: next }) } })}></Button>}</> : undefined}>
+      actions={turns.length > 1 ? <><Button variant="ghost" className="eval-turn-move" aria-disabled={!index} aria-label="上移" title="上移" onClick={() => {if(index)move(index,-1)}}><Icon name="arrow-up" size="small"/></Button><Button variant="ghost" className="eval-turn-move" data-direction="down" aria-disabled={index === turns.length - 1} aria-label="下移" title="下移" onClick={() => {if(index<turns.length-1)move(index,1)}}><Icon name="arrow-up" size="small"/></Button>{turns.length > 1 && <Button variant="ghost" icon="trash-16" aria-label="删除轮次" title="删除轮次" onClick={() => confirmDelete(`删除第 ${index + 1} 轮对话`, "将移除本轮输入、附件、追问自动回复及预期结果，保存用例后生效。", () => { const next = turnsOf(currentDraft.current).filter(t => t.id !== turn.id); if (next.length) { next[0] = { ...next[0], inherit: false }; update({ ...currentDraft.current, turns: next }) } })}></Button>}</> : undefined}>
       <AttachmentInput onUploadingChange={onUploadingChange} label="附件" files={index === 0 ? [...draft.attachments ?? [],...turn.attachments] : turn.attachments} onChange={attachments => { const i = turnsOf(currentDraft.current).findIndex(t => t.id === turn.id); if (i >= 0) update({...currentDraft.current,attachments: i === 0 ? [] : currentDraft.current.attachments,turns:turnsOf(currentDraft.current).map((item,n)=>n===i?{...item,attachments}:item)}) }}>
         <StandardInput className="eval-user-input" rows={2} {...fieldProps(`${turn.id}-input`, "用户输入", `请填写第 ${index + 1} 轮的用户输入，不能仅包含空格。`)} required value={turn.input} onChange={e => setTurn(index, { input: e.target.value })} />{fieldError(`${turn.id}-input`)}
       </AttachmentInput>
@@ -261,7 +263,7 @@ export function CaseEditor({ draft, update, save, cancel, editing }: { draft: Ev
             </div>)}
             <div className="eval-clarification-actions"><Button variant="ghost" icon="plus-small" onClick={() => setTurn(index, { rules: turn.rules.map(r => r.id === rule.id ? { ...r, responses: [...r.responses, ""] } : r) })}>添加答案</Button><InfoTip label="答案说明" text="被测对象一次提出多个问题时，按问题顺序分别填写答案。" /></div>
           </div>
-          <div className="eval-clarification-remove-slot"><Tooltip value="删除自动回复"><button type="button" className="eval-standard-delete eval-clarification-remove" aria-label={`删除自动回复 ${ruleIndex + 1}`} onClick={() => confirmDelete(`删除自动回复 ${ruleIndex + 1}？`, "将移除这组预期追问和自动回复，保存用例后生效。", () => setTurn(index, { rules: turn.rules.filter(r => r.id !== rule.id) }), !!(rule.match.trim() || rule.responses.flat().some(v => v.trim())))}><Icon name="trash-16" size="small" /></button></Tooltip></div>
+          <div className="eval-clarification-remove-slot"><Tooltip value="删除自动回复"><button type="button" className="eval-standard-delete eval-clarification-remove" aria-label={`删除自动回复 ${ruleIndex + 1}`} onClick={() => confirmDelete(`删除自动回复 ${ruleIndex + 1}`, "将移除这组预期追问和自动回复，保存用例后生效。", () => setTurn(index, { rules: turn.rules.filter(r => r.id !== rule.id) }), !!(rule.match.trim() || rule.responses.flat().some(v => v.trim())))}><Icon name="trash-16" size="small" /></button></Tooltip></div>
         </section>)}
       </div>}
       </section>

@@ -89,7 +89,7 @@ export function ImportCases({ objectId, close, onImported }: { objectId: string;
         } finally { locked.current = false; setBusy(false) }
       }}>{mode === "overwrite" ? "确认覆盖导入" : "确认增量导入"}</Button></div></footer>
   return <section className="eval-import" aria-label="导入用例"><div className="eval-import-scroll">
-    <Button variant="ghost" className="eval-return-to-list" disabled={busy} onClick={close}><Icon name="arrow-left" size="small" />返回用例列表</Button>
+    <Button variant="ghost" size="large" className="eval-return-to-list" disabled={busy} onClick={close}><Icon name="arrow-left" size="small" />返回用例列表</Button>
     <header><h3>导入用例</h3><p className="eval-import-intro">核对预览后确认导入。</p></header>
     <section className="eval-import-files" aria-label="用例文件">
       <div className="eval-import-file-heading"><h4>用例文件</h4>

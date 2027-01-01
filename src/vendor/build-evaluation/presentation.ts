@@ -33,7 +33,8 @@ export function evaluationDuration(value: number | undefined, locale = "zh-CN") 
       formatter = new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: 2 })
       durationUnits.set(key, formatter)
     }
-    return formatter.format(amount)
+    // 中文、繁体中文：数字和单位之间加空格，例如「37.9 秒」（惯例第 8 节「标点和格式」）。
+    return formatter.formatToParts(amount).map(part => part.type === "unit" && /^zh/i.test(locale) ? ` ${part.value}` : part.value).join("").replace(/\s{2,}/g, " ")
   }
   const milliseconds = Math.round(value)
   if (milliseconds > 0 && milliseconds < 1000) return format(milliseconds, "millisecond")

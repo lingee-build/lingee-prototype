@@ -61,7 +61,7 @@
 
 [data-component="dialog-overlay"].eval-run-overlay { background:var(--dialog-overlay, rgba(0,0,0,.45)); }
 @media (pointer: fine) {
-  .eval-form .eval-editor-actions > [data-component] { height:32px; min-height:32px; }
+  .eval-form .eval-editor-actions > [data-component] { height:36px; min-height:36px; }
 }
 
 /* 原型外壳仍有旧的 12px 全局菜单覆盖；评测菜单使用当前 Build 的字号与警示色。 */

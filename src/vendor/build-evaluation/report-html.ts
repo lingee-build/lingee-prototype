@@ -255,6 +255,7 @@ ${foundationReportStyle}
 .main,.grid-2>* {min-width:0}
 .main h1 {overflow-wrap:anywhere}
 body.embedded .sidebar {display:none !important}
+body.embedded .main {margin-left:0}
 .report-context {margin-bottom:24px;display:grid;gap:4px}
 .phase-badge {display:inline-flex;align-items:center;height:22px;margin-right:8px;padding:0 10px;border-radius:11px;font-size:13px;font-weight:500;vertical-align:middle}
 .phase-badge[data-phase="active"] {color:#3341d6;background:#eef0ff}
@@ -282,7 +283,7 @@ body.embedded .sidebar {display:none !important}
 .context-line {margin:0;font-size:13px;line-height:22px;color:var(--text-secondary,#555)}
 .context-label {color:var(--text);font-weight:500}
 .context-sep {margin:0 2px}
-.case-metrics {color:var(--muted,#888);font-size:12px}
+.case-metrics {color:var(--text-secondary);font-size:12px}
 .case-actions {display:inline-flex;gap:6px;flex:none}
 .turn-label-row {display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .turn-label-row > .io-label {margin-bottom:0}
@@ -379,6 +380,7 @@ ${[1,2,3,4,5].map(n => `.evidence-toggle:nth-of-type(${n}):checked ~ .evidence-b
 @media(max-width:900px){.case-header{flex-wrap:wrap}.case-session{max-width:100%;overflow-wrap:anywhere}.case-query{min-width:8em}.io-grid{grid-template-columns:1fr}.io-grid>*{min-width:0}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
 .case-card>summary {cursor:pointer;list-style:none}
+.case-session-link {display:inline-flex;align-items:center;box-sizing:border-box;height:28px;padding-block:0}
 .case-session-link:hover {text-decoration:underline}
 .case-session-link:focus-visible {outline:2px solid var(--primary);outline-offset:2px}
 .case-card[open]>.case-body {display:block}
@@ -552,5 +554,5 @@ body {padding-bottom:36px}
     )
     .join(
       "",
-    )}</section>${placement === "embedded" ? "" : `<section id="appendix"><h2>${t("附录")}</h2><details class="rule-section"><summary id="metrics-title">${t("附录 A 执行性能")}${tip("口径沿用 Foundation，只记录，不参与评分")}</summary>${quality.performance}</details><details class="rule-section"><summary id="rules">${t("附录 B 评分标准")}</summary>${quality.rules}</details></section>`}</main><footer class="report-source"><span>${t("本报告由")}</span><strong>灵基Build${typeof run.sourceAppVersion === "string" && run.sourceAppVersion.trim() ? ` V${escape(run.sourceAppVersion.trim().replace(/^[vV]/, ""))}` : ""}</strong><span>${t("生成")}</span></footer><script type="text/javascript">${chartLibrary.source}</script><script type="text/javascript">${reportRuntime}</script></body></html>`
+    )}</section>${placement === "embedded" ? "" : `<section id="appendix"><h2>${t("附录")}</h2><details class="rule-section"><summary id="metrics-title">${t("附录 A 执行性能")}${tip("口径沿用 Foundation，只记录，不参与评分")}</summary>${quality.performance}</details><details class="rule-section"><summary id="rules">${t("附录 B 评分标准")}</summary>${quality.rules}</details></section>`}</main><footer class="report-source"><span>${t("本报告由")}</span><strong>灵基 Build${typeof run.sourceAppVersion === "string" && run.sourceAppVersion.trim() ? ` V${escape(run.sourceAppVersion.trim().replace(/^[vV]/, ""))}` : ""}</strong><span>${t("生成")}</span></footer><script type="text/javascript">${chartLibrary.source}</script><script type="text/javascript">${reportRuntime}</script></body></html>`
 }

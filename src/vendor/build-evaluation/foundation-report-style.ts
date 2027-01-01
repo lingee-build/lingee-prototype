@@ -238,7 +238,7 @@ tr:hover { background: var(--bg); }
 
 .issue-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .issue-stat-chip {
-  padding: 4px 10px; border: 1px solid transparent; border-radius: 6px;
+  display: inline-flex; align-items: center; box-sizing: border-box; height: 28px; padding: 0 10px; border: 1px solid transparent; border-radius: 6px;
   background: var(--bg); color: var(--text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
 }
 .issue-stat-chip.chip-p0 { background: var(--grade-d-bg); color: var(--grade-d); }

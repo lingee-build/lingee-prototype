@@ -3,7 +3,7 @@ import { Dialog as Radix } from "radix-ui"
 import { EvaluationPlaceholderSetup, useEvaluationPlaceholderSetup } from "./EvaluationPlaceholderSetup"
 import { useEvaluation, type EvalCase, type EvalRun } from "@/services/evaluation"
 import type { EvaluationParameters } from "@/services/evaluation-placeholders"
-import { BrandButton, Dialog, DropdownMenu, Icon } from "@/ui"
+import { BrandButton, Dialog, DropdownMenu, Icon, Tooltip } from "@/ui"
 import { InfoTip } from "./InfoTip"
 import { useT } from "@/i18n"
 import { useSync } from "@/stores/sync"
@@ -119,7 +119,7 @@ export function RunEvaluationDialog({ objectId, qualityOnly, cases, sourceRun, n
             defaultId={defaults[role]} defaultLabel={t(`proto.eval.models.${role}Default`)}
             error={modelError(selection[role])}
             onChange={id => { modelSelectionEdited.current=true; setSelection(current => ({ ...current, [role]: id })); setError("") }} />)}
-          <div className="eval-model-field eval-concurrency-field"><label htmlFor="eval-concurrency">并发数<InfoTip label="并发数说明" text="同时执行的用例条数，最多 5 条。调大能更快跑完，但被测对象和业务服务的压力也更大。" /></label><div className="eval-concurrency-stepper"><button type="button" aria-label="减少并发数" disabled={starting||concurrency<=1} onClick={()=>setConcurrency(n=>n-1)}>−</button><input id="eval-concurrency" aria-label="并发数" inputMode="numeric" value={concurrency} disabled={starting} onChange={e=>setConcurrency(Math.max(1,Math.min(5,Math.trunc(Number(e.target.value))||1)))}/><button type="button" aria-label="增加并发数" disabled={starting||concurrency>=5} onClick={()=>setConcurrency(n=>n+1)}>+</button></div></div>
+          <div className="eval-model-field eval-concurrency-field"><label htmlFor="eval-concurrency">并发数<InfoTip label="并发数说明" text="同时执行的用例条数，最多 5 条。调大能更快跑完，但被测对象和业务服务的压力也更大。" /></label><div className="eval-concurrency-stepper"><Tooltip value="最少 1 条" inactive={starting||concurrency>1} className="eval-concurrency-tip"><button type="button" aria-label="减少并发数" disabled={starting||concurrency<=1} onClick={()=>setConcurrency(n=>n-1)}>−</button></Tooltip><input id="eval-concurrency" aria-label="并发数" inputMode="numeric" value={concurrency} disabled={starting} onChange={e=>setConcurrency(Math.max(1,Math.min(5,Math.trunc(Number(e.target.value))||1)))}/><Tooltip value="最多 5 条" inactive={starting||concurrency<5} className="eval-concurrency-tip"><button type="button" aria-label="增加并发数" disabled={starting||concurrency>=5} onClick={()=>setConcurrency(n=>n+1)}>+</button></Tooltip></div></div>
 
           </div>
           {(additional.length > 0 || !rerun && selection.judging === selection.execution) && <div className="eval-run-model-notice"><Icon name="info" size="small" /><div>{additional.length > 0 && <p>将生成 {additional.length + 1} 份报告。<InfoTip label="多模型说明" text={`已选 ${additional.length + 1} 个执行模型，每个模型各运行一次，共享本次评测的并发上限。`} /></p>}{!rerun && selection.judging === selection.execution && <p id="evaluation-model-judge-hint">执行与评分使用同一模型，可能有相似的判断偏差。建议换用其他模型评分。</p>}</div></div>}

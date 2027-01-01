@@ -10,7 +10,7 @@ import { caseContentKey } from "@/services/evaluation"
 import { demoScenarioCases, demoSlowCase } from "@/services/evaluation-demo-scenarios"
 import { reportGradeStyle } from "@/vendor/build-evaluation/report-grade-style"
 import { reviewCases, reviewPrompt } from '@/mock/evaluation/review'
-import { badgeSubState, startRunBatch, simulateAwaitingContinue, simulateModelOutage, continueRun, recheckRun, caseConclusion, unchangedRetryReasons, conclusionCounts, conclusionScopes, conclusionScopeDetails, runPhase, runPhaseLabels, runSubState, abortReason, occupiesSlot, runActiveDuration } from '@/services/evaluation'
+import { badgeSubState, startRunBatch, simulateAwaitingContinue, simulateModelOutage, continueRun, recheckRun, caseConclusion, unchangedRetryReasons, conclusionCounts, runPhase, runPhaseLabels, runSubState, abortReason, occupiesSlot, runActiveDuration } from '@/services/evaluation'
 import { DownloadReportDialog, ContinueUnavailableDialog, ScoringStandardLink } from './EvaluationSimplifyDialogs'
 import { qualityOf, qualitySummary } from "@/services/evaluation-quality"
 import { db } from "@/mock/db"
@@ -45,7 +45,7 @@ import { ReportProgress } from "./ReportProgress"
 import { ReportPreview } from "./ReportPreview"
 import { buildReportData, buildReportDocument } from "./report-document"
 import { useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from "react"
-import { ConclusionScopeTip, InfoTip } from "./InfoTip"
+import { InfoTip } from "./InfoTip"
 import { MessageTimeline } from "@/pages/session/timeline/MessageTimeline"
 import { hydrateExecutionSession } from "@/services/evaluation-execution-session"
 import { Empty, SegmentedControl, Button, IconButton, ConfirmDialog, Tooltip, DropdownMenu, Icon, useDialog } from "@/ui"
@@ -522,8 +522,8 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     rerun(current, ids.length ? ids : current.results.map(c => c.id), ids.length ? "unsuccessful" : "rerunAll")
   }, [current?.id, searchParams.get("action")])
   function removeCases(ids: string[]) {
-    panelDialog.show(() => <ConfirmDialog title={ids.length > 1 ? `删除所选 ${ids.length} 条用例？` : "删除这条用例？"} onClose={panelDialog.close}
-      description="删除后无法恢复，已有评测报告保留" cancelText="取消" confirmText="删除" variant="danger"
+    panelDialog.show(() => <ConfirmDialog title={ids.length > 1 ? `删除 ${ids.length} 条用例` : "删除用例"} onClose={panelDialog.close}
+      description={ids.length > 1 ? `将永久删除所选的 ${ids.length} 条用例，删除后无法恢复。已有评测报告保留。` : "将永久删除这条用例，删除后无法恢复。已有评测报告保留。"} cancelText="取消" confirmText="删除" variant="danger"
       onConfirm={() => {
         if (!saveCases(objectId, (useEvaluation.getState().cases[objectId] || []).filter(item => !ids.includes(item.id)))) { setNotice("删除失败，请重试"); return }
         setSelected(current => current.filter(id => !ids.includes(id)))
@@ -615,19 +615,19 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
     // 已完成、未完成的报告都显示「分析并修复」；不能修复时置灰并说明原因。
     if (archiveOnly(run) || !["completed", "aborted"].includes(runPhase(run))) return null
     const reason = repairDisabledReason(objectId, run, !!evaluationRepairObject(objectId)) || undefined
-    if (reason) return <Unavailable reason={reason} container={overlayContainer}><Button variant="secondary" className="eval-repair-action eval-action-disabled" disabled>分析并修复</Button></Unavailable>
+    if (reason) return <Unavailable reason={reason} container={overlayContainer}><Button variant="secondary" size="large" className="eval-repair-action eval-action-disabled" disabled>分析并修复</Button></Unavailable>
     const issues=repairableResults(run)
-    if(issues.length>1) return <DropdownMenu placement="bottom-end"><DropdownMenu.Trigger asChild><Button variant={variant} disabled={openingRepair}>分析并修复</Button></DropdownMenu.Trigger><DropdownMenu.Portal container={overlayContainer}><DropdownMenu.Content>
+    if(issues.length>1) return <DropdownMenu placement="bottom-end"><DropdownMenu.Trigger asChild><Button variant={variant} size="large" disabled={openingRepair}>分析并修复</Button></DropdownMenu.Trigger><DropdownMenu.Portal container={overlayContainer}><DropdownMenu.Content>
       <DropdownMenu.Item onSelect={()=>void repair(run)}>全部问题（{issues.length}）</DropdownMenu.Item>
       {issues.map(c=><DropdownMenu.Item key={c.id} onSelect={()=>void repair(run,c.id)}>{c.code} · {c.name}</DropdownMenu.Item>)}
     </DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu>
     return <Tooltip value={openingRepair ? "正在打开开发会话" : "先分析问题与修复方案，确认后修改被测对象，再手动重跑"}>
-      <Button variant={variant} className="eval-repair-action" disabled={openingRepair} onClick={() => void repair(run)}>分析并修复</Button>
+      <Button variant={variant} size="large" className="eval-repair-action" disabled={openingRepair} onClick={() => void repair(run)}>分析并修复</Button>
     </Tooltip>
   }
   function deleteReport(run: EvalRun) {
     setReportDeleteError(undefined)
-    panelDialog.show(() => <ConfirmDialog onClose={panelDialog.close} title="删除报告？" description={`确认删除 ${run.code}？删除后无法恢复，已归档或下载的报告保留。`} confirmText="确认删除" cancelText="取消" variant="danger" onConfirm={() => {
+    panelDialog.show(() => <ConfirmDialog onClose={panelDialog.close} title="删除报告" description={`将永久删除 ${run.code}，删除后无法恢复。已归档或下载的报告保留。`} confirmText="删除" cancelText="取消" variant="danger" onConfirm={() => {
       try { removeEvaluationReport(objectId, run.id); if (current?.id === run.id) openView({section:"reports"}) }
       catch (error) { setReportDeleteError({runId:run.id,message:evaluationErrorText(error, "请稍后重试。")}) }
     }} />)
@@ -852,7 +852,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       {panelDialogEntry && <PanelDialog.Root key={panelDialogEntry.id} open modal onOpenChange={open => { if (!open) panelDialog.close() }}>
         <PanelDialog.Portal container={overlayContainer}><PanelDialog.Overlay data-component="dialog-overlay" />{panelDialogEntry.render()}</PanelDialog.Portal>
       </PanelDialog.Root>}
-      <ControlledConfirmDialog open={blocker.state === "blocked"} title="放弃本次修改？" description="离开后，本次未保存的用例修改将被丢弃" confirmText="放弃并离开" cancelText="继续编辑" variant="danger"
+      <ControlledConfirmDialog open={blocker.state === "blocked"} title="放弃修改" description="离开后，本次未保存的用例修改将被丢弃。" confirmText="放弃并离开" cancelText="继续编辑" variant="danger"
         onConfirm={() => { if (blocker.state === "blocked") { setDraft(undefined); setImportOpen(false); blocker.proceed() } }}
         onClose={() => { if (blocker.state === "blocked") blocker.reset() }} />
       <style>{reportGradeStyle}</style><div className="eval-page-content">
@@ -866,7 +866,7 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
       ) : editorOpen && draft && section === "cases" ? (
         <CaseEditor draft={draft} update={setDraft} editing={!!savedDraft} cancel={() => {
           if (!draftChanged) { setDraft(undefined); return }
-          panelDialog.show(() => <ConfirmDialog onClose={panelDialog.close} title="放弃本次修改？" description="本次未保存的用例修改将被丢弃" cancelText="继续编辑" confirmText="放弃修改" variant="danger" onConfirm={() => setDraft(undefined)} />)
+          panelDialog.show(() => <ConfirmDialog onClose={panelDialog.close} title="放弃修改" description="本次未保存的用例修改将被丢弃。" cancelText="继续编辑" confirmText="放弃修改" variant="danger" onConfirm={() => setDraft(undefined)} />)
         }} save={value => {
           if (!saveCases(objectId, savedDraft ? cases.map(c => c.id === value.id ? value : c) : [...cases, value])) return
           setDraft(undefined); setNotice(tr("saved"), true)
@@ -968,10 +968,6 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                 // 有进度条时，平均分和四个计数由进度条图例表达，结束后再显示。
                 const showProgress = occupiesSlot(run) && run.results.length > 0
                 const archived = archiveOnly(run)
-                const scoreNotes = [
-                  (summary.blocked > 0 || summary.zeroed > 0) && `含 ${[summary.blocked && `${summary.blocked} 条环境问题用例`, summary.zeroed && `${summary.zeroed} 条没有分数的未通过用例`].filter(Boolean).join("、")}，按 0 分计入。`,
-                  phase !== "completed" && summary.count > 0 && `平均分基于 ${summary.count} 条用例。`,
-                ].filter(Boolean)
                 const deleteReason = phase === "active" ? "评测进行中，不能删除" : run.status === "stop_unconfirmed" ? "无法确认用例是否已停止执行，不能删除" : undefined
                 const diagnosticReason = diagnosticDisabledReason(run)
                 return (
@@ -991,13 +987,13 @@ export function EvaluationPanel({ objectId, name, heading, onEnvironmentChange, 
                   </div>
                   {showProgress && <ReportProgress run={run} inList onCase={id => openView({section:"runs",runId:run.id,resultId:id,report:true})} />}
                   {!showProgress && <div className="eval-report-result">
-                    <div className="eval-report-kpi"><span className="eval-report-kpi-label">平均分{scoreNotes.length > 0 && <InfoTip label="平均分说明" text={<>{scoreNotes.map(note => <p key={String(note)}>{note}</p>)}</>} />}</span><div className="eval-report-kpi-value"><strong>{summary.mean ?? "—"}</strong>{summary.grade && <span className={`grade grade-${summary.grade}`}>{summary.grade}</span>}</div></div>
+                    <div className="eval-report-kpi"><span className="eval-report-kpi-label">平均分</span><div className="eval-report-kpi-value"><strong>{summary.mean ?? "—"}</strong>{summary.grade && <span className={`grade grade-${summary.grade}`}>{summary.grade}</span>}</div></div>
                     <div className="eval-report-findings">
                       <div className="eval-report-outcomes eval-report-conclusions" aria-label={`共 ${run.results.length} 条用例`}>
                         <span className="eval-metric-passed">通过 {counts.pass}</span>
-                        <InfoTip className="eval-metric-failed" label={conclusionScopes.fail} text={<ConclusionScopeTip scope={conclusionScopeDetails.fail} />}>未通过 {counts.fail}</InfoTip>
-                        <InfoTip className="eval-metric-unknown" label={conclusionScopes.error} text={<ConclusionScopeTip scope={conclusionScopeDetails.error} />}>执行失败 {counts.error}</InfoTip>
-                        <InfoTip className="eval-status" label={conclusionScopes.skipped} text={<ConclusionScopeTip scope={conclusionScopeDetails.skipped} />}>未执行 {counts.skipped}</InfoTip>
+                        <span className="eval-metric-failed">未通过 {counts.fail}</span>
+                        <span className="eval-metric-unknown">执行失败 {counts.error}</span>
+                        <span className="eval-status">未执行 {counts.skipped}</span>
                       </div>
                       {abortReason(run).message && phase !== "active" && phase !== "completed" && <div className="eval-report-lowest eval-report-abort-reason" role="status">{abortReason(run).message}</div>}
                     </div>
